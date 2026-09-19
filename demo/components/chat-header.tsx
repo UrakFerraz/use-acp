@@ -1,0 +1,57 @@
+import { Eraser } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+export function ChatHeader({
+  agentName,
+  messageCount,
+  sessionLabel,
+  reopeningLabel,
+  onClearChat,
+  canClearChat,
+}: {
+  agentName: string;
+  messageCount: number;
+  sessionLabel: string | null;
+  reopeningLabel: string | null;
+  onClearChat: () => void;
+  canClearChat: boolean;
+}) {
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur sm:px-4">
+      <SidebarTrigger className="-ml-1" />
+      <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-sm font-semibold">{agentName}</h2>
+          <Badge variant="secondary" className="shrink-0">
+            {messageCount}
+          </Badge>
+        </div>
+        {reopeningLabel ? (
+          <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <Spinner className="size-3 shrink-0" />
+            <span className="truncate">Reopening "{reopeningLabel}"…</span>
+          </p>
+        ) : (
+          <p className="truncate text-xs text-muted-foreground">
+            {sessionLabel ? `Session ${sessionLabel}` : "No active session"}
+          </p>
+        )}
+      </div>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="sm" onClick={onClearChat} disabled={!canClearChat}>
+            <Eraser />
+            <span className="hidden sm:inline">Clear chat</span>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Clear this session's messages</TooltipContent>
+      </Tooltip>
+    </header>
+  );
+}

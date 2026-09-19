@@ -1,57 +1,82 @@
 import type { ContentBlock } from "@agentclientprotocol/sdk";
+import { AudioLines, CircleHelp, FileText, Image, Link, type LucideIcon } from "lucide-react";
 import type React from "react";
 import { Streamdown } from "streamdown";
+import { cn } from "@/lib/utils";
 import { logNever } from "../../src/utils/never.js";
-import { IconLabel } from "./ui-primitives.js";
+import { CodeBlock } from "./code-block.js";
+
+function Markdown({ text, className }: { text: string; className?: string }) {
+  return (
+    <div className={cn("min-w-0 text-sm leading-relaxed break-words", className)}>
+      <Streamdown>{text}</Streamdown>
+    </div>
+  );
+}
+
+function WithHeader({
+  icon: Icon,
+  label,
+  dataType,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  dataType: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div data-type={dataType} className="space-y-2">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <Icon className="size-3.5" aria-hidden="true" />
+        <span className="truncate">{label}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
 
 export function ContentBlockComponent({
   content,
-  className = "",
+  className,
 }: {
   content: ContentBlock;
   className?: string;
 }) {
-  const renderContent = (text: string) => (
-    <div className={`whitespace-pre-wrap text-sm mt-2 ${className}`}>
-      <Streamdown>{text}</Streamdown>
-    </div>
-  );
-
-  const renderWithHeader = (
-    icon: string,
-    label: string,
-    children: React.ReactNode,
-    dataType: string,
-  ) => (
-    <div data-type={dataType} className="space-y-2">
-      <IconLabel icon={icon} label={label} size="sm" className="opacity-70" />
-      {children}
-    </div>
-  );
-
   switch (content.type) {
     case "text":
-      return <span data-type="text">{renderContent(content.text)}</span>;
+      return (
+        <div data-type="text">
+          <Markdown text={content.text} className={className} />
+        </div>
+      );
 
     case "image":
-      return renderWithHeader("🖼️", "Image", renderContent(content.data), "image");
+      return (
+        <WithHeader icon={Image} label="Image" dataType="image">
+          <Markdown text={content.data} className={className} />
+        </WithHeader>
+      );
 
     case "audio":
-      return renderWithHeader("🎧", "Audio", renderContent(content.data), "audio");
+      return (
+        <WithHeader icon={AudioLines} label="Audio" dataType="audio">
+          <Markdown text={content.data} className={className} />
+        </WithHeader>
+      );
 
     case "resource_link":
-      return renderWithHeader(
-        "🔗",
-        content.name || "Resource Link",
-        <a
-          href={content.uri}
-          className="text-blue-600 hover:text-blue-800 hover:underline transition-colors text-sm break-all"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {content.uri}
-        </a>,
-        "resource_link",
+      return (
+        <WithHeader icon={Link} label={content.name || "Resource Link"} dataType="resource_link">
+          <a
+            href={content.uri}
+            className="text-sm break-all text-primary underline-offset-4 hover:underline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {content.uri}
+          </a>
+        </WithHeader>
       );
 
     case "resource": {
@@ -61,18 +86,19 @@ export function ContentBlockComponent({
           : "blob" in content.resource
             ? content.resource.blob
             : JSON.stringify(content.resource, null, 2);
-      return renderWithHeader("💾", "Resource", renderContent(resourceText), "resource");
+      return (
+        <WithHeader icon={FileText} label="Resource" dataType="resource">
+          <Markdown text={resourceText} className={className} />
+        </WithHeader>
+      );
     }
 
     default:
       logNever(content);
       return (
-        <div data-type="unknown" className="space-y-2">
-          <IconLabel icon="❓" label="Unknown Content" size="sm" className="opacity-70" />
-          <pre className="text-xs bg-gray-50 border border-gray-200 rounded p-2 overflow-x-auto">
-            {JSON.stringify(content, null, 2)}
-          </pre>
-        </div>
+        <WithHeader icon={CircleHelp} label="Unknown Content" dataType="unknown">
+          <CodeBlock>{JSON.stringify(content, null, 2)}</CodeBlock>
+        </WithHeader>
       );
   }
 }

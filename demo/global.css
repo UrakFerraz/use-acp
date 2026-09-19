@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 
 /* Streamdown ships Tailwind classes in its bundle */
-@source "../node_modules/streamdown/dist/index.js";
+@source "../node_modules/streamdown/dist/*.js";
 
 /* Tailwind v4 + shadcn/ui theme (see the tailwind-v4-shadcn skill):
    1. CSS variables live at the top level in :root / .dark (never inside @layer)
@@ -12,32 +12,37 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  /* Neutral, terminal-style palette: greys plus status hues */
   --background: hsl(0 0% 100%);
-  --foreground: hsl(222.2 84% 4.9%);
+  --foreground: hsl(0 0% 3.9%);
   --card: hsl(0 0% 100%);
-  --card-foreground: hsl(222.2 84% 4.9%);
+  --card-foreground: hsl(0 0% 3.9%);
   --popover: hsl(0 0% 100%);
-  --popover-foreground: hsl(222.2 84% 4.9%);
-  --primary: hsl(221.2 83.2% 53.3%);
-  --primary-foreground: hsl(210 40% 98%);
-  --secondary: hsl(210 40% 96.1%);
-  --secondary-foreground: hsl(222.2 47.4% 11.2%);
-  --muted: hsl(210 40% 96.1%);
-  --muted-foreground: hsl(215.4 16.3% 46.9%);
-  --accent: hsl(210 40% 96.1%);
-  --accent-foreground: hsl(222.2 47.4% 11.2%);
-  --destructive: hsl(0 84.2% 60.2%);
-  --destructive-foreground: hsl(210 40% 98%);
-  --success: hsl(142.1 76.2% 36.3%);
-  --success-foreground: hsl(210 40% 98%);
-  --warning: hsl(38 92% 50%);
-  --warning-foreground: hsl(222.2 47.4% 11.2%);
-  --info: hsl(221.2 83.2% 53.3%);
-  --info-foreground: hsl(210 40% 98%);
-  --border: hsl(214.3 31.8% 91.4%);
-  --input: hsl(214.3 31.8% 91.4%);
-  --ring: hsl(221.2 83.2% 53.3%);
+  --popover-foreground: hsl(0 0% 3.9%);
+  --primary: hsl(0 0% 9%);
+  --primary-foreground: hsl(0 0% 98%);
+  --secondary: hsl(0 0% 96.1%);
+  --secondary-foreground: hsl(0 0% 9%);
+  --muted: hsl(0 0% 96.1%);
+  --muted-foreground: hsl(0 0% 45.1%);
+  --accent: hsl(0 0% 96.1%);
+  --accent-foreground: hsl(0 0% 9%);
+  --destructive: hsl(0 72.2% 50.6%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --success: hsl(142.1 70.6% 32%);
+  --success-foreground: hsl(0 0% 98%);
+  --warning: hsl(32 95% 40%);
+  --warning-foreground: hsl(0 0% 98%);
+  --info: hsl(217.2 80% 50%);
+  --info-foreground: hsl(0 0% 98%);
+  --border: hsl(0 0% 89.8%);
+  --input: hsl(0 0% 89.8%);
+  --ring: hsl(0 0% 63.9%);
   --radius: 0.5rem;
+
+  /* Chat: user bubbles stay close to the page background */
+  --message-user: hsl(0 0% 94%);
+  --message-user-foreground: hsl(0 0% 9%);
 
   /* Chart colors */
   --chart-1: hsl(12 76% 61%);
@@ -48,41 +53,52 @@
 
   /* Sidebar */
   --sidebar: hsl(0 0% 98%);
-  --sidebar-foreground: hsl(222.2 84% 4.9%);
-  --sidebar-primary: hsl(221.2 83.2% 53.3%);
-  --sidebar-primary-foreground: hsl(210 40% 98%);
-  --sidebar-accent: hsl(210 40% 96.1%);
-  --sidebar-accent-foreground: hsl(222.2 47.4% 11.2%);
-  --sidebar-border: hsl(214.3 31.8% 91.4%);
-  --sidebar-ring: hsl(221.2 83.2% 53.3%);
+  --sidebar-foreground: hsl(0 0% 3.9%);
+  --sidebar-primary: hsl(0 0% 9%);
+  --sidebar-primary-foreground: hsl(0 0% 98%);
+  --sidebar-accent: hsl(0 0% 94%);
+  --sidebar-accent-foreground: hsl(0 0% 9%);
+  --sidebar-border: hsl(0 0% 89.8%);
+  --sidebar-ring: hsl(0 0% 63.9%);
 }
 
 .dark {
-  --background: hsl(222.2 84% 4.9%);
-  --foreground: hsl(210 40% 98%);
-  --card: hsl(222.2 84% 4.9%);
-  --card-foreground: hsl(210 40% 98%);
-  --popover: hsl(222.2 84% 4.9%);
-  --popover-foreground: hsl(210 40% 98%);
-  --primary: hsl(217.2 91.2% 59.8%);
-  --primary-foreground: hsl(222.2 47.4% 11.2%);
-  --secondary: hsl(217.2 32.6% 17.5%);
-  --secondary-foreground: hsl(210 40% 98%);
-  --muted: hsl(217.2 32.6% 17.5%);
-  --muted-foreground: hsl(215 20.2% 65.1%);
-  --accent: hsl(217.2 32.6% 17.5%);
-  --accent-foreground: hsl(210 40% 98%);
-  --destructive: hsl(0 62.8% 30.6%);
-  --destructive-foreground: hsl(210 40% 98%);
-  --success: hsl(142.1 70.6% 45.3%);
-  --success-foreground: hsl(222.2 47.4% 11.2%);
-  --warning: hsl(38 92% 55%);
-  --warning-foreground: hsl(222.2 47.4% 11.2%);
-  --info: hsl(217.2 91.2% 59.8%);
-  --info-foreground: hsl(222.2 47.4% 11.2%);
-  --border: hsl(217.2 32.6% 17.5%);
-  --input: hsl(217.2 32.6% 17.5%);
-  --ring: hsl(224.3 76.3% 48%);
+  /* Native controls (scrollbars included) render in their dark variant */
+  color-scheme: dark;
+
+  /* Very low-contrast scrollbar thumb; the track stays transparent */
+  --scrollbar-thumb: hsl(0 0% 100% / 0.1);
+  --scrollbar-thumb-hover: hsl(0 0% 100% / 0.2);
+
+  --background: hsl(0 0% 3.9%);
+  --foreground: hsl(0 0% 98%);
+  --card: hsl(0 0% 7%);
+  --card-foreground: hsl(0 0% 98%);
+  --popover: hsl(0 0% 7%);
+  --popover-foreground: hsl(0 0% 98%);
+  --primary: hsl(0 0% 98%);
+  --primary-foreground: hsl(0 0% 9%);
+  --secondary: hsl(0 0% 14.9%);
+  --secondary-foreground: hsl(0 0% 98%);
+  --muted: hsl(0 0% 14.9%);
+  --muted-foreground: hsl(0 0% 63.9%);
+  --accent: hsl(0 0% 14.9%);
+  --accent-foreground: hsl(0 0% 98%);
+  --destructive: hsl(0 72% 60%);
+  --destructive-foreground: hsl(0 0% 98%);
+  --success: hsl(142.1 65% 50%);
+  --success-foreground: hsl(0 0% 9%);
+  --warning: hsl(38 92% 58%);
+  --warning-foreground: hsl(0 0% 9%);
+  --info: hsl(213 94% 68%);
+  --info-foreground: hsl(0 0% 9%);
+  --border: hsl(0 0% 16%);
+  --input: hsl(0 0% 18%);
+  --ring: hsl(0 0% 45%);
+
+  /* Chat: subtle dark bubble with white text */
+  --message-user: hsl(0 0% 16%);
+  --message-user-foreground: hsl(0 0% 98%);
 
   /* Chart colors for dark mode */
   --chart-1: hsl(220 70% 50%);
@@ -92,14 +108,14 @@
   --chart-5: hsl(340 75% 55%);
 
   /* Sidebar */
-  --sidebar: hsl(222.2 47.4% 8%);
-  --sidebar-foreground: hsl(210 40% 98%);
-  --sidebar-primary: hsl(217.2 91.2% 59.8%);
-  --sidebar-primary-foreground: hsl(222.2 47.4% 11.2%);
-  --sidebar-accent: hsl(217.2 32.6% 17.5%);
-  --sidebar-accent-foreground: hsl(210 40% 98%);
-  --sidebar-border: hsl(217.2 32.6% 17.5%);
-  --sidebar-ring: hsl(224.3 76.3% 48%);
+  --sidebar: hsl(0 0% 6%);
+  --sidebar-foreground: hsl(0 0% 98%);
+  --sidebar-primary: hsl(0 0% 98%);
+  --sidebar-primary-foreground: hsl(0 0% 9%);
+  --sidebar-accent: hsl(0 0% 14.9%);
+  --sidebar-accent-foreground: hsl(0 0% 98%);
+  --sidebar-border: hsl(0 0% 16%);
+  --sidebar-ring: hsl(0 0% 45%);
 }
 
 @theme inline {
@@ -134,6 +150,8 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
 
+  --color-message-user: var(--message-user);
+  --color-message-user-foreground: var(--message-user-foreground);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -149,8 +167,25 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  /* JetBrains Mono is loaded in index.html */
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* "Agent is working" dots in the chat timeline */
+  --animate-typing-dot: typing-dot 1.2s ease-in-out infinite;
+
+  /* JetBrains Mono (loaded in index.html) is the whole UI's typeface */
+  --font-sans: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@keyframes typing-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
 }
 
 @layer base {
@@ -164,5 +199,41 @@
     color: var(--foreground);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Dark mode only: light mode keeps the browser's default scrollbars */
+  .dark,
+  .dark * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  .dark *:hover {
+    scrollbar-color: var(--scrollbar-thumb-hover) transparent;
+  }
+
+  /* Safari and older Chromium that ignore scrollbar-color */
+  @supports not (scrollbar-color: auto) {
+    .dark ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    .dark ::-webkit-scrollbar-track,
+    .dark ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    .dark ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      background-clip: content-box;
+      border: 2px solid transparent;
+      border-radius: 9999px;
+    }
+
+    .dark ::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+      background-clip: content-box;
+    }
   }
 }
