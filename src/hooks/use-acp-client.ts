@@ -6,6 +6,7 @@ import {
   type McpServer,
   ndJsonStream,
   type RequestPermissionResponse,
+  type SessionConfigOption,
   type SessionModeState,
   type SessionNotification,
 } from "@agentclientprotocol/sdk";
@@ -71,6 +72,9 @@ export interface UseAcpClientReturn {
 
   // Session modes
   sessionMode: SessionModeState | null | undefined;
+
+  // Session config options (model, thought level, ...) of the active session
+  sessionConfigOptions: SessionConfigOption[] | null | undefined;
 }
 
 export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
@@ -88,8 +92,10 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     activeSessionId,
     agentCapabilities,
     sessionModes,
+    sessionConfigOptions,
     setActiveModeId,
     setModeState,
+    setConfigOptions,
     setActiveSessionId,
     setConnection,
     setActiveConnection,
@@ -138,6 +144,11 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     // Handle available commands updates
     if (notification.update.sessionUpdate === "available_commands_update") {
       setAvailableCommands(notification.update.availableCommands);
+    }
+
+    // The agent always sends the full set of config options
+    if (notification.update.sessionUpdate === "config_option_update") {
+      setConfigOptions(notification.sessionId as SessionId, notification.update.configOptions);
     }
   });
 
@@ -198,12 +209,14 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         const sessionId = response.sessionId as SessionId;
         setActiveSessionId(sessionId);
         setModeState(sessionId, response.modes);
+        setConfigOptions(sessionId, response.configOptions);
       },
       on_loadSession_response: (response, params) => {
         console.log("[acp] Session resumed", params);
         const sessionId = params.sessionId as SessionId;
         setActiveSessionId(sessionId);
         setModeState(sessionId, response?.modes);
+        setConfigOptions(sessionId, response?.configOptions);
       },
       on_prompt_start: (params) => {
         for (const prompt of params.prompt) {
@@ -223,6 +236,9 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         console.log("[acp] Session mode set", params);
         const sessionId = params.sessionId as SessionId;
         setActiveModeId(sessionId, params.modeId);
+      },
+      on_setSessionConfigOption_response: (response, params) => {
+        setConfigOptions(params.sessionId as SessionId, response.configOptions);
       },
       on_rpc_error: (error) => handleError(error, wsUrl),
     });
@@ -309,6 +325,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     agent: agent,
     agentCapabilities,
     sessionMode: activeSessionId ? sessionModes[activeSessionId] : null,
+    sessionConfigOptions: activeSessionId ? sessionConfigOptions[activeSessionId] : null,
     availableCommands,
   };
 }

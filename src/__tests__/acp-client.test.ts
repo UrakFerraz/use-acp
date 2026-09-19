@@ -38,3 +38,31 @@ test("closeSession forwards to the agent", async () => {
 
   expect(closeSession).toHaveBeenCalledWith({ sessionId: "s1" });
 });
+
+test("setSessionConfigOption forwards to the agent and reports start/response", async () => {
+  const configOptions = [
+    { id: "model", name: "Model", type: "select", currentValue: "opus", options: [] },
+  ];
+  const setSessionConfigOption = vi.fn().mockResolvedValue({ configOptions });
+  const onStart = vi.fn();
+  const onResponse = vi.fn();
+  const agent = new ListeningAgent(fakeAgent({ setSessionConfigOption }), {
+    on_setSessionConfigOption_start: onStart,
+    on_setSessionConfigOption_response: onResponse,
+  });
+  const params = { sessionId: "s1", configId: "model", value: "opus" };
+
+  const response = await agent.setSessionConfigOption(params);
+
+  expect(setSessionConfigOption).toHaveBeenCalledWith(params);
+  expect(onStart).toHaveBeenCalledWith(params);
+  expect(onResponse).toHaveBeenCalledWith({ configOptions }, params);
+  expect(response).toEqual({ configOptions });
+});
+
+test("setSessionConfigOption throws when the agent has no config options", async () => {
+  const agent = new ListeningAgent(fakeAgent({}), {});
+  await expect(
+    agent.setSessionConfigOption({ sessionId: "s1", configId: "model", value: "opus" }),
+  ).rejects.toThrow("Agent does not support setSessionConfigOption capability");
+});

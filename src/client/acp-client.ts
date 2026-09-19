@@ -22,6 +22,8 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
   SessionNotification,
+  SetSessionConfigOptionRequest,
+  SetSessionConfigOptionResponse,
   SetSessionModeRequest,
   WriteTextFileRequest,
   WriteTextFileResponse,
@@ -279,6 +281,20 @@ export class ListeningAgent implements Agent {
       return response;
     }
     throw new Error("Agent does not support closeSession capability");
+  }
+
+  async setSessionConfigOption(
+    params: SetSessionConfigOptionRequest,
+  ): Promise<SetSessionConfigOptionResponse> {
+    this.callbacks.on_setSessionConfigOption_start?.(params);
+    if (this.agent.setSessionConfigOption) {
+      const response = await Promise.resolve(this.agent.setSessionConfigOption(params)).catch(
+        this.handleCatchRpcError("setSessionConfigOption"),
+      );
+      this.callbacks.on_setSessionConfigOption_response?.(response, params);
+      return response;
+    }
+    throw new Error("Agent does not support setSessionConfigOption capability");
   }
 
   async authenticate(params: AuthenticateRequest): Promise<void> {

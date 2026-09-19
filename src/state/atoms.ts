@@ -1,4 +1,9 @@
-import type { AgentCapabilities, SessionModeId, SessionModeState } from "@agentclientprotocol/sdk";
+import type {
+  AgentCapabilities,
+  SessionConfigOption,
+  SessionModeId,
+  SessionModeState,
+} from "@agentclientprotocol/sdk";
 import { create } from "zustand";
 import type {
   Connection,
@@ -22,6 +27,7 @@ interface AcpState {
   activeSessionId: SessionId | null;
   notifications: Record<SessionId, NotificationEvent[]>;
   sessionModes: Record<SessionId, SessionModeState | null | undefined>;
+  sessionConfigOptions: Record<SessionId, SessionConfigOption[] | null | undefined>;
 
   // Connection management
   setConnection: (
@@ -40,6 +46,10 @@ interface AcpState {
   setActiveSessionId: (sessionId: SessionId | null) => void;
   setActiveModeId: (sessionId: SessionId, modeId: SessionModeId | null | undefined) => void;
   setModeState: (sessionId: SessionId, modeState: SessionModeState | null | undefined) => void;
+  setConfigOptions: (
+    sessionId: SessionId,
+    configOptions: SessionConfigOption[] | null | undefined,
+  ) => void;
   addNotification: (notification: NotificationEventData) => void;
   clearNotifications: (sessionId?: SessionId) => void;
   getActiveNotifications: () => NotificationEvent[];
@@ -62,6 +72,7 @@ export const useAcpStore = create<AcpState>((set, get) => ({
   activeSessionId: null,
   notifications: {},
   sessionModes: {},
+  sessionConfigOptions: {},
 
   // Connection management
   setConnection: (
@@ -151,6 +162,15 @@ export const useAcpStore = create<AcpState>((set, get) => ({
         sessionModes: { ...prev.sessionModes, [sessionId]: modeState },
       };
     });
+  },
+
+  setConfigOptions: (
+    sessionId: SessionId,
+    configOptions: SessionConfigOption[] | null | undefined,
+  ) => {
+    set((prev) => ({
+      sessionConfigOptions: { ...prev.sessionConfigOptions, [sessionId]: configOptions },
+    }));
   },
 
   addNotification: (notification: NotificationEventData) => {
