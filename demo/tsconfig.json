@@ -18,6 +18,8 @@
     "strict": true,
     "target": "es2022",
     "noEmit": true,
+    // The agy-acp bridge runs on Node type stripping, which needs .ts import extensions
+    "allowImportingTsExtensions": true,
     "baseUrl": ".",
     "paths": {
       "@/*": ["./*"]

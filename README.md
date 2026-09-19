@@ -109,7 +109,17 @@ npx -y stdio-to-ws "opencode acp"
 
 # Codex ACP
 npx -y stdio-to-ws "npx @zed-industries/codex-acp"
+
+# Antigravity through the agy CLI (port 3007 in the demo; run from the repo root)
+npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007
 ```
+
+The `agy` CLI has no ACP mode, so `demo/agy-acp` bridges ACP to its headless stream-json mode (`agy -p= --input-format stream-json --output-format stream-json`). It uses the login you already have in `agy`, so there's no Google Cloud project or API key to set up; run `agy` once in a terminal first if you haven't signed in. It needs Node 22.18 or later, which runs the `.ts` files directly.
+
+- **Workspace:** agy runs its tools in `--workspace` (passed to agy as `--add-dir`). Without that flag it works in the `cwd` the client sends.
+- **Models:** the bridge lists `agy models`. They encode effort in the model id (`gemini-3.1-pro-high`), and the demo shows them as a model select plus an effort slider.
+- **Permissions:** headless agy can't prompt. It skips any action its rules don't allow and reports it when the turn ends. In the default Ask mode, the bridge then shows a permission request, and if you allow it, retries the turn once with permissions skipped. So you approve per turn, not per tool call. The Accept edits and Bypass permissions modes avoid the round trip, and Plan mode never edits.
+- **Cancel:** stream-json has no cancel message, so cancel stops the agy process. The next prompt resumes the same conversation.
 
 ## License
 

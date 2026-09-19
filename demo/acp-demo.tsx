@@ -1,5 +1,6 @@
 import {
   type AgentCapabilities,
+  type AuthMethod,
   PROTOCOL_VERSION,
   type SessionInfo,
 } from "@agentclientprotocol/sdk";
@@ -8,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { AppSidebar } from "@/components/app-sidebar";
+import { AuthDialog } from "@/components/auth-dialog";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatHeader } from "@/components/chat-header";
 import { PermissionRequest } from "@/components/permission-request";
@@ -16,11 +18,15 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
+import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
 import { NotificationTimeline } from "./components/timeline-components.js";
+
+// ACP's auth_required error code
+const AUTH_REQUIRED_CODE = -32000;
 
 // Agents without session/delete keep listing sessions the user deleted; remember them across reloads
 const DISMISSED_SESSIONS_KEY = "acp-demo:dismissed-sessions";
@@ -83,6 +89,10 @@ function AcpDemo() {
   // (stdio-to-ws spawns a fresh process per WebSocket), so track which ones it knows.
   const [liveSessionIds, setLiveSessionIds] = useState<Set<string>>(() => new Set());
   const [liveCapabilities, setLiveCapabilities] = useState<AgentCapabilities | null>(null);
+  const [liveAuthMethods, setLiveAuthMethods] = useState<AuthMethod[]>([]);
+  // Shown when the agent answers session/new with auth_required
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [authPendingMethodId, setAuthPendingMethodId] = useState<string | null>(null);
 
   // Get current agent config
   const selectedAgent = AGENT_CONFIGS.find((a) => a.id === selectedAgentId) || AGENT_CONFIGS[0];
@@ -133,6 +143,8 @@ function AcpDemo() {
   useEffect(() => {
     setLiveSessionIds(new Set());
     setLiveCapabilities(null);
+    setLiveAuthMethods([]);
+    setIsAuthOpen(false);
     pendingRestoreRef.current = null;
     if (!acp) return;
     let cancelled = false;
@@ -140,7 +152,7 @@ function AcpDemo() {
     pendingRestoreRef.current = lastSessionByAgentRef.current[agentId] ?? null;
 
     const syncConnection = async () => {
-      const { agentCapabilities } = await acp.initialize({
+      const { agentCapabilities, authMethods } = await acp.initialize({
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
@@ -150,6 +162,7 @@ function AcpDemo() {
       });
       if (cancelled) return;
       setLiveCapabilities(agentCapabilities ?? null);
+      setLiveAuthMethods(authMethods ?? []);
       if (!agentCapabilities?.sessionCapabilities?.list || !acp.listSessions) return;
 
       const stored: SessionInfo[] = [];
@@ -233,10 +246,19 @@ function AcpDemo() {
         setActiveSessionId(response.sessionId as SessionId);
         return response;
       } catch (error) {
+        // Some agents need a sign-in before the first session: let the user pick how
+        if (
+          error instanceof JsonRpcError &&
+          error.code === AUTH_REQUIRED_CODE &&
+          liveAuthMethods.length > 0
+        ) {
+          setIsAuthOpen(true);
+          return undefined;
+        }
         console.error("New session error:", error);
         throw error;
       }
-    }, [acp, selectedAgentId, agentName, markSessionLive, setActiveSessionId]),
+    }, [acp, selectedAgentId, agentName, liveAuthMethods, markSessionLive, setActiveSessionId]),
   );
 
   // session/load replays the whole conversation and can take several seconds
@@ -421,6 +443,23 @@ function AcpDemo() {
     await executeNewSession();
   };
 
+  // A browser sign-in keeps authenticate pending until the user finishes it
+  const handleAuthenticate = async (methodId: string) => {
+    if (!acp) return;
+    const connection = acp;
+    setAuthPendingMethodId(methodId);
+    try {
+      await acp.authenticate({ methodId });
+      if (acpRef.current !== connection) return;
+      setIsAuthOpen(false);
+      await executeNewSession();
+    } catch (error) {
+      if (acpRef.current === connection) toast.error(prettyError(error));
+    } finally {
+      setAuthPendingMethodId(null);
+    }
+  };
+
   // Bumped on send so the timeline follows the user's own message even when scrolled up
   const [scrollRequest, setScrollRequest] = useState(0);
 
@@ -512,6 +551,22 @@ function AcpDemo() {
 
   const isConnected = connectionState.status === "connected" && !!acp;
 
+  // Agents that encode effort in the model id get a separate model select and effort slider
+  const allowedConfigOptions = activeSessionId
+    ? restrictModelOptions(sessionConfigOptions ?? [], allowedModels)
+    : null;
+  const modelSettingsOptions =
+    allowedConfigOptions && selectedAgent.effortInModelId
+      ? splitModelEffort(allowedConfigOptions)
+      : allowedConfigOptions;
+  const handleModelSettingChange = (configId: string, value: string | boolean) => {
+    const change =
+      allowedConfigOptions && selectedAgent.effortInModelId
+        ? resolveModelEffortChange(allowedConfigOptions, configId, value)
+        : { configId, value };
+    void executeSetConfigOption(change.configId, change.value);
+  };
+
   return (
     <SidebarProvider
       className="h-full"
@@ -547,10 +602,8 @@ function AcpDemo() {
         modelSettings={
           isConnected
             ? {
-                configOptions: activeSessionId
-                  ? restrictModelOptions(sessionConfigOptions ?? [], allowedModels)
-                  : null,
-                onChange: (configId, value) => void executeSetConfigOption(configId, value),
+                configOptions: modelSettingsOptions,
+                onChange: handleModelSettingChange,
                 isUpdating: isSettingConfig,
               }
             : null
@@ -608,6 +661,15 @@ function AcpDemo() {
           </div>
         )}
       </SidebarInset>
+
+      <AuthDialog
+        agentName={selectedAgent.name}
+        methods={liveAuthMethods}
+        open={isAuthOpen}
+        onOpenChange={setIsAuthOpen}
+        onSelect={(methodId) => void handleAuthenticate(methodId)}
+        pendingMethodId={authPendingMethodId}
+      />
     </SidebarProvider>
   );
 }
@@ -633,6 +695,10 @@ function prettyError(error: unknown): string {
     // Agents usually put the useful part in data.details (e.g. "Session not found")
     if (data && typeof data === "object" && "details" in data && typeof data.details === "string") {
       return `${error.message}: ${data.details}`;
+    }
+    // ...or in data.message (Antigravity)
+    if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
+      return `${error.message}: ${data.message}`;
     }
     return data === undefined ? error.message : `${error.message}: ${JSON.stringify(data)}`;
   }

@@ -1,0 +1,314 @@
+import type {
+  ContentBlock,
+  SessionConfigOption,
+  SessionUpdate,
+  ToolCallContent,
+  ToolKind,
+} from "@agentclientprotocol/sdk";
+
+// Events of `agy -p= --output-format stream-json`, one JSON object per line
+
+export interface AgyUsage {
+  input_tokens: number;
+  output_tokens: number;
+  thinking_tokens?: number;
+  cache_read_tokens?: number;
+  total_tokens: number;
+}
+
+export interface AgyToolInfo {
+  name: string;
+  parameters?: Record<string, unknown>;
+  output?: string;
+  error?: { type?: string; message?: string };
+}
+
+export interface AgyStep {
+  conversation_id: string;
+  step_index: number;
+  state: string;
+  step_type: string;
+  text_delta?: string;
+  tool_name?: string;
+  tool_info?: AgyToolInfo;
+  duration_seconds?: number;
+  usage?: AgyUsage;
+}
+
+export interface AgyDeniedAction {
+  action: string;
+  display_name: string;
+}
+
+export interface AgyResult {
+  conversation_id: string;
+  status: string;
+  response: string;
+  error?: string;
+  usage?: AgyUsage;
+  denied_actions?: AgyDeniedAction[];
+}
+
+export type AgyEvent =
+  | {
+      event: "init";
+      conversation_id: string;
+      init: { model?: string; cwd?: string; permission_mode?: string };
+    }
+  | { event: "step_update"; step_update: AgyStep }
+  | { event: "result"; result: AgyResult }
+  | { event: string };
+
+export function parseEvent(line: string): AgyEvent | undefined {
+  try {
+    const value: unknown = JSON.parse(line);
+    return value && typeof value === "object" && "event" in value ? (value as AgyEvent) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Session modes, mapped onto agy's permission flags
+
+export const MODES = [
+  {
+    value: "ask",
+    name: "Ask",
+    description: "Denied actions ask for approval and the turn is retried once you allow them",
+  },
+  { value: "accept-edits", name: "Accept edits", description: "File edits run without asking" },
+  { value: "plan", name: "Plan", description: "Plan the change without editing files" },
+  { value: "bypass", name: "Bypass permissions", description: "Run every tool without asking" },
+] as const;
+
+export type Mode = (typeof MODES)[number]["value"];
+
+export function isMode(value: string): value is Mode {
+  return MODES.some((m) => m.value === value);
+}
+
+export const MODE_CONFIG_ID = "mode";
+export const MODEL_CONFIG_ID = "model";
+
+export interface AgyModel {
+  id: string;
+  name: string;
+}
+
+/** Parses `agy models`, which prints one "id<TAB>name" line per model. */
+export function parseModels(stdout: string): AgyModel[] {
+  return stdout.split("\n").flatMap((line) => {
+    const [id, name] = line.trim().split("\t");
+    return id && name ? [{ id, name }] : [];
+  });
+}
+
+export function configOptions(
+  mode: Mode,
+  models: AgyModel[],
+  model: string | undefined,
+): SessionConfigOption[] {
+  const options: SessionConfigOption[] = [
+    {
+      id: MODE_CONFIG_ID,
+      name: "Mode",
+      category: "mode",
+      type: "select",
+      currentValue: mode,
+      options: MODES.map((m) => ({ ...m })),
+    },
+  ];
+  if (models.length > 0) {
+    options.push({
+      id: MODEL_CONFIG_ID,
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: model ?? (models[0] as AgyModel).id,
+      options: models.map((m) => ({ value: m.id, name: m.name })),
+    });
+  }
+  return options;
+}
+
+export interface ProcessOptions {
+  workspace: string;
+  conversationId?: string;
+  model?: string;
+  mode: Mode;
+  // Set while retrying a turn the user approved denied actions for
+  skipPermissions: boolean;
+}
+
+export function buildArgs(options: ProcessOptions): string[] {
+  const args = [
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    // Without it agy runs commands in its scratch directory instead of the workspace
+    "--add-dir",
+    options.workspace,
+  ];
+  if (options.conversationId) args.push("--conversation", options.conversationId);
+  if (options.model) args.push("--model", options.model);
+  if (options.mode === "accept-edits" || options.mode === "plan") args.push("--mode", options.mode);
+  if (options.mode === "bypass" || options.skipPermissions) {
+    args.push("--dangerously-skip-permissions");
+  }
+  // "-p" followed by a space would take the next flag as the prompt; stdin carries the turns
+  args.push("-p=");
+  return args;
+}
+
+/** The stdin line for one turn. agy accepts only text blocks, so resources are inlined. */
+export function userMessage(prompt: ContentBlock[]): string {
+  const text = prompt
+    .flatMap((block) => {
+      switch (block.type) {
+        case "text":
+          return [block.text];
+        case "resource_link":
+          return [`@${block.uri}`];
+        case "resource":
+          return "text" in block.resource
+            ? [`<file uri="${block.resource.uri}">\n${block.resource.text}\n</file>`]
+            : [`@${block.resource.uri}`];
+        default:
+          return [];
+      }
+    })
+    .join("\n\n");
+  return userMessageLine(text);
+}
+
+export function userMessageLine(text: string): string {
+  return JSON.stringify({ event: "user", message: { content: [{ type: "text", text }] } });
+}
+
+const TOOL_KINDS: Record<string, ToolKind> = {
+  run_command: "execute",
+  view_file: "read",
+  view_file_outline: "read",
+  view_code_item: "read",
+  list_dir: "read",
+  write_to_file: "edit",
+  replace_file_content: "edit",
+  multi_replace_file_content: "edit",
+  grep_search: "search",
+  find_by_name: "search",
+  codebase_search: "search",
+  search_web: "fetch",
+  read_url_content: "fetch",
+};
+
+// Parameters worth showing in a tool call's title, most telling first
+const TITLE_PARAMS = [
+  "CommandLine",
+  "AbsolutePath",
+  "TargetFile",
+  "DirectoryPath",
+  "SearchPath",
+  "Query",
+  "Pattern",
+  "Url",
+];
+
+const PATH_PARAMS = ["AbsolutePath", "TargetFile", "DirectoryPath", "SearchPath"];
+
+export function toolKind(tool: AgyToolInfo): ToolKind {
+  return TOOL_KINDS[tool.name] ?? "other";
+}
+
+export function toolCallId(step: AgyStep): string {
+  return `${step.conversation_id}:${step.step_index}`;
+}
+
+export function toolTitle(tool: AgyToolInfo): string {
+  const params = tool.parameters ?? {};
+  const key = TITLE_PARAMS.find((k) => typeof params[k] === "string");
+  const detail = key ? (params[key] as string) : undefined;
+  if (!detail) return tool.name;
+  const short = detail.length > 120 ? `${detail.slice(0, 117)}...` : detail;
+  return `${tool.name}: ${short}`;
+}
+
+function toolLocations(tool: AgyToolInfo) {
+  const params = tool.parameters ?? {};
+  return PATH_PARAMS.flatMap((k) => {
+    const path = params[k];
+    return typeof path === "string" && path.startsWith("/") ? [{ path }] : [];
+  });
+}
+
+function textContent(text: string): ToolCallContent[] {
+  return [{ type: "content", content: { type: "text", text } }];
+}
+
+/**
+ * Maps one agy step to ACP session updates. `known` holds the tool calls already
+ * announced, so a tool that is only ever reported as finished still gets a tool_call.
+ */
+export function stepToSessionUpdates(step: AgyStep, known: Set<string>): SessionUpdate[] {
+  if (step.step_type === "user_input" || step.step_type === "system_message") return [];
+
+  if (step.step_type === "tool" || step.tool_info) {
+    const tool = step.tool_info ?? { name: step.tool_name ?? "tool" };
+    const id = toolCallId(step);
+    const updates: SessionUpdate[] = [];
+    if (!known.has(id)) {
+      known.add(id);
+      updates.push({
+        sessionUpdate: "tool_call",
+        toolCallId: id,
+        title: toolTitle(tool),
+        kind: toolKind(tool),
+        status: "in_progress",
+        rawInput: tool.parameters,
+        locations: toolLocations(tool),
+      });
+    }
+    if (step.state !== "ACTIVE") {
+      const failed = tool.error !== undefined || step.state === "ERROR";
+      const output = tool.output?.replaceAll("\r\n", "\n").trimEnd();
+      const message = tool.error?.message;
+      const text = [output, message && `Error: ${message}`].filter(Boolean).join("\n");
+      updates.push({
+        sessionUpdate: "tool_call_update",
+        toolCallId: id,
+        status: failed ? "failed" : "completed",
+        content: text ? textContent(text) : undefined,
+        rawOutput: tool.output === undefined ? undefined : { output: tool.output },
+      });
+    }
+    return updates;
+  }
+
+  if (step.text_delta) {
+    return [
+      { sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.text_delta } },
+    ];
+  }
+  return [];
+}
+
+/** True for tool steps that finished without output: what a denied action looks like. */
+export function finishedWithoutOutput(step: AgyStep): boolean {
+  return (
+    step.step_type === "tool" &&
+    step.state === "DONE" &&
+    step.tool_info?.output === undefined &&
+    step.tool_info?.error === undefined
+  );
+}
+
+export function approvalMessage(denied: AgyDeniedAction[]): string {
+  const names = denied.map((d) => d.display_name || d.action).join(", ");
+  return `The user approved the actions that were denied (${names}). Retry them and continue the task.`;
+}
+
+const AUTH_ERROR = /auth|sign.?in|log.?in|credential|token/i;
+
+export function isAuthError(message: string | undefined): boolean {
+  return message !== undefined && AUTH_ERROR.test(message);
+}

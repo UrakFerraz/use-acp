@@ -1,0 +1,395 @@
+/**
+ * ACP agent that drives the Antigravity CLI (`agy`) through its headless stream-json mode,
+ * so the demo can use Antigravity with the CLI's own sign-in.
+ *
+ *   npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007
+ *
+ * Headless agy can't ask for permission: it skips any action its rules don't allow and
+ * reports it when the turn ends. In "ask" mode the bridge then asks the client, and if the
+ * user allows it, retries the turn once with permissions skipped.
+ */
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { Readable, Writable } from "node:stream";
+import {
+  type Agent,
+  AgentSideConnection,
+  type CancelNotification,
+  type InitializeResponse,
+  type NewSessionRequest,
+  type NewSessionResponse,
+  ndJsonStream,
+  PROTOCOL_VERSION,
+  type PromptRequest,
+  type PromptResponse,
+  RequestError,
+  type SetSessionConfigOptionRequest,
+  type SetSessionConfigOptionResponse,
+  type ToolKind,
+} from "@agentclientprotocol/sdk";
+import { AgyProcess, listModels } from "./agy-process.ts";
+import {
+  type AgyDeniedAction,
+  type AgyModel,
+  type AgyResult,
+  approvalMessage,
+  configOptions,
+  finishedWithoutOutput,
+  isAuthError,
+  isMode,
+  MODE_CONFIG_ID,
+  MODEL_CONFIG_ID,
+  type Mode,
+  parseModels,
+  stepToSessionUpdates,
+  toolCallId,
+  toolKind,
+  toolTitle,
+  userMessage,
+  userMessageLine,
+} from "./protocol.ts";
+
+interface Turn {
+  cancelled: boolean;
+  // Ends the running turn as cancelled
+  cancel: () => void;
+}
+
+interface Session {
+  id: string;
+  workspace: string;
+  mode: Mode;
+  // The model the user picked; agy's default until then
+  model: string | undefined;
+  conversationId: string | undefined;
+  process: AgyProcess | undefined;
+  // Resolves once a process that is shutting down has exited
+  closing: Promise<unknown> | undefined;
+  allowForSession: boolean;
+  turn: Turn | undefined;
+}
+
+interface DeniedToolCall {
+  id: string;
+  title: string;
+  kind: ToolKind;
+}
+
+type TurnOutcome =
+  | { result: AgyResult; deniedToolCalls: DeniedToolCall[] }
+  | { result: "cancelled"; deniedToolCalls: [] };
+
+function argValue(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  return index === -1 ? undefined : process.argv[index + 1];
+}
+
+// The model name agy's own settings pick, matched to its id
+function settingsModelId(models: AgyModel[]): string | undefined {
+  try {
+    const path = join(homedir(), ".gemini", "antigravity-cli", "settings.json");
+    const { model } = JSON.parse(readFileSync(path, "utf8")) as { model?: string };
+    return models.find((m) => m.name === model || m.id === model)?.id;
+  } catch {
+    return undefined;
+  }
+}
+
+class AgyAgent implements Agent {
+  #connection: AgentSideConnection;
+  #sessions = new Map<string, Session>();
+  #workspace = argValue("--workspace");
+  #models: Promise<AgyModel[]> = listModels().then(parseModels);
+
+  constructor(connection: AgentSideConnection) {
+    this.#connection = connection;
+  }
+
+  async initialize(): Promise<InitializeResponse> {
+    return {
+      protocolVersion: PROTOCOL_VERSION,
+      agentCapabilities: {
+        loadSession: false,
+        promptCapabilities: { image: false, audio: false, embeddedContext: true },
+      },
+      agentInfo: { name: "agy-acp", title: "Antigravity (agy CLI)", version: "0.1.0" },
+      authMethods: [],
+    };
+  }
+
+  async authenticate(): Promise<void> {}
+
+  async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
+    const workspace = resolve(
+      this.#workspace && existsSync(this.#workspace) ? this.#workspace : params.cwd,
+    );
+    const session: Session = {
+      id: randomUUID(),
+      workspace,
+      mode: "ask",
+      model: undefined,
+      conversationId: undefined,
+      process: undefined,
+      closing: undefined,
+      allowForSession: false,
+      turn: undefined,
+    };
+    this.#sessions.set(session.id, session);
+    // Start agy now so a missing CLI or login fails here rather than on the first prompt
+    await this.#ensureProcess(session, false);
+    return { sessionId: session.id, configOptions: await this.#configOptions(session) };
+  }
+
+  async setSessionConfigOption(
+    params: SetSessionConfigOptionRequest,
+  ): Promise<SetSessionConfigOptionResponse> {
+    const session = this.#session(params.sessionId);
+    const value = params.value;
+    if (typeof value !== "string") throw RequestError.invalidParams(params);
+    if (params.configId === MODE_CONFIG_ID && isMode(value)) {
+      session.mode = value;
+    } else if (params.configId === MODEL_CONFIG_ID) {
+      const models = await this.#models;
+      if (models.length > 0 && !models.some((m) => m.id === value)) {
+        throw RequestError.invalidParams(params, `Unknown model ${value}`);
+      }
+      session.model = value;
+    } else {
+      throw RequestError.invalidParams(params);
+    }
+    // The process restarts with the new flags before the next prompt
+    return { configOptions: await this.#configOptions(session) };
+  }
+
+  async prompt(params: PromptRequest): Promise<PromptResponse> {
+    const session = this.#session(params.sessionId);
+    if (session.turn) throw RequestError.invalidRequest(undefined, "A prompt is already running");
+
+    let outcome = await this.#runTurn(session, userMessage(params.prompt), false);
+    while (outcome.result !== "cancelled" && outcome.result.denied_actions?.length) {
+      const denied = outcome.result.denied_actions;
+      // Plan mode denies edits on purpose, and nothing is denied once permissions are skipped
+      if (session.mode === "plan" || session.mode === "bypass" || session.allowForSession) break;
+      const decision = await this.#askApproval(session, denied, outcome.deniedToolCalls);
+      if (decision === "cancelled") return { stopReason: "cancelled" };
+      if (decision === "reject") {
+        const names = denied.map((d) => d.display_name || d.action).join(", ");
+        await this.#notify(session, {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: `\n\nSkipped actions that need permission: ${names}.` },
+        });
+        break;
+      }
+      if (decision === "allow_always") session.allowForSession = true;
+      outcome = await this.#runTurn(session, userMessageLine(approvalMessage(denied)), true);
+    }
+
+    const { result } = outcome;
+    if (result === "cancelled") return { stopReason: "cancelled" };
+    if (result.status !== "SUCCESS") {
+      const message = result.error || `agy ended the turn with status ${result.status}`;
+      if (isAuthError(message)) {
+        throw RequestError.authRequired(
+          { message },
+          "Sign in to Antigravity by running `agy` in a terminal",
+        );
+      }
+      throw RequestError.internalError({ message });
+    }
+    return {
+      stopReason: "end_turn",
+      usage: result.usage && {
+        inputTokens: result.usage.input_tokens,
+        outputTokens: result.usage.output_tokens,
+        thoughtTokens: result.usage.thinking_tokens,
+        cachedReadTokens: result.usage.cache_read_tokens,
+        totalTokens: result.usage.total_tokens,
+      },
+    };
+  }
+
+  async cancel(params: CancelNotification): Promise<void> {
+    const session = this.#sessions.get(params.sessionId);
+    session?.turn?.cancel();
+  }
+
+  #session(sessionId: string): Session {
+    const session = this.#sessions.get(sessionId);
+    if (!session) throw RequestError.resourceNotFound(sessionId);
+    return session;
+  }
+
+  async #configOptions(session: Session) {
+    const models = await this.#models;
+    const model = session.model ?? session.process?.model ?? settingsModelId(models);
+    return configOptions(session.mode, models, model);
+  }
+
+  #notify(session: Session, update: Parameters<AgentSideConnection["sessionUpdate"]>[0]["update"]) {
+    return this.#connection.sessionUpdate({ sessionId: session.id, update });
+  }
+
+  /** Returns a process started with the session's current flags, restarting it if they changed. */
+  async #ensureProcess(session: Session, skipOnce: boolean): Promise<AgyProcess> {
+    const wanted = {
+      workspace: session.workspace,
+      conversationId: session.conversationId,
+      model: session.model,
+      mode: session.mode,
+      skipPermissions: session.allowForSession || skipOnce,
+    };
+    const current = session.process;
+    if (
+      current &&
+      current.options.model === wanted.model &&
+      current.options.mode === wanted.mode &&
+      current.options.skipPermissions === wanted.skipPermissions
+    ) {
+      return current;
+    }
+    if (current) this.#stopProcess(session, current, false);
+    // Two processes must not write the same conversation
+    await session.closing;
+
+    const child = new AgyProcess(wanted);
+    session.process = child;
+    void child.exited.then(() => {
+      if (session.process === child) session.process = undefined;
+    });
+    try {
+      session.conversationId = await child.conversationId;
+    } catch (error) {
+      throw RequestError.internalError(
+        { message: error instanceof Error ? error.message : String(error) },
+        "Could not start the Antigravity CLI. Is `agy` installed and on PATH?",
+      );
+    }
+    return child;
+  }
+
+  #stopProcess(session: Session, child: AgyProcess, interrupt: boolean) {
+    if (session.process === child) session.process = undefined;
+    if (interrupt) child.interrupt();
+    session.closing = child.close();
+  }
+
+  async #runTurn(session: Session, line: string, skipOnce: boolean): Promise<TurnOutcome> {
+    let cancel = () => {};
+    const cancelled = new Promise<"cancelled">((resolve) => {
+      cancel = () => resolve("cancelled");
+    });
+    const turn: Turn = {
+      cancelled: false,
+      cancel: () => {
+        turn.cancelled = true;
+        cancel();
+      },
+    };
+    session.turn = turn;
+    try {
+      const child = await this.#ensureProcess(session, skipOnce);
+      if (turn.cancelled) return { result: "cancelled", deniedToolCalls: [] };
+
+      const known = new Set<string>();
+      const deniedToolCalls: DeniedToolCall[] = [];
+      // Keep updates in order, and flush them before the prompt returns
+      let updates = Promise.resolve();
+      const finished = new Promise<AgyResult>((resolveResult, rejectResult) => {
+        child.onEvent = (event) => {
+          if (event.event === "step_update" && "step_update" in event) {
+            const step = event.step_update;
+            for (const update of stepToSessionUpdates(step, known)) {
+              updates = updates.then(() => this.#notify(session, update));
+            }
+            if (finishedWithoutOutput(step) && step.tool_info) {
+              deniedToolCalls.push({
+                id: toolCallId(step),
+                title: toolTitle(step.tool_info),
+                kind: toolKind(step.tool_info),
+              });
+            }
+          } else if (event.event === "result" && "result" in event) {
+            resolveResult(event.result);
+          }
+        };
+        void child.exited.then((code) =>
+          rejectResult(
+            RequestError.internalError({ message: `agy exited with code ${code} mid-turn` }),
+          ),
+        );
+      });
+      // After a cancel nothing awaits it, and agy's exit would reject it unhandled
+      finished.catch(() => {});
+      child.send(line);
+
+      const result = await Promise.race([finished, cancelled]);
+      child.onEvent = undefined;
+      if (result === "cancelled") {
+        // stream-json has no cancel message: stop agy, and resume the conversation next prompt
+        this.#stopProcess(session, child, true);
+        await updates;
+        return { result: "cancelled", deniedToolCalls: [] };
+      }
+      await updates;
+      return { result, deniedToolCalls: result.denied_actions?.length ? deniedToolCalls : [] };
+    } finally {
+      session.turn = undefined;
+    }
+  }
+
+  async #askApproval(
+    session: Session,
+    denied: AgyDeniedAction[],
+    deniedToolCalls: DeniedToolCall[],
+  ): Promise<"allow_once" | "allow_always" | "reject" | "cancelled"> {
+    const names = denied.map((d) => d.display_name || d.action).join(", ");
+    for (const call of deniedToolCalls) {
+      await this.#notify(session, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: call.id,
+        status: "failed",
+        content: [{ type: "content", content: { type: "text", text: "Denied: needs permission" } }],
+      });
+    }
+    const last = deniedToolCalls.at(-1);
+    const response = await this.#connection.requestPermission({
+      sessionId: session.id,
+      toolCall: {
+        toolCallId: last?.id ?? `${session.conversationId}:denied:${Date.now()}`,
+        title: last ? `${last.title} (${names})` : `Antigravity needs permission: ${names}`,
+        kind: last?.kind ?? "other",
+        status: "pending",
+      },
+      options: [
+        { optionId: "allow_once", name: "Allow and retry", kind: "allow_once" },
+        { optionId: "allow_always", name: "Allow for this session", kind: "allow_always" },
+        { optionId: "reject", name: "Skip", kind: "reject_once" },
+      ],
+    });
+    if (response.outcome.outcome === "cancelled") return "cancelled";
+    const { optionId } = response.outcome;
+    return optionId === "allow_once" || optionId === "allow_always" ? optionId : "reject";
+  }
+
+  /** Stops every agy process once the client disconnects. */
+  shutdown() {
+    for (const session of this.#sessions.values()) {
+      session.turn?.cancel();
+      if (session.process) this.#stopProcess(session, session.process, false);
+    }
+  }
+}
+
+const input = Writable.toWeb(process.stdout);
+const output = Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>;
+let agent: AgyAgent | undefined;
+const connection = new AgentSideConnection(
+  (conn) => {
+    agent = new AgyAgent(conn);
+    return agent;
+  },
+  ndJsonStream(input, output),
+);
+void connection.closed.then(() => agent?.shutdown());

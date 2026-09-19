@@ -5,6 +5,8 @@ export interface AgentConfig {
   command: string;
   // Model ids ("provider/model") the demo lets this agent use; all models when omitted
   allowedModels?: string[];
+  // Effort levels are sent as model id suffixes (model-low/-medium/-high)
+  effortInModelId?: boolean;
 }
 
 export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
@@ -32,6 +34,14 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     wsUrl: "ws://localhost:3006/message",
     command: 'npx -y stdio-to-ws "opencode acp" --port 3006',
     allowedModels: ["omniroute/omini-unlimited", "9router/9router-unlimited"],
+  },
+  {
+    id: "agy",
+    name: "Antigravity (agy CLI)",
+    wsUrl: "ws://localhost:3007/message",
+    // Run from the repo root; agy works in --workspace (see demo/agy-acp)
+    command: 'npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007',
+    effortInModelId: true,
   },
   {
     id: "custom",
