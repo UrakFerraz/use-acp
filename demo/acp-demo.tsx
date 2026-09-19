@@ -16,6 +16,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
+import { modeFromConfigOptions } from "@/lib/session-mode";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
@@ -478,7 +479,18 @@ function AcpDemo() {
     setPromptText((prev) => `${prev}/${commandName} `);
   };
 
+  // Legacy `modes` (Claude Code) first; agents like OpenCode only send a "mode" config option
+  const configMode =
+    sessionMode && sessionMode.availableModes.length > 1
+      ? undefined
+      : modeFromConfigOptions(sessionConfigOptions);
+  const composerMode = configMode?.state ?? sessionMode;
+
   const handleSetSessionMode = async (modeId: string) => {
+    if (configMode) {
+      await executeSetConfigOption(configMode.configId, modeId);
+      return;
+    }
     const response = await executeSetMode(modeId);
     if (response) {
       console.log("Session mode changed:", response);
@@ -588,9 +600,9 @@ function AcpDemo() {
                 isCancelling={isCancelling}
                 availableCommands={availableCommands}
                 onInsertCommand={handleSlashCommand}
-                sessionMode={sessionMode}
+                sessionMode={composerMode}
                 onSetMode={handleSetSessionMode}
-                isSettingMode={isSettingMode}
+                isSettingMode={isSettingMode || isSettingConfig}
               />
             )}
           </div>
