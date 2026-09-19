@@ -5,6 +5,9 @@ import {
 } from "@agentclientprotocol/sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ModeToggle } from "@/components/mode-toggle";
+import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
@@ -495,7 +498,10 @@ function AcpDemo() {
       <div className="w-96 bg-white border-r border-gray-200 p-6 overflow-y-auto">
         <div className="space-y-6">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">Multi-Agent ACP Demo</h1>
+            <div className="flex items-start justify-between gap-2 mb-2">
+              <h1 className="text-2xl font-bold text-gray-900">Multi-Agent ACP Demo</h1>
+              <ModeToggle />
+            </div>
             <p className="text-sm text-gray-600">
               Connect to multiple Agent Client Protocol servers
             </p>
@@ -894,7 +900,12 @@ export function renderAcpDemo() {
   const container = document.getElementById("acp-demo");
   if (container) {
     const root = createRoot(container);
-    root.render(<AcpDemo />);
+    root.render(
+      <ThemeProvider defaultTheme="light" storageKey="use-acp-demo-theme">
+        <AcpDemo />
+        <Toaster />
+      </ThemeProvider>,
+    );
   }
 }
 
