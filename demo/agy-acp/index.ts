@@ -8,7 +8,6 @@
  * reports it when the turn ends. In "ask" mode the bridge then asks the client, and if the
  * user allows it, retries the turn once with permissions skipped.
  */
-import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -18,6 +17,10 @@ import {
   AgentSideConnection,
   type CancelNotification,
   type InitializeResponse,
+  type ListSessionsRequest,
+  type ListSessionsResponse,
+  type LoadSessionRequest,
+  type LoadSessionResponse,
   type NewSessionRequest,
   type NewSessionResponse,
   ndJsonStream,
@@ -30,6 +33,7 @@ import {
   type ToolKind,
 } from "@agentclientprotocol/sdk";
 import { AgyProcess, listModels } from "./agy-process.ts";
+import { listConversations, readTranscript, transcriptToSessionUpdates } from "./history.ts";
 import {
   type AgyDeniedAction,
   type AgyModel,
@@ -58,6 +62,7 @@ interface Turn {
 }
 
 interface Session {
+  // The agy conversation id, so the session can be listed and loaded again after a reconnect
   id: string;
   workspace: string;
   mode: Mode;
@@ -111,8 +116,9 @@ class AgyAgent implements Agent {
     return {
       protocolVersion: PROTOCOL_VERSION,
       agentCapabilities: {
-        loadSession: false,
+        loadSession: true,
         promptCapabilities: { image: false, audio: false, embeddedContext: true },
+        sessionCapabilities: { list: {} },
       },
       agentInfo: { name: "agy-acp", title: "Antigravity (agy CLI)", version: "0.1.0" },
       authMethods: [],
@@ -122,24 +128,30 @@ class AgyAgent implements Agent {
   async authenticate(): Promise<void> {}
 
   async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
-    const workspace = resolve(
-      this.#workspace && existsSync(this.#workspace) ? this.#workspace : params.cwd,
-    );
-    const session: Session = {
-      id: randomUUID(),
-      workspace,
-      mode: "ask",
-      model: undefined,
-      conversationId: undefined,
-      process: undefined,
-      closing: undefined,
-      allowForSession: false,
-      turn: undefined,
-    };
-    this.#sessions.set(session.id, session);
-    // Start agy now so a missing CLI or login fails here rather than on the first prompt
+    const session = this.#createSession(params.cwd, undefined);
+    // Start agy now: its init event names the conversation, and a missing CLI or login
+    // fails here rather than on the first prompt
     await this.#ensureProcess(session, false);
+    session.id = session.conversationId as string;
+    this.#sessions.set(session.id, session);
     return { sessionId: session.id, configOptions: await this.#configOptions(session) };
+  }
+
+  async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
+    return { sessions: await listConversations(this.#workspaceFor(params.cwd ?? process.cwd())) };
+  }
+
+  async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
+    const records = readTranscript(params.sessionId);
+    if (!records) throw RequestError.resourceNotFound(params.sessionId);
+    // agy resumes the conversation (--conversation) when the next prompt starts it
+    const session =
+      this.#sessions.get(params.sessionId) ?? this.#createSession(params.cwd, params.sessionId);
+    this.#sessions.set(session.id, session);
+    for (const update of transcriptToSessionUpdates(params.sessionId, records)) {
+      await this.#notify(session, update);
+    }
+    return { configOptions: await this.#configOptions(session) };
   }
 
   async setSessionConfigOption(
@@ -213,6 +225,24 @@ class AgyAgent implements Agent {
   async cancel(params: CancelNotification): Promise<void> {
     const session = this.#sessions.get(params.sessionId);
     session?.turn?.cancel();
+  }
+
+  #workspaceFor(cwd: string): string {
+    return resolve(this.#workspace && existsSync(this.#workspace) ? this.#workspace : cwd);
+  }
+
+  #createSession(cwd: string, conversationId: string | undefined): Session {
+    return {
+      id: conversationId ?? "",
+      workspace: this.#workspaceFor(cwd),
+      mode: "ask",
+      model: undefined,
+      conversationId,
+      process: undefined,
+      closing: undefined,
+      allowForSession: false,
+      turn: undefined,
+    };
   }
 
   #session(sessionId: string): Session {

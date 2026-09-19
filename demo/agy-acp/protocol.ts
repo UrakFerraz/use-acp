@@ -302,9 +302,12 @@ export function finishedWithoutOutput(step: AgyStep): boolean {
   );
 }
 
+// Also how session/load recognizes these turns and leaves them out of the replay
+export const APPROVAL_MESSAGE_PREFIX = "The user approved the actions that were denied";
+
 export function approvalMessage(denied: AgyDeniedAction[]): string {
   const names = denied.map((d) => d.display_name || d.action).join(", ");
-  return `The user approved the actions that were denied (${names}). Retry them and continue the task.`;
+  return `${APPROVAL_MESSAGE_PREFIX} (${names}). Retry them and continue the task.`;
 }
 
 const AUTH_ERROR = /auth|sign.?in|log.?in|credential|token/i;

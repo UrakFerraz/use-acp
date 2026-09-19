@@ -120,6 +120,7 @@ The `agy` CLI has no ACP mode, so `demo/agy-acp` bridges ACP to its headless str
 - **Models:** the bridge lists `agy models`. They encode effort in the model id (`gemini-3.1-pro-high`), and the demo shows them as a model select plus an effort slider.
 - **Permissions:** headless agy can't prompt. It skips any action its rules don't allow and reports it when the turn ends. In the default Ask mode, the bridge then shows a permission request, and if you allow it, retries the turn once with permissions skipped. So you approve per turn, not per tool call. The Accept edits and Bypass permissions modes avoid the round trip, and Plan mode never edits.
 - **Cancel:** stream-json has no cancel message, so cancel stops the agy process. The next prompt resumes the same conversation.
+- **Sessions:** a session's id is its agy conversation id. The bridge lists the workspace's conversations from agy's history (`~/.gemini/antigravity-cli`), and loading one replays its transcript, so sessions survive a page reload or reconnect.
 
 ## License
 
