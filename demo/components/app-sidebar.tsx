@@ -1,3 +1,4 @@
+import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import {
   ChevronRight,
   CircleAlert,
@@ -11,6 +12,7 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 import { ModeToggle } from "@/components/mode-toggle";
+import { type ConfigValue, ModelSettings } from "@/components/model-settings";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -84,6 +86,13 @@ export interface SessionsProps {
   isDeleting: boolean;
 }
 
+export interface ModelSettingsProps {
+  // null while connected without an active session
+  configOptions: SessionConfigOption[] | null;
+  onChange: (configId: string, value: ConfigValue) => void;
+  isUpdating: boolean;
+}
+
 export function AppSidebar({
   agents,
   selectedAgent,
@@ -95,6 +104,7 @@ export function AppSidebar({
   onConnect,
   onDisconnect,
   sessions,
+  modelSettings,
 }: {
   agents: AgentConfig[];
   selectedAgent: AgentConfig;
@@ -107,6 +117,8 @@ export function AppSidebar({
   onDisconnect: () => void;
   // Only present while connected
   sessions: SessionsProps | null;
+  // Only present while connected
+  modelSettings: ModelSettingsProps | null;
 }) {
   const { status, error } = connectionState;
   const badge = STATUS_BADGE[status];
@@ -171,6 +183,23 @@ export function AppSidebar({
             <p className="truncate font-mono text-xs text-muted-foreground" title={wsUrl}>
               {wsUrl}
             </p>
+
+            {modelSettings && (
+              <>
+                <SidebarSeparator className="mx-0" />
+                {modelSettings.configOptions ? (
+                  <ModelSettings
+                    configOptions={modelSettings.configOptions}
+                    onChange={modelSettings.onChange}
+                    disabled={modelSettings.isUpdating}
+                  />
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Start a session to choose the model and effort.
+                  </p>
+                )}
+              </>
+            )}
           </SidebarGroupContent>
         </SidebarGroup>
 

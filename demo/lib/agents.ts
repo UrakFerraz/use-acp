@@ -3,14 +3,16 @@ export interface AgentConfig {
   name: string;
   wsUrl: string;
   command: string;
+  // Model ids ("provider/model") the demo lets this agent use; all models when omitted
+  allowedModels?: string[];
 }
 
-export const AGENT_CONFIGS: [AgentConfig, AgentConfig, AgentConfig, AgentConfig] = [
+export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
   {
     id: "claude",
     name: "Claude Code ACP",
     wsUrl: "ws://localhost:3003/message",
-    command: 'npx -y stdio-to-ws "npx @zed-industries/claude-code-acp" --port 3003',
+    command: 'npx -y stdio-to-ws "npx @agentclientprotocol/claude-agent-acp" --port 3003',
   },
   {
     id: "gemini",
@@ -23,6 +25,13 @@ export const AGENT_CONFIGS: [AgentConfig, AgentConfig, AgentConfig, AgentConfig]
     name: "Codex ACP",
     wsUrl: "ws://localhost:3005/message",
     command: 'npx -y stdio-to-ws "npx @zed-industries/codex-acp" --port 3005',
+  },
+  {
+    id: "opencode",
+    name: "OpenCode ACP",
+    wsUrl: "ws://localhost:3006/message",
+    command: 'npx -y stdio-to-ws "opencode acp" --port 3006',
+    allowedModels: ["omniroute/omini-unlimited", "9router/9router-unlimited"],
   },
   {
     id: "custom",

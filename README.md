@@ -102,7 +102,10 @@ pnpm dev       # run demo, http://localhost:5173
 npx -y stdio-to-ws "npx @google/gemini-cli --experimental-acp"
 
 # Claude Code ACP
-npx -y stdio-to-ws "npx @zed-industries/claude-code-acp"
+npx -y stdio-to-ws "npx @agentclientprotocol/claude-agent-acp"
+
+# OpenCode ACP
+npx -y stdio-to-ws "opencode acp"
 
 # Codex ACP
 npx -y stdio-to-ws "npx @zed-industries/codex-acp"

@@ -1,4 +1,4 @@
-import type { ContentBlock, ToolCallUpdate } from "@agentclientprotocol/sdk";
+import type { ContentBlock, SessionConfigOption, ToolCallUpdate } from "@agentclientprotocol/sdk";
 import {
   ArrowDown,
   Brain,
@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   MessagesSquare,
   PlugZap,
+  SlidersHorizontal,
   Unplug,
 } from "lucide-react";
 import type React from "react";
@@ -288,6 +289,13 @@ function PlanCard({ plan, time }: { plan: PlanNotification; time: string }) {
   );
 }
 
+function describeConfigOption(option: SessionConfigOption): string {
+  if (option.type === "boolean") return `${option.name} ${option.currentValue ? "on" : "off"}`;
+  const values = option.options.flatMap((o) => ("group" in o ? o.options : [o]));
+  const current = values.find((o) => o.value === option.currentValue);
+  return `${option.name} → ${current?.name ?? option.currentValue}`;
+}
+
 function SessionUpdateLine({ update, time }: { update: SessionUpdate; time: string }) {
   switch (update.sessionUpdate) {
     case "available_commands_update":
@@ -308,10 +316,15 @@ function SessionUpdateLine({ update, time }: { update: SessionUpdate; time: stri
           Session info updated{update.title ? `: ${update.title}` : ""}
         </SystemLine>
       );
+    case "config_option_update":
+      return (
+        <SystemLine icon={SlidersHorizontal} time={time}>
+          Settings: {update.configOptions.map(describeConfigOption).join(" · ")}
+        </SystemLine>
+      );
     // Newer protocol updates the demo has no dedicated view for yet
     case "plan_update":
     case "plan_removed":
-    case "config_option_update":
     case "usage_update":
     case "compaction_update":
     case "compaction_summary_chunk":

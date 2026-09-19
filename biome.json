@@ -55,7 +55,8 @@
             "useKeyWithClickEvents": "off"
           },
           "suspicious": {
-            "noDocumentCookie": "off"
+            "noDocumentCookie": "off",
+            "noArrayIndexKey": "off"
           },
           "correctness": {
             "useExhaustiveDependencies": "off"

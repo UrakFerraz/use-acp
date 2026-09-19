@@ -15,6 +15,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
+import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
@@ -98,6 +99,7 @@ function AcpDemo() {
     agent: acp,
     availableCommands,
     sessionMode,
+    sessionConfigOptions,
     activeSessionId,
     setActiveSessionId,
   } = useAcpClient({
@@ -139,7 +141,11 @@ function AcpDemo() {
     const syncConnection = async () => {
       const { agentCapabilities } = await acp.initialize({
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
+        clientCapabilities: {
+          fs: { readTextFile: false, writeTextFile: false },
+          // Lets agents offer on/off settings such as fast mode
+          session: { configOptions: { boolean: {} } },
+        },
       });
       if (cancelled) return;
       setLiveCapabilities(agentCapabilities ?? null);
@@ -357,6 +363,39 @@ function AcpDemo() {
     ),
   );
 
+  // Model, effort, fast mode... the agent answers with the updated set of options
+  const [executeSetConfigOption, isSettingConfig, setConfigError] = useAsync(
+    useCallback(
+      async (configId: string, value: string | boolean) => {
+        if (!acp || !activeSessionId) throw new Error("ACP not connected or no active session");
+        if (!acp.setSessionConfigOption) {
+          throw new Error("Agent does not support session config options");
+        }
+        return acp.setSessionConfigOption(
+          typeof value === "boolean"
+            ? { sessionId: activeSessionId, configId, type: "boolean", value }
+            : { sessionId: activeSessionId, configId, value },
+        );
+      },
+      [acp, activeSessionId],
+    ),
+  );
+
+  // Agents with an allowlist only offer those models, and a session that starts on another
+  // model is switched to the first allowed one (once per session, so a failure doesn't loop)
+  const allowedModels = selectedAgent.allowedModels;
+  const blockedModel = disallowedCurrentModel(sessionConfigOptions, allowedModels);
+  const correctedSessionsRef = useRef(new Set<string>());
+  useEffect(() => {
+    const target = allowedModels?.[0];
+    if (!blockedModel || !target || !activeSessionId) return;
+    if (correctedSessionsRef.current.has(activeSessionId)) return;
+    correctedSessionsRef.current.add(activeSessionId);
+    void executeSetConfigOption("model", target).then((response) => {
+      if (response) toast.info(`Model switched to ${target}`);
+    });
+  }, [blockedModel, allowedModels, activeSessionId, executeSetConfigOption]);
+
   const handleConnect = async () => {
     try {
       await connect();
@@ -386,6 +425,10 @@ function AcpDemo() {
 
   const handlePrompt = async () => {
     if (!activeSessionId || !promptText.trim()) return;
+    if (blockedModel) {
+      toast.error(`${blockedModel} is not allowed for ${agentName}. Pick another model.`);
+      return;
+    }
     setScrollRequest((n) => n + 1);
 
     const response = await executePrompt(promptText);
@@ -444,7 +487,13 @@ function AcpDemo() {
 
   // Surface failed actions as toasts; each error object is reported once
   const actionError =
-    newSessionError || resumeError || deleteError || promptError || cancelError || setModeError;
+    newSessionError ||
+    resumeError ||
+    deleteError ||
+    promptError ||
+    cancelError ||
+    setModeError ||
+    setConfigError;
   useEffect(() => {
     if (actionError) toast.error(prettyError(actionError));
   }, [actionError]);
@@ -480,6 +529,17 @@ function AcpDemo() {
                 onDelete: handleDeleteSession,
                 onClearAll: handleClearAllSessions,
                 isDeleting,
+              }
+            : null
+        }
+        modelSettings={
+          isConnected
+            ? {
+                configOptions: activeSessionId
+                  ? restrictModelOptions(sessionConfigOptions ?? [], allowedModels)
+                  : null,
+                onChange: (configId, value) => void executeSetConfigOption(configId, value),
+                isUpdating: isSettingConfig,
               }
             : null
         }
