@@ -6,6 +6,7 @@ import type {
   UsageUpdate,
 } from "@agentclientprotocol/sdk";
 import { create } from "zustand";
+import { endTurn, noteActivity, startTurn, type TurnActivity, type TurnOutcome } from "./timing.js";
 import type {
   Connection,
   ConnectionState,
@@ -13,8 +14,10 @@ import type {
   NotificationEvent,
   NotificationEventData,
   SessionId,
+  TurnTiming,
   TurnUsage,
 } from "./types.js";
+import { MAX_TURN_USAGES, mergeSessionUsage } from "./usage.js";
 
 interface AcpState {
   // Multi-connection support
@@ -35,6 +38,8 @@ interface AcpState {
   sessionUsage: Record<SessionId, UsageUpdate | null>;
   // Observability — per-turn token breakdown (from PromptResponse.usage)
   turnUsages: Record<SessionId, TurnUsage[]>;
+  // Observability — per-turn latency, measured client-side for every agent
+  turnTimings: Record<SessionId, TurnTiming[]>;
 
   // Connection management
   setConnection: (
@@ -63,7 +68,10 @@ interface AcpState {
 
   // Observability methods
   setSessionUsage: (sessionId: SessionId, usage: UsageUpdate) => void;
-  addTurnUsage: (sessionId: SessionId, turnUsage: TurnUsage) => void;
+  addTurnUsage: (sessionId: SessionId, turnUsage: Omit<TurnUsage, "id">) => void;
+  startTurnTiming: (sessionId: SessionId) => void;
+  noteTurnActivity: (sessionId: SessionId, kind: TurnActivity) => void;
+  endTurnTiming: (sessionId: SessionId, outcome: TurnOutcome) => void;
   clearUsageData: (sessionId?: SessionId) => void;
 
   // Getters
@@ -87,6 +95,7 @@ export const useAcpStore = create<AcpState>((set, get) => ({
   sessionConfigOptions: {},
   sessionUsage: {},
   turnUsages: {},
+  turnTimings: {},
 
   // Connection management
   setConnection: (
@@ -215,6 +224,9 @@ export const useAcpStore = create<AcpState>((set, get) => ({
     set({ notifications: updated });
   },
 
+  // Clearing a chat clears its telemetry with it: the token and cost history describes the
+  // very turns being thrown away, and leaving it behind made the observability views report
+  // figures with no conversation to explain them.
   clearNotifications: (sessionId?: SessionId) => {
     if (sessionId) {
       const current = get().notifications;
@@ -224,6 +236,7 @@ export const useAcpStore = create<AcpState>((set, get) => ({
     } else {
       set({ notifications: {} });
     }
+    get().clearUsageData(sessionId);
   },
 
   getActiveNotifications: () => {
@@ -234,17 +247,55 @@ export const useAcpStore = create<AcpState>((set, get) => ({
   // Observability methods
   setSessionUsage: (sessionId, usage) => {
     set((prev) => ({
-      sessionUsage: { ...prev.sessionUsage, [sessionId]: usage },
+      sessionUsage: {
+        ...prev.sessionUsage,
+        [sessionId]: mergeSessionUsage(prev.sessionUsage[sessionId], usage),
+      },
     }));
   },
 
   addTurnUsage: (sessionId, turnUsage) => {
+    // Two turns can be recorded in the same millisecond, so the timestamp is not identity.
+    const withId: TurnUsage = { ...turnUsage, id: `${Date.now()}-${Math.random()}` };
     set((prev) => ({
       turnUsages: {
         ...prev.turnUsages,
-        [sessionId]: [...(prev.turnUsages[sessionId] || []), turnUsage],
+        [sessionId]: [...(prev.turnUsages[sessionId] || []), withId].slice(-MAX_TURN_USAGES),
       },
     }));
+  },
+
+  startTurnTiming: (sessionId) => {
+    set((prev) => ({
+      turnTimings: {
+        ...prev.turnTimings,
+        [sessionId]: startTurn(
+          prev.turnTimings[sessionId] || [],
+          `${Date.now()}-${Math.random()}`,
+          Date.now(),
+        ),
+      },
+    }));
+  },
+
+  noteTurnActivity: (sessionId, kind) => {
+    set((prev) => {
+      const current = prev.turnTimings[sessionId] || [];
+      const next = noteActivity(current, kind, Date.now());
+      // noteActivity returns the same array when there is nothing to record — every chunk
+      // after the first lands here, so skipping the set keeps streaming from re-rendering.
+      if (next === current) return {};
+      return { turnTimings: { ...prev.turnTimings, [sessionId]: next } };
+    });
+  },
+
+  endTurnTiming: (sessionId, outcome) => {
+    set((prev) => {
+      const current = prev.turnTimings[sessionId] || [];
+      const next = endTurn(current, outcome, Date.now());
+      if (next === current) return {};
+      return { turnTimings: { ...prev.turnTimings, [sessionId]: next } };
+    });
   },
 
   clearUsageData: (sessionId) => {
@@ -252,12 +303,14 @@ export const useAcpStore = create<AcpState>((set, get) => ({
       set((prev) => {
         const su = { ...prev.sessionUsage };
         const tu = { ...prev.turnUsages };
+        const tt = { ...prev.turnTimings };
         delete su[sessionId];
         delete tu[sessionId];
-        return { sessionUsage: su, turnUsages: tu };
+        delete tt[sessionId];
+        return { sessionUsage: su, turnUsages: tu, turnTimings: tt };
       });
     } else {
-      set({ sessionUsage: {}, turnUsages: {} });
+      set({ sessionUsage: {}, turnUsages: {}, turnTimings: {} });
     }
   },
 

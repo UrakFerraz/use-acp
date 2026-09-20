@@ -147,3 +147,31 @@ describe("live updates and the timeline", () => {
     ).toBe("completed");
   });
 });
+
+describe("teammate durations", () => {
+  it("measures from a teammate's first update to its terminal status", () => {
+    const states = teammateStates([
+      started("a", "Alpha", "audit"),
+      delta("a", "Alpha", "working"),
+      finished("a", "Alpha", "done"),
+    ]);
+    // the fixture stamps each event with an incrementing timestamp
+    expect(states[0]?.durationMs).toBe(2);
+    expect(states[0]?.endedAt).toBeDefined();
+  });
+
+  it("leaves a teammate still working without a duration", () => {
+    const states = teammateStates([started("b", "Beta", "audit"), delta("b", "Beta", "…")]);
+    expect(states[0]?.durationMs).toBeUndefined();
+    expect(states[0]?.endedAt).toBeUndefined();
+  });
+
+  it("keeps the first terminal update's time, not a later one", () => {
+    const states = teammateStates([
+      started("c", "Gamma", "audit"),
+      finished("c", "Gamma", "done"),
+      finished("c", "Gamma", "done again"),
+    ]);
+    expect(states[0]?.durationMs).toBe(1);
+  });
+});

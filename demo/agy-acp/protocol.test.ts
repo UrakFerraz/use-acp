@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { TIMING_META_KEY, timingMeta } from "../lib/timing-meta.ts";
 import {
   type AgyStep,
+  addUsage,
   buildArgs,
   configOptions,
   finishedWithoutOutput,
   isAuthError,
   parseEvent,
   parseModels,
+  stepTiming,
   stepToSessionUpdates,
   userMessage,
 } from "./protocol.ts";
@@ -71,6 +74,8 @@ describe("stepToSessionUpdates", () => {
         status: "completed",
         content: [{ type: "content", content: { type: "text", text: "agents.ts\nutils.ts" } }],
         rawOutput: { output: "agents.ts\r\nutils.ts\r\n" },
+        // the fixture always carried duration_seconds: 0.02; it used to be dropped
+        _meta: { [TIMING_META_KEY]: { durationMs: 20 } },
       },
     ]);
   });
@@ -168,5 +173,68 @@ describe("isAuthError", () => {
   it("matches sign-in failures", () => {
     expect(isAuthError("Print mode: not authenticated")).toBe(true);
     expect(isAuthError("model quota exceeded")).toBe(false);
+  });
+});
+
+describe("addUsage", () => {
+  const usage = (input: number, output: number, total: number, over = {}) => ({
+    input_tokens: input,
+    output_tokens: output,
+    total_tokens: total,
+    ...over,
+  });
+
+  it("sums the runs of one turn, so an approved retry is not forgotten", () => {
+    // a denied action makes the bridge run agy twice for a single ACP turn
+    const summed = addUsage(
+      usage(100, 10, 110, { thinking_tokens: 5, cache_read_tokens: 1 }),
+      usage(200, 20, 220, { thinking_tokens: 7 }),
+    );
+    expect(summed).toEqual({
+      input_tokens: 300,
+      output_tokens: 30,
+      thinking_tokens: 12,
+      cache_read_tokens: 1,
+      total_tokens: 330,
+    });
+  });
+
+  it("takes whichever side is present when only one reported", () => {
+    const only = usage(1, 2, 3);
+    expect(addUsage(undefined, only)).toBe(only);
+    expect(addUsage(only, undefined)).toBe(only);
+    expect(addUsage(undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe("stepTiming", () => {
+  const step = (over: Partial<AgyStep>): AgyStep => ({
+    conversation_id: "c",
+    step_index: 1,
+    state: "DONE",
+    step_type: "tool",
+    ...over,
+  });
+
+  it("carries agy's duration as whole milliseconds under the shared meta key", () => {
+    // 2.136106852 is a real value from an agy run
+    expect(stepTiming(step({ duration_seconds: 2.136106852 }))).toEqual({
+      _meta: { [TIMING_META_KEY]: { durationMs: 2136 } },
+    });
+  });
+
+  it("adds nothing when agy reported no duration", () => {
+    expect(stepTiming(step({}))).toEqual({});
+    expect(stepTiming(step({ duration_seconds: -1 }))).toEqual({});
+    expect(stepTiming(step({ duration_seconds: Number.NaN }))).toEqual({});
+  });
+
+  it("puts the duration on the tool call update a finished step produces", () => {
+    const updates = stepToSessionUpdates(
+      step({ tool_info: { name: "run_command", output: "done" }, duration_seconds: 0.5 }),
+      new Set(),
+    );
+    const finished = updates.find((u) => u.sessionUpdate === "tool_call_update");
+    expect(timingMeta(finished as { _meta?: Record<string, unknown> })).toBe(500);
   });
 });

@@ -37,7 +37,9 @@ import {
 } from "@agentclientprotocol/sdk";
 import { type BaseMessage, HumanMessage } from "@langchain/core/messages";
 import { TEAMMATE_META_KEY } from "../lib/teammates.ts";
+import { TIMING_META_KEY } from "../lib/timing-meta.ts";
 import { Team } from "./agent.ts";
+import { supervisorModelName } from "./config.ts";
 import {
   listSessionRecords,
   SessionStore,
@@ -55,6 +57,13 @@ import {
   toolCallTitle,
   toolOutputText,
 } from "./teams.ts";
+import {
+  TurnUsage,
+  tallyFromLLMResult,
+  tallyFromUsage,
+  toAcpUsage,
+  USAGE_META_KEY,
+} from "./turn-usage.ts";
 
 interface Session {
   id: string;
@@ -65,6 +74,8 @@ interface Session {
   runner: Team;
   messages: BaseMessage[];
   abort: AbortController | undefined;
+  // What the turn in flight has spent; teammate tools report into it as they finish
+  spend: TurnUsage | undefined;
   // Everything the session sends, so a reconnect can replay it
   store: SessionStore;
 }
@@ -155,6 +166,7 @@ class TeamsAgent implements Agent {
       runner: this.#createRunner(id, TEAMS[0], workspace, sessionDir(workspace, id)),
       messages: [],
       abort: undefined,
+      spend: undefined,
       store: SessionStore.create(workspace, id, TEAMS[0].id),
     };
     this.#sessions.set(id, session);
@@ -187,6 +199,7 @@ class TeamsAgent implements Agent {
       runner: this.#createRunner(params.sessionId, team, workspace, notesDir),
       messages: store.messages(),
       abort: undefined,
+      spend: undefined,
       store,
     };
     this.#sessions.set(session.id, session);
@@ -238,6 +251,10 @@ class TeamsAgent implements Agent {
       content: { type: "text", text },
     });
 
+    // What this turn spends, across the supervisor and every teammate it delegates to
+    const usage = new TurnUsage();
+    session.spend = usage;
+
     // Keep updates in order, and flush them before the prompt returns
     let updates = Promise.resolve();
     let streamedText = false;
@@ -253,9 +270,17 @@ class TeamsAgent implements Agent {
         { messages: session.messages },
         {
           signal: abort.signal,
-          callbacks: [this.#streamCallbacks(notify)],
+          callbacks: [this.#streamCallbacks(notify, usage)],
           recursionLimit: 100,
           streamMode: "values",
+          // Attributes the run, so a trace attached later has something to group by.
+          // `tags`/`metadata`/`runName` are not accepted here: deepagents narrows the config
+          // to configurable/callbacks/signal/recursionLimit and a few others.
+          configurable: {
+            sessionId: session.id,
+            teamId: session.team.id,
+            model: supervisorModelName(),
+          },
         },
       );
       let sent = session.messages.length;
@@ -280,7 +305,7 @@ class TeamsAgent implements Agent {
         if (text) notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
       }
       await updates;
-      return { stopReason: "end_turn" };
+      return { stopReason: "end_turn", ...this.#usageResponse(usage) };
     } catch (error) {
       await updates;
       if (abort.signal.aborted) return { stopReason: "cancelled" };
@@ -288,6 +313,7 @@ class TeamsAgent implements Agent {
       throw RequestError.internalError({ message });
     } finally {
       session.abort = undefined;
+      session.spend = undefined;
       // Saved even on a failure or a cancel, so a resumed supervisor keeps what it has
       session.store.saveMessages(session.messages);
     }
@@ -301,12 +327,17 @@ class TeamsAgent implements Agent {
   }
 
   /** Streams the supervisor's own thinking and note keeping. */
-  #streamCallbacks(notify: (update: SessionUpdate) => void) {
+  #streamCallbacks(notify: (update: SessionUpdate) => void, usage: TurnUsage) {
     const toolCallIds = new Map<string, string>();
     return {
       handleLLMNewToken: (token: string) => {
         if (token)
           notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: token } });
+      },
+      // Where the supervisor's own tokens arrive. This fires because the model is not
+      // streaming (see config.ts) — a streamed result would carry no usage to read.
+      handleLLMEnd: (output: unknown) => {
+        usage.addSupervisor(tallyFromLLMResult(output));
       },
       handleToolStart: (
         tool: { name?: string },
@@ -342,6 +373,19 @@ class TeamsAgent implements Agent {
           content: text
             ? [{ type: "content", content: { type: "text", text: text.slice(0, 2000) } }]
             : undefined,
+        });
+      },
+      // Without this a tool that throws leaves its card "in_progress" for good
+      handleToolError: (error: unknown, runId: string) => {
+        const id = toolCallIds.get(runId);
+        if (!id) return;
+        toolCallIds.delete(runId);
+        const message = error instanceof Error ? error.message : String(error);
+        notify({
+          sessionUpdate: "tool_call_update",
+          toolCallId: id,
+          status: "failed",
+          content: [{ type: "content", content: { type: "text", text: message.slice(0, 2000) } }],
         });
       },
     };
@@ -408,6 +452,21 @@ class TeamsAgent implements Agent {
           ],
         });
       },
+      // A teammate's tokens and its wall-clock time, folded into the turn in flight
+      onMemberSpend: (member, spend) => {
+        const session = this.#sessions.get(sessionId);
+        session?.spend?.addMember(member.id, tallyFromUsage(spend.usage));
+        const id = callIds.get(member.id);
+        if (!id) return;
+        void this.#notifyById(sessionId, {
+          sessionUpdate: "tool_call_update",
+          toolCallId: id,
+          _meta: {
+            ...teammateMeta(member.id, member.name, {}),
+            [TIMING_META_KEY]: { durationMs: spend.durationMs },
+          },
+        });
+      },
       onMemberDone: (member, reply, note) => {
         const id = callIds.get(member.id);
         if (!id) return;
@@ -436,6 +495,21 @@ class TeamsAgent implements Agent {
     const session = this.#sessions.get(sessionId);
     if (!session) throw RequestError.resourceNotFound(sessionId);
     return session;
+  }
+
+  /**
+   * The turn's usage, plus who spent it.
+   *
+   * No `usage_update` goes with it: that needs a context window `size`, and the supervisor's
+   * gateway publishes none. Reporting tokens without inventing an occupancy is the honest
+   * half, and the demo already renders that state.
+   */
+  #usageResponse(usage: TurnUsage): Partial<PromptResponse> {
+    if (!usage.reported) return {};
+    return {
+      usage: toAcpUsage(usage.total),
+      _meta: { [USAGE_META_KEY]: usage.breakdown },
+    };
   }
 
   #notify(session: Session, update: SessionUpdate) {

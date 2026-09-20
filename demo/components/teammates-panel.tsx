@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type TeammateState, textTail } from "@/lib/teammates";
+import { formatDuration } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
 function StatusBadge({ status }: { status: TeammateState["status"] }) {
@@ -34,11 +35,15 @@ function TeammateCard({ teammate }: { teammate: TeammateState }) {
   const tail = textTail(teammate.text);
   const full = teammate.text.trim() || teammate.finalText?.trim() || "";
   const lastTool = teammate.tools.at(-1);
+  const duration = formatDuration(teammate.durationMs);
 
   return (
     <Card className="gap-2 border-border/60 bg-muted/20 px-3 py-2.5 shadow-none">
       <div className="flex min-w-0 items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{teammate.name}</span>
+        {duration && (
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{duration}</span>
+        )}
         <StatusBadge status={teammate.status} />
       </div>
 

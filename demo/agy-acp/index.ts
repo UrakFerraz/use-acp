@@ -38,6 +38,7 @@ import {
   type AgyDeniedAction,
   type AgyModel,
   type AgyResult,
+  addUsage,
   approvalMessage,
   configOptions,
   finishedWithoutOutput,
@@ -180,6 +181,11 @@ class AgyAgent implements Agent {
     if (session.turn) throw RequestError.invalidRequest(undefined, "A prompt is already running");
 
     let outcome = await this.#runTurn(session, userMessage(params.prompt), false);
+    // One ACP turn can span several agy runs when an action is denied and then approved.
+    // Each run reports only its own tokens, so they are summed rather than overwritten.
+    let usage = outcome.result === "cancelled" ? undefined : outcome.result.usage;
+    let runs = 1;
+    let modelTurns = outcome.result === "cancelled" ? 0 : (outcome.result.num_turns ?? 0);
     while (outcome.result !== "cancelled" && outcome.result.denied_actions?.length) {
       const denied = outcome.result.denied_actions;
       // Plan mode denies edits on purpose, and nothing is denied once permissions are skipped
@@ -196,6 +202,11 @@ class AgyAgent implements Agent {
       }
       if (decision === "allow_always") session.allowForSession = true;
       outcome = await this.#runTurn(session, userMessageLine(approvalMessage(denied)), true);
+      runs += 1;
+      if (outcome.result !== "cancelled") {
+        usage = addUsage(usage, outcome.result.usage);
+        modelTurns += outcome.result.num_turns ?? 0;
+      }
     }
 
     const { result } = outcome;
@@ -212,13 +223,16 @@ class AgyAgent implements Agent {
     }
     return {
       stopReason: "end_turn",
-      usage: result.usage && {
-        inputTokens: result.usage.input_tokens,
-        outputTokens: result.usage.output_tokens,
-        thoughtTokens: result.usage.thinking_tokens,
-        cachedReadTokens: result.usage.cache_read_tokens,
-        totalTokens: result.usage.total_tokens,
+      usage: usage && {
+        inputTokens: usage.input_tokens,
+        outputTokens: usage.output_tokens,
+        thoughtTokens: usage.thinking_tokens,
+        cachedReadTokens: usage.cache_read_tokens,
+        totalTokens: usage.total_tokens,
       },
+      // agy does not report a context window, so there is no honest usage_update to send.
+      // These say how much work the turn really was, which retries otherwise hide.
+      _meta: { "use-acp/agy": { runs, modelTurns, durationSeconds: result.duration_seconds } },
     };
   }
 

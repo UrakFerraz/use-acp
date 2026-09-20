@@ -14,6 +14,7 @@ import {
   mapStoredMessagesToChatMessages,
   type StoredMessage,
 } from "@langchain/core/messages";
+import { TIMING_META_KEY } from "../lib/timing-meta.ts";
 
 /**
  * A team session on disk. stdio-to-ws starts a fresh process per WebSocket, so without this
@@ -117,10 +118,20 @@ export class SessionStore {
     writeFileSync(join(this.dir, RECORD_FILE), `${JSON.stringify(this.record, null, 2)}\n`);
   }
 
-  /** Appends one update, exactly as the client received it. */
+  /**
+   * Appends one update, with the time it was recorded.
+   *
+   * The stamp goes in `_meta` on a copy, not on the object being sent: a stored session had
+   * no timestamps at all, so it could never be replayed as a timeline. `_meta` keeps the line
+   * a valid SessionUpdate, so older files and newer ones parse the same way.
+   */
   appendEvent(update: SessionUpdate): void {
     try {
-      appendFileSync(join(this.dir, EVENTS_FILE), `${JSON.stringify(update)}\n`);
+      const stamped = {
+        ...update,
+        _meta: { ...update._meta, [TIMING_META_KEY]: { at: Date.now() } },
+      };
+      appendFileSync(join(this.dir, EVENTS_FILE), `${JSON.stringify(stamped)}\n`);
     } catch (error) {
       // History is worth less than the session: never fail a turn over it
       console.error(`[teams-acp] could not record an update: ${String(error)}`);

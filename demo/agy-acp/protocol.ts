@@ -5,6 +5,7 @@ import type {
   ToolCallContent,
   ToolKind,
 } from "@agentclientprotocol/sdk";
+import { TIMING_META_KEY } from "../lib/timing-meta.ts";
 
 // Events of `agy -p= --output-format stream-json`, one JSON object per line
 
@@ -47,6 +48,10 @@ export interface AgyResult {
   error?: string;
   usage?: AgyUsage;
   denied_actions?: AgyDeniedAction[];
+  /** How long agy took, including its own overhead around the model calls */
+  duration_seconds?: number;
+  /** Model turns agy ran to produce this result */
+  num_turns?: number;
 }
 
 export type AgyEvent =
@@ -241,6 +246,35 @@ function toolLocations(tool: AgyToolInfo) {
   });
 }
 
+/**
+ * Adds a run's usage to what the turn has spent so far.
+ *
+ * One ACP turn can be several agy runs: a denied action is re-run after the user approves it.
+ * Each run reports only its own usage, so taking the last one — which is what the bridge used
+ * to return — silently discarded every earlier attempt's tokens.
+ */
+export function addUsage(
+  total: AgyUsage | undefined,
+  next: AgyUsage | undefined,
+): AgyUsage | undefined {
+  if (!next) return total;
+  if (!total) return next;
+  return {
+    input_tokens: total.input_tokens + next.input_tokens,
+    output_tokens: total.output_tokens + next.output_tokens,
+    thinking_tokens: (total.thinking_tokens ?? 0) + (next.thinking_tokens ?? 0),
+    cache_read_tokens: (total.cache_read_tokens ?? 0) + (next.cache_read_tokens ?? 0),
+    total_tokens: total.total_tokens + next.total_tokens,
+  };
+}
+
+/** agy reports seconds as a float; ACP updates carry it as whole milliseconds in `_meta`. */
+export function stepTiming(step: AgyStep): { _meta?: Record<string, unknown> } {
+  const seconds = step.duration_seconds;
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) return {};
+  return { _meta: { [TIMING_META_KEY]: { durationMs: Math.round(seconds * 1000) } } };
+}
+
 function textContent(text: string): ToolCallContent[] {
   return [{ type: "content", content: { type: "text", text } }];
 }
@@ -279,6 +313,8 @@ export function stepToSessionUpdates(step: AgyStep, known: Set<string>): Session
         status: failed ? "failed" : "completed",
         content: text ? textContent(text) : undefined,
         rawOutput: tool.output === undefined ? undefined : { output: tool.output },
+        // agy times every step it finishes; without this the number is parsed and dropped
+        ...stepTiming(step),
       });
     }
     return updates;

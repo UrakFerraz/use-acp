@@ -12,6 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { formatDuration, timingMeta } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 import type { ToolCallDiff, ToolCallStart } from "../../src/client/types.js";
 import { logNever } from "../../src/utils/never.js";
@@ -104,6 +105,7 @@ export function ToolCallCard({
 }) {
   const locations = toolCall.locations ?? [];
   const content = toolCall.content ?? [];
+  const duration = formatDuration(timingMeta(toolCall));
 
   return (
     <Card className={cn("gap-3 border-border/60 bg-muted/20 px-4 py-3 shadow-none", className)}>
@@ -113,6 +115,9 @@ export function ToolCallCard({
           {toolCall.title || "Tool Call"}
         </span>
         {toolCall.kind && <Badge variant="secondary">{toolCall.kind}</Badge>}
+        {duration && (
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{duration}</span>
+        )}
         <StatusBadge status={toolCall.status} />
       </div>
 

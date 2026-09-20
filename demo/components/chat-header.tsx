@@ -7,7 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { TurnUsage } from "../../src/state/types.js";
+import type { TurnTiming, TurnUsage } from "../../src/state/types.js";
 
 export function ChatHeader({
   agentName,
@@ -16,9 +16,12 @@ export function ChatHeader({
   reopeningLabel,
   onClearChat,
   canClearChat,
+  hasActivity,
   sessionUsage,
   turnUsages,
+  turnTimings,
   sessionId,
+  onOpenDashboard,
 }: {
   agentName: string;
   messageCount: number;
@@ -26,9 +29,12 @@ export function ChatHeader({
   reopeningLabel: string | null;
   onClearChat: () => void;
   canClearChat: boolean;
+  hasActivity: boolean;
   sessionUsage: UsageUpdate | null;
   turnUsages: TurnUsage[];
+  turnTimings: TurnTiming[];
   sessionId: string | null;
+  onOpenDashboard?: () => void;
 }) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur sm:px-4">
@@ -55,8 +61,11 @@ export function ChatHeader({
       <ObservabilitySheet
         sessionUsage={sessionUsage}
         turnUsages={turnUsages}
+        turnTimings={turnTimings}
         agentName={agentName}
         sessionId={sessionId}
+        hasActivity={hasActivity}
+        onOpenDashboard={onOpenDashboard}
       />
       <Tooltip>
         <TooltipTrigger asChild>

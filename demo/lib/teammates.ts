@@ -31,6 +31,11 @@ export interface TeammateState {
   tools: string[];
   /** Its answer as filed when it finished; the only text a reopened session has */
   finalText?: string;
+  /** When its first update arrived, client-side */
+  startedAt: number;
+  /** When it reached a terminal status; unset while it is still working */
+  endedAt?: number;
+  durationMs?: number;
 }
 
 function teammateMeta(update: SessionUpdate): TeammateMeta | undefined {
@@ -71,6 +76,9 @@ export function teammateStates(notifications: NotificationEvent[]): TeammateStat
         status: "working",
         text: "",
         tools: [],
+        // The server sends no timestamps, but the client stamps every notification on
+        // arrival, so a teammate's wall-clock duration is already here for the taking.
+        startedAt: notification.timestamp,
       };
       byId.set(meta.memberId, state);
     }
@@ -81,6 +89,10 @@ export function teammateStates(notifications: NotificationEvent[]): TeammateStat
     if (update.sessionUpdate === "tool_call_update" || update.sessionUpdate === "tool_call") {
       if (update.status === "completed") state.status = "completed";
       else if (update.status === "failed") state.status = "failed";
+      if (state.status !== "working" && state.endedAt === undefined) {
+        state.endedAt = notification.timestamp;
+        state.durationMs = Math.max(0, notification.timestamp - state.startedAt);
+      }
       const final = updateText(update);
       if (final) state.finalText = final;
     }

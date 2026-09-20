@@ -1,4 +1,9 @@
-import type { AgentCapabilities, SessionNotification, Usage } from "@agentclientprotocol/sdk";
+import type {
+  AgentCapabilities,
+  SessionNotification,
+  StopReason,
+  Usage,
+} from "@agentclientprotocol/sdk";
 
 export type AgentId = string & { __brand: "AgentId" };
 export type SessionId = string & { __brand: "SessionId" };
@@ -36,7 +41,28 @@ export type NotificationEvent = {
 } & NotificationEventData;
 
 export interface TurnUsage {
+  id: string;
   timestamp: number;
   usage: Usage;
-  stopReason?: string | null;
+  stopReason?: StopReason | null;
+}
+
+/**
+ * What a turn cost in time rather than tokens. Measured entirely on the client, so it is
+ * available for every agent — including the ones that report no usage at all.
+ */
+export interface TurnTiming {
+  id: string;
+  startedAt: number;
+  /** unset while the turn is still in flight */
+  endedAt?: number;
+  /** time from the prompt to the agent's first message chunk */
+  firstChunkMs?: number;
+  durationMs?: number;
+  toolCalls: number;
+  stopReason?: StopReason | null;
+  /** set when the turn ended in an error instead of a stop reason */
+  error?: string;
+  /** the turn was still open when the next prompt was sent */
+  interrupted?: boolean;
 }

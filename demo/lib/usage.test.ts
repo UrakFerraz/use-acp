@@ -1,0 +1,347 @@
+import type { Usage, UsageUpdate } from "@agentclientprotocol/sdk";
+import { describe, expect, it } from "vitest";
+import type { SessionId, TurnTiming, TurnUsage } from "../../src/state/types.js";
+import type { Session } from "./agents.js";
+import {
+  aggregateTurnUsages,
+  contextLevel,
+  contextPercent,
+  formatCost,
+  formatDuration,
+  formatTokenCount,
+  globalMetrics,
+  sessionAggregates,
+  usageReporting,
+} from "./usage.js";
+
+const sid = (id: string) => id as SessionId;
+
+let turnSeq = 0;
+function turn(usage: Partial<Usage>, timestamp = 1): TurnUsage {
+  turnSeq += 1;
+  return {
+    id: `t${turnSeq}`,
+    timestamp,
+    usage: { totalTokens: 0, inputTokens: 0, outputTokens: 0, ...usage } as Usage,
+  };
+}
+
+function session(id: string, agentId = "claude", agentName = "Claude Code"): Session {
+  return {
+    id,
+    agentId,
+    agentName,
+    createdAt: new Date(0),
+    lastActiveAt: new Date(0),
+  };
+}
+
+const window = (used: number, size: number, cost?: UsageUpdate["cost"]): UsageUpdate =>
+  ({ used, size, ...(cost ? { cost } : {}) }) as UsageUpdate;
+
+describe("formatTokenCount", () => {
+  it("abbreviates at 10k and 1M, and spells out below that", () => {
+    expect(formatTokenCount(0)).toBe("0");
+    expect(formatTokenCount(9_999)).toBe("9,999");
+    expect(formatTokenCount(12_345)).toBe("12.3k");
+    expect(formatTokenCount(1_250_000)).toBe("1.3M");
+  });
+
+  it("does not render NaN or Infinity at the user", () => {
+    expect(formatTokenCount(Number.NaN)).toBe("0");
+    expect(formatTokenCount(Number.POSITIVE_INFINITY)).toBe("0");
+  });
+});
+
+describe("formatCost", () => {
+  it("prefixes USD with a symbol and suffixes anything else with its code", () => {
+    expect(formatCost({ amount: 0.042, currency: "USD" })).toBe("$0.0420");
+    expect(formatCost({ amount: 1.5, currency: "EUR" })).toBe("1.5000 EUR");
+  });
+
+  it("returns null when there is no cost to report, rather than a confident zero", () => {
+    expect(formatCost(null)).toBeNull();
+    expect(formatCost(undefined)).toBeNull();
+    expect(formatCost({ amount: Number.NaN, currency: "USD" })).toBeNull();
+  });
+});
+
+describe("contextPercent", () => {
+  it("rounds used/size to a percentage", () => {
+    expect(contextPercent(window(53_000, 200_000))).toBe(27);
+  });
+
+  it("returns null when the agent reports no window, instead of dividing by zero", () => {
+    // agy reports token counts with no context window at all
+    expect(contextPercent(window(18_000, 0))).toBeNull();
+    expect(contextPercent(null)).toBeNull();
+    expect(contextPercent(undefined)).toBeNull();
+  });
+
+  it("treats a zero occupancy as real data, not as missing", () => {
+    expect(contextPercent(window(0, 200_000))).toBe(0);
+  });
+});
+
+describe("contextLevel", () => {
+  it("steps at 60 and 80", () => {
+    expect(contextLevel(59)).toBe("ok");
+    expect(contextLevel(60)).toBe("warn");
+    expect(contextLevel(79)).toBe("warn");
+    expect(contextLevel(80)).toBe("critical");
+    expect(contextLevel(100)).toBe("critical");
+  });
+});
+
+describe("aggregateTurnUsages", () => {
+  it("sums every field across turns", () => {
+    const totals = aggregateTurnUsages([
+      turn({ inputTokens: 100, outputTokens: 10, totalTokens: 110 }),
+      turn({ inputTokens: 200, outputTokens: 20, totalTokens: 220 }),
+    ]);
+    expect(totals.inputTokens).toBe(300);
+    expect(totals.outputTokens).toBe(30);
+    expect(totals.totalTokens).toBe(330);
+  });
+
+  it("counts an absent optional field as zero", () => {
+    // claude-agent-acp never sends thoughtTokens; agy does
+    const totals = aggregateTurnUsages([
+      turn({ inputTokens: 1, cachedReadTokens: 5 }),
+      turn({ inputTokens: 1, thoughtTokens: 7, cachedWriteTokens: null }),
+    ]);
+    expect(totals.thoughtTokens).toBe(7);
+    expect(totals.cachedReadTokens).toBe(5);
+    expect(totals.cachedWriteTokens).toBe(0);
+  });
+
+  it("does not let one malformed turn poison the totals", () => {
+    // PromptResponse.usage is never zod-validated on the client path
+    const totals = aggregateTurnUsages([
+      turn({ inputTokens: 100, totalTokens: 100 }),
+      turn({ inputTokens: "nope" as unknown as number, totalTokens: Number.NaN }),
+    ]);
+    expect(totals.inputTokens).toBe(100);
+    expect(totals.totalTokens).toBe(100);
+  });
+
+  it("is all zeroes for a session that has not run a turn", () => {
+    expect(aggregateTurnUsages([])).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      thoughtTokens: 0,
+      cachedReadTokens: 0,
+      cachedWriteTokens: 0,
+      totalTokens: 0,
+    });
+  });
+});
+
+describe("sessionAggregates", () => {
+  it("joins the demo's session list with the usage store", () => {
+    const [row] = sessionAggregates(
+      [session("s1")],
+      { [sid("s1")]: window(50, 200, { amount: 0.5, currency: "USD" }) },
+      { [sid("s1")]: [turn({ inputTokens: 10, totalTokens: 12 })] },
+    );
+    expect(row).toMatchObject({
+      sessionId: "s1",
+      agentName: "Claude Code",
+      turnsCount: 1,
+      inputTokens: 10,
+      contextPercent: 25,
+      hasUsage: true,
+    });
+  });
+
+  it("keeps a session that only the usage store knows about", () => {
+    // the store outlives the demo's list across a reconnect
+    const rows = sessionAggregates([], {}, { [sid("orphan")]: [turn({ totalTokens: 9 })] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ sessionId: "orphan", agentId: undefined, totalTokens: 9 });
+  });
+
+  it("lists a known session that has not reported anything yet", () => {
+    const [row] = sessionAggregates([session("s1")], {}, {});
+    expect(row).toMatchObject({ turnsCount: 0, contextPercent: null, hasUsage: false });
+  });
+
+  it("does not duplicate a session present in every source", () => {
+    const rows = sessionAggregates(
+      [session("s1")],
+      { [sid("s1")]: window(1, 2) },
+      { [sid("s1")]: [] },
+    );
+    expect(rows).toHaveLength(1);
+  });
+});
+
+describe("globalMetrics", () => {
+  const rows = (...specs: Array<Parameters<typeof sessionAggregates>>) =>
+    specs.flatMap((s) => sessionAggregates(...s));
+
+  it("adds up tokens across sessions", () => {
+    const stats = rows(
+      [[session("s1")], {}, { [sid("s1")]: [turn({ inputTokens: 100, totalTokens: 100 })] }],
+      [[session("s2")], {}, { [sid("s2")]: [turn({ inputTokens: 50, totalTokens: 50 })] }],
+    );
+    const m = globalMetrics(stats);
+    expect(m.inputTokens).toBe(150);
+    expect(m.totalTokens).toBe(150);
+    expect(m.activeSessionsCount).toBe(2);
+  });
+
+  it("totals cost when every session reports the same currency", () => {
+    const stats = rows(
+      [[session("s1")], { [sid("s1")]: window(1, 2, { amount: 0.25, currency: "USD" }) }, {}],
+      [[session("s2")], { [sid("s2")]: window(1, 2, { amount: 0.75, currency: "USD" }) }, {}],
+    );
+    expect(globalMetrics(stats).totalCost).toEqual({ amount: 1, currency: "USD" });
+  });
+
+  it("refuses to add different currencies together", () => {
+    const stats = rows(
+      [[session("s1")], { [sid("s1")]: window(1, 2, { amount: 1, currency: "USD" }) }, {}],
+      [[session("s2")], { [sid("s2")]: window(1, 2, { amount: 2, currency: "EUR" }) }, {}],
+    );
+    const m = globalMetrics(stats);
+    expect(m.totalCost).toBeNull();
+    expect(m.costsByCurrency).toEqual({ USD: 1, EUR: 2 });
+  });
+
+  it("reports no context percentage when no agent reported a window", () => {
+    // every agent in the room is agy or opencode
+    const stats = rows([[session("s1")], { [sid("s1")]: window(18_000, 0) }, {}]);
+    expect(globalMetrics(stats).maxContextPercent).toBeNull();
+  });
+
+  it("takes the fullest window across sessions", () => {
+    const stats = rows(
+      [[session("s1")], { [sid("s1")]: window(20, 100) }, {}],
+      [[session("s2")], { [sid("s2")]: window(90, 100) }, {}],
+    );
+    expect(globalMetrics(stats).maxContextPercent).toBe(90);
+  });
+
+  it("reports cache efficiency as the cached share of input", () => {
+    const stats = rows([
+      [session("s1")],
+      {},
+      { [sid("s1")]: [turn({ inputTokens: 300, cachedReadTokens: 100 })] },
+    ]);
+    expect(globalMetrics(stats).cacheEfficiency).toBe(25);
+  });
+
+  it("is zero, not NaN, when nothing has been read or cached", () => {
+    expect(globalMetrics([]).cacheEfficiency).toBe(0);
+    expect(globalMetrics([]).totalCost).toBeNull();
+    expect(globalMetrics([]).activeSessionsCount).toBe(0);
+  });
+});
+
+describe("usageReporting", () => {
+  const stats = (contextPercent: number | null, hasUsage: boolean) => ({
+    contextPercent,
+    hasUsage,
+  });
+
+  it("waits while a fresh session has done nothing", () => {
+    expect(usageReporting(false, stats(null, false))).toBe("waiting");
+  });
+
+  it("calls an agent silent once it has run without reporting anything", () => {
+    // opencode
+    expect(usageReporting(true, stats(null, false))).toBe("silent");
+  });
+
+  it("distinguishes tokens-without-a-window from a full report", () => {
+    expect(usageReporting(true, stats(null, true))).toBe("tokens"); // agy
+    expect(usageReporting(true, stats(42, true))).toBe("full"); // Claude Code
+  });
+});
+
+describe("latency in the rollups", () => {
+  const timing = (durationMs: number, over: Partial<TurnTiming> = {}): TurnTiming => ({
+    id: `x${durationMs}`,
+    startedAt: 0,
+    endedAt: durationMs,
+    durationMs,
+    toolCalls: 0,
+    ...over,
+  });
+
+  it("carries a session's timing even when it reports no tokens at all", () => {
+    // opencode: no usage_update, no PromptResponse.usage, but turns still take time
+    const [row] = sessionAggregates(
+      [session("s1", "opencode", "opencode")],
+      {},
+      {},
+      {
+        [sid("s1")]: [timing(1200, { toolCalls: 3 })],
+      },
+    );
+    expect(row?.hasUsage).toBe(false);
+    expect(row?.latency).toMatchObject({ turns: 1, medianMs: 1200, toolCalls: 3 });
+  });
+
+  it("counts a token-less but timed session as active", () => {
+    const stats = sessionAggregates([session("s1")], {}, {}, { [sid("s1")]: [timing(500)] });
+    expect(globalMetrics(stats).activeSessionsCount).toBe(1);
+  });
+
+  it("takes the median of each session's median, not of every turn", () => {
+    const stats = [
+      ...sessionAggregates(
+        [session("s1")],
+        {},
+        {},
+        {
+          [sid("s1")]: [timing(100), timing(100), timing(100)],
+        },
+      ),
+      ...sessionAggregates([session("s2")], {}, {}, { [sid("s2")]: [timing(900)] }),
+    ];
+    // a chatty fast session does not outvote a slow quiet one
+    expect(globalMetrics(stats).medianLatencyMs).toBe(100);
+  });
+
+  it("totals tool calls and errors across sessions", () => {
+    const stats = [
+      ...sessionAggregates(
+        [session("s1")],
+        {},
+        {},
+        {
+          [sid("s1")]: [timing(10, { toolCalls: 2, error: "boom" })],
+        },
+      ),
+      ...sessionAggregates(
+        [session("s2")],
+        {},
+        {},
+        { [sid("s2")]: [timing(20, { toolCalls: 5 })] },
+      ),
+    ];
+    const m = globalMetrics(stats);
+    expect(m.toolCalls).toBe(7);
+    expect(m.errors).toBe(1);
+  });
+
+  it("reports no latency when nothing has been timed", () => {
+    expect(globalMetrics([]).medianLatencyMs).toBeNull();
+  });
+});
+
+describe("formatDuration", () => {
+  it("scales the unit to the magnitude", () => {
+    expect(formatDuration(840)).toBe("840ms");
+    expect(formatDuration(4210)).toBe("4.2s");
+    expect(formatDuration(187_000)).toBe("3m 07s");
+  });
+
+  it("returns null for a duration that is not one", () => {
+    expect(formatDuration(undefined)).toBeNull();
+    expect(formatDuration(-1)).toBeNull();
+    expect(formatDuration(Number.NaN)).toBeNull();
+  });
+});

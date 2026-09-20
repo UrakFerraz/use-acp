@@ -1,5 +1,6 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import {
+  BarChart3,
   ChevronRight,
   CircleAlert,
   Copy,
@@ -106,6 +107,8 @@ export function AppSidebar({
   connectionState,
   onConnect,
   onDisconnect,
+  activeView,
+  onViewChange,
   sessions,
   modelSettings,
 }: {
@@ -125,6 +128,9 @@ export function AppSidebar({
   connectionState: ConnectionState;
   onConnect: () => void;
   onDisconnect: () => void;
+  // View mode
+  activeView: "chat" | "observability";
+  onViewChange: (view: "chat" | "observability") => void;
   // Only present while connected
   sessions: SessionsProps | null;
   // Only present while connected
@@ -159,6 +165,29 @@ export function AppSidebar({
       </SidebarHeader>
 
       <SidebarContent>
+        <SidebarGroup className="pb-1">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                isActive={activeView === "chat"}
+                onClick={() => onViewChange("chat")}
+              >
+                <MessageSquare className="size-4" />
+                <span>Chat</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                isActive={activeView === "observability"}
+                onClick={() => onViewChange("observability")}
+              >
+                <BarChart3 className="size-4" />
+                <span>Observability</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
+
         <SidebarGroup>
           <SidebarGroupLabel>Agent</SidebarGroupLabel>
           <SidebarGroupContent className="space-y-3 px-2">

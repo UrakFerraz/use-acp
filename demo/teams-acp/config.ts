@@ -86,7 +86,12 @@ export function resolveGateway(): Gateway {
   return gateway;
 }
 
-export function createSupervisorModel(model = process.env.TEAMS_MODEL ?? DEFAULT_MODEL) {
+/** The model the supervisor runs on, for attributing a run without building one. */
+export function supervisorModelName(): string {
+  return process.env.TEAMS_MODEL ?? DEFAULT_MODEL;
+}
+
+export function createSupervisorModel(model = supervisorModelName()) {
   const { baseURL, apiKey } = resolveGateway();
   // Not `streaming: true`: deepagents' patchToolCallsMiddleware rejects a streamed result.
   // The ACP server streams through LangGraph's message stream instead.

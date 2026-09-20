@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Usage } from "@agentclientprotocol/sdk";
 import { tool } from "@langchain/core/tools";
 import { createDeepAgent, type DeepAgent, FilesystemBackend } from "deepagents";
 import * as z from "zod";
@@ -16,6 +17,12 @@ import {
   toolNameFor,
 } from "./teams.ts";
 
+/** What one delegated task cost. Tokens are optional; the duration always exists. */
+export interface MemberSpend {
+  usage?: Usage;
+  durationMs: number;
+}
+
 /** Reported while a member works, so the ACP server can stream the delegation. */
 export interface TeamEvents {
   onMemberStart?: (member: MemberSpec, task: string) => void;
@@ -24,6 +31,8 @@ export interface TeamEvents {
   onMemberToolCall?: (member: MemberSpec, title: string) => void;
   onMemberDone?: (member: MemberSpec, reply: string, note: string) => void;
   onMemberFailed?: (member: MemberSpec, message: string, note: string) => void;
+  /** What one delegated task cost, once the member has answered or failed */
+  onMemberSpend?: (member: MemberSpec, spend: MemberSpend) => void;
   /** A report the team saved into the workspace */
   onReport?: (path: string) => void;
 }
@@ -75,6 +84,7 @@ export class Team {
           this.#members.set(member.id, client);
         }
         events.onMemberStart?.(member, task);
+        const started = Date.now();
         let reply: MemberReply;
         try {
           reply = await client.ask(
@@ -85,6 +95,7 @@ export class Team {
         } catch (error) {
           // One teammate failing (a rate limit, a dropped agent) must not lose the rest of
           // the team's work: report it and let the supervisor carry on without it.
+          events.onMemberSpend?.(member, { durationMs: Date.now() - started });
           const message = error instanceof Error ? error.message : String(error);
           client.close();
           this.#members.delete(member.id);
@@ -93,6 +104,7 @@ export class Team {
           return `${member.name} could not finish: ${message}. Continue without it, and say so in your answer. [filed in ${failure}]`;
         }
 
+        events.onMemberSpend?.(member, { usage: reply.usage, durationMs: reply.durationMs });
         const note = this.#fileNote(member, task, reply.text, reply.toolCalls);
         events.onMemberDone?.(member, reply.text, note);
 

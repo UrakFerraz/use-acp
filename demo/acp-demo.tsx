@@ -12,6 +12,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { AuthDialog } from "@/components/auth-dialog";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatHeader } from "@/components/chat-header";
+import { ObservabilityDashboard } from "@/components/observability-dashboard";
 import { PermissionRequest } from "@/components/permission-request";
 import { TeammatesPanel } from "@/components/teammates-panel";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -91,6 +92,7 @@ function AcpDemo() {
   const [customWsUrl, setCustomWsUrl] = useState("ws://localhost:8000/message");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [promptText, setPromptText] = useState("");
+  const [activeView, setActiveView] = useState<"chat" | "observability">("chat");
   // Sessions only live inside the agent process behind the current connection
   // (stdio-to-ws spawns a fresh process per WebSocket), so track which ones it knows.
   const [liveSessionIds, setLiveSessionIds] = useState<Set<string>>(() => new Set());
@@ -112,7 +114,6 @@ function AcpDemo() {
     clearNotifications,
     pendingPermission,
     resolvePermission,
-    rejectPermission,
     agent: acp,
     availableCommands,
     sessionMode,
@@ -121,6 +122,7 @@ function AcpDemo() {
     setActiveSessionId,
     sessionUsage,
     turnUsages,
+    turnTimings,
   } = useAcpClient({
     wsUrl,
     reconnectAttempts: 3,
@@ -441,12 +443,6 @@ function AcpDemo() {
     }
   };
 
-  const _handlePermissionReject = () => {
-    if (pendingPermission) {
-      rejectPermission(new Error("Permission denied by user"));
-    }
-  };
-
   const handleNewSession = async () => {
     await executeNewSession();
   };
@@ -624,6 +620,8 @@ function AcpDemo() {
         connectionState={connectionState}
         onConnect={handleConnect}
         onDisconnect={disconnect}
+        activeView={activeView}
+        onViewChange={setActiveView}
         sessions={
           isConnected
             ? {
@@ -653,73 +651,92 @@ function AcpDemo() {
       />
 
       <SidebarInset className="min-w-0 overflow-hidden">
-        <ChatHeader
-          agentName={selectedAgent.name}
-          messageCount={notifications.length}
-          sessionLabel={activeSessionId ? `${activeSessionId.slice(0, 16)}…` : null}
-          reopeningLabel={reopeningSessionId ? (reopeningLabel ?? null) : null}
-          onClearChat={() => activeSessionId && clearNotifications(activeSessionId as SessionId)}
-          canClearChat={!!activeSessionId}
-          sessionUsage={sessionUsage}
-          turnUsages={turnUsages}
-          sessionId={activeSessionId}
-        />
-
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col">
-            <NotificationTimeline
-              notifications={notifications}
-              maxItems={200}
-              isAgentWorking={isPrompting}
-              reopeningLabel={reopeningSessionId ? (reopeningLabel ?? "session") : null}
-              resetKey={`${selectedAgentId}:${activeSessionId ?? ""}`}
-              scrollRequest={scrollRequest}
-              emptyDescription={
-                !isConnected
-                  ? `Connect to ${selectedAgent.name} to start seeing activity`
-                  : activeSessionId
-                    ? "Send a message to get started"
-                    : "Start or resume a session from the sidebar"
+        {activeView === "observability" ? (
+          <ObservabilityDashboard
+            sessions={sessions}
+            activeSessionId={activeSessionId}
+            onSelectSession={(id) => handleResumeSession(id)}
+            onBackToChat={() => setActiveView("chat")}
+          />
+        ) : (
+          <>
+            <ChatHeader
+              agentName={selectedAgent.name}
+              messageCount={notifications.length}
+              sessionLabel={activeSessionId ? `${activeSessionId.slice(0, 16)}…` : null}
+              reopeningLabel={reopeningSessionId ? (reopeningLabel ?? null) : null}
+              onClearChat={() =>
+                activeSessionId && clearNotifications(activeSessionId as SessionId)
               }
+              canClearChat={!!activeSessionId}
+              hasActivity={notifications.length > 0}
+              sessionUsage={sessionUsage}
+              turnUsages={turnUsages}
+              turnTimings={turnTimings}
+              sessionId={activeSessionId}
+              onOpenDashboard={() => setActiveView("observability")}
             />
 
-            {/* Narrow windows have no room beside the chat, so the team sits above the composer */}
-            <TeammatesPanel
-              teammates={teammates}
-              className="max-h-64 shrink-0 border-t lg:hidden"
-            />
+            <div className="flex min-h-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <NotificationTimeline
+                  notifications={notifications}
+                  maxItems={200}
+                  isAgentWorking={isPrompting}
+                  reopeningLabel={reopeningSessionId ? (reopeningLabel ?? "session") : null}
+                  resetKey={`${selectedAgentId}:${activeSessionId ?? ""}`}
+                  scrollRequest={scrollRequest}
+                  emptyDescription={
+                    !isConnected
+                      ? `Connect to ${selectedAgent.name} to start seeing activity`
+                      : activeSessionId
+                        ? "Send a message to get started"
+                        : "Start or resume a session from the sidebar"
+                  }
+                />
 
-            {(pendingPermission || (isConnected && activeSessionId)) && (
-              <div className="shrink-0 space-y-3 border-t bg-background px-3 py-3 sm:px-6">
-                {pendingPermission && (
-                  <div className="mx-auto w-full max-w-3xl">
-                    <PermissionRequest
-                      request={pendingPermission}
-                      onSelect={handlePermissionAccept}
-                    />
+                {/* Narrow windows have no room beside the chat, so the team sits above the composer */}
+                <TeammatesPanel
+                  teammates={teammates}
+                  className="max-h-64 shrink-0 border-t lg:hidden"
+                />
+
+                {(pendingPermission || (isConnected && activeSessionId)) && (
+                  <div className="shrink-0 space-y-3 border-t bg-background px-3 py-3 sm:px-6">
+                    {pendingPermission && (
+                      <div className="mx-auto w-full max-w-3xl">
+                        <PermissionRequest
+                          request={pendingPermission}
+                          onSelect={handlePermissionAccept}
+                        />
+                      </div>
+                    )}
+                    {isConnected && activeSessionId && (
+                      <ChatComposer
+                        value={promptText}
+                        onChange={setPromptText}
+                        onSend={handlePrompt}
+                        onCancel={handleCancel}
+                        isPrompting={isPrompting}
+                        isCancelling={isCancelling}
+                        availableCommands={availableCommands}
+                        onInsertCommand={handleSlashCommand}
+                        sessionMode={composerMode}
+                        onSetMode={handleSetSessionMode}
+                        isSettingMode={isSettingMode || isSettingConfig}
+                      />
+                    )}
                   </div>
                 )}
-                {isConnected && activeSessionId && (
-                  <ChatComposer
-                    value={promptText}
-                    onChange={setPromptText}
-                    onSend={handlePrompt}
-                    onCancel={handleCancel}
-                    isPrompting={isPrompting}
-                    isCancelling={isCancelling}
-                    availableCommands={availableCommands}
-                    onInsertCommand={handleSlashCommand}
-                    sessionMode={composerMode}
-                    onSetMode={handleSetSessionMode}
-                    isSettingMode={isSettingMode || isSettingConfig}
-                  />
-                )}
               </div>
-            )}
-          </div>
 
-          <TeammatesPanel teammates={teammates} className="hidden w-96 shrink-0 border-l lg:flex" />
-        </div>
+              <TeammatesPanel
+                teammates={teammates}
+                className="hidden w-96 shrink-0 border-l lg:flex"
+              />
+            </div>
+          </>
+        )}
       </SidebarInset>
 
       <AuthDialog

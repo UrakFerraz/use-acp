@@ -25,8 +25,10 @@ import type {
   ConnectionUrl,
   NotificationEvent,
   SessionId,
+  TurnTiming,
   TurnUsage,
 } from "../state/types.js";
+import { sanitizeUsage } from "../state/usage.js";
 import { useEventCallback } from "./use-event-callback.js";
 
 export interface UseAcpClientOptions {
@@ -81,6 +83,7 @@ export interface UseAcpClientReturn {
   // Observability
   sessionUsage: UsageUpdate | null;
   turnUsages: TurnUsage[];
+  turnTimings: TurnTiming[];
 }
 
 export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
@@ -111,6 +114,11 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     clearNotifications,
     setSessionUsage,
     addTurnUsage,
+    clearUsageData,
+    turnTimings,
+    startTurnTiming,
+    noteTurnActivity,
+    endTurnTiming,
   } = useAcpStore();
 
   // State
@@ -164,6 +172,14 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     // Track context window and cost updates
     if (notification.update.sessionUpdate === "usage_update") {
       setSessionUsage(notification.sessionId as SessionId, notification.update);
+    }
+
+    // Time the turn from what every agent sends, whether or not it reports any tokens
+    if (notification.update.sessionUpdate === "agent_message_chunk") {
+      noteTurnActivity(notification.sessionId as SessionId, "chunk");
+    }
+    if (notification.update.sessionUpdate === "tool_call") {
+      noteTurnActivity(notification.sessionId as SessionId, "tool_call");
     }
   });
 
@@ -234,6 +250,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         setConfigOptions(sessionId, response?.configOptions);
       },
       on_prompt_start: (params) => {
+        startTurnTiming(params.sessionId as SessionId);
         for (const prompt of params.prompt) {
           addNotification({
             type: "session_notification",
@@ -256,15 +273,36 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         setConfigOptions(params.sessionId as SessionId, response.configOptions);
       },
       on_prompt_response: (response, params) => {
-        if (response.usage) {
+        endTurnTiming(params.sessionId as SessionId, { stopReason: response.stopReason });
+        // Nothing validates a prompt response on the client path, and `usage` is an
+        // experimental field, so it is checked here rather than trusted from its type.
+        const usage = sanitizeUsage(response.usage);
+        if (usage) {
           addTurnUsage(params.sessionId as SessionId, {
             timestamp: Date.now(),
-            usage: response.usage,
+            usage,
             stopReason: response.stopReason,
           });
         }
       },
-      on_rpc_error: (error) => handleError(error, wsUrl),
+      // A session that is gone keeps no telemetry: without this its tokens and cost stayed
+      // in the store for the life of the page, counted into every total.
+      on_deleteSession_response: (_response, params) => {
+        clearUsageData(params.sessionId as SessionId);
+      },
+      on_closeSession_response: (_response, params) => {
+        clearUsageData(params.sessionId as SessionId);
+      },
+      on_rpc_error: (error) => {
+        // A failed prompt rejects rather than returning, so on_prompt_response never fires
+        // and the turn would stay open forever. The error carries no session, so it is
+        // attributed to the active one — which is the session a prompt was issued on. If no
+        // turn is open there, endTurnTiming is a no-op and nothing is invented.
+        if (activeSessionId) {
+          endTurnTiming(activeSessionId, { error: error.message });
+        }
+        handleError(error, wsUrl);
+      },
     });
 
     setAgent(listeningAgent);
@@ -353,5 +391,6 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     availableCommands,
     sessionUsage: activeSessionId ? (sessionUsage[activeSessionId] ?? null) : null,
     turnUsages: activeSessionId ? (turnUsages[activeSessionId] ?? []) : [],
+    turnTimings: activeSessionId ? (turnTimings[activeSessionId] ?? []) : [],
   };
 }

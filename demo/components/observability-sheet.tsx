@@ -1,5 +1,5 @@
 import type { Cost, UsageUpdate } from "@agentclientprotocol/sdk";
-import { BarChart3 } from "lucide-react";
+import { BarChart3, ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,67 +7,37 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  type AggregatedUsage,
+  aggregateTurnUsages,
+  contextLevel,
+  contextPercent,
+  formatCost,
+  formatDuration,
+  formatTimestamp,
+  formatTokenCount,
+  usageReporting,
+} from "@/lib/usage";
 import { cn } from "@/lib/utils";
-import type { TurnUsage } from "../../src/state/types.js";
+import { latencyStats } from "../../src/state/timing.js";
+import type { TurnTiming, TurnUsage } from "../../src/state/types.js";
 
 interface ObservabilitySheetProps {
   sessionUsage: UsageUpdate | null;
   turnUsages: TurnUsage[];
+  turnTimings: TurnTiming[];
   agentName: string;
   sessionId: string | null;
+  /** Whether this session has done anything, so an empty sheet can say which kind of empty */
+  hasActivity: boolean;
+  onOpenDashboard?: () => void;
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function formatTokenCount(count: number): string {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-  if (count >= 10_000) return `${(count / 1_000).toFixed(1)}k`;
-  return count.toLocaleString();
-}
-
-function formatCost(cost: Cost): string {
-  return `${cost.currency === "USD" ? "$" : ""}${cost.amount.toFixed(4)} ${cost.currency}`;
-}
-
-function formatTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
-
-interface AggregatedUsage {
-  inputTokens: number;
-  outputTokens: number;
-  thoughtTokens: number;
-  cachedReadTokens: number;
-  cachedWriteTokens: number;
-  totalTokens: number;
-}
-
-function aggregateTurnUsages(turns: TurnUsage[]): AggregatedUsage {
-  return turns.reduce<AggregatedUsage>(
-    (acc, t) => ({
-      inputTokens: acc.inputTokens + t.usage.inputTokens,
-      outputTokens: acc.outputTokens + t.usage.outputTokens,
-      thoughtTokens: acc.thoughtTokens + (t.usage.thoughtTokens ?? 0),
-      cachedReadTokens: acc.cachedReadTokens + (t.usage.cachedReadTokens ?? 0),
-      cachedWriteTokens: acc.cachedWriteTokens + (t.usage.cachedWriteTokens ?? 0),
-      totalTokens: acc.totalTokens + t.usage.totalTokens,
-    }),
-    {
-      inputTokens: 0,
-      outputTokens: 0,
-      thoughtTokens: 0,
-      cachedReadTokens: 0,
-      cachedWriteTokens: 0,
-      totalTokens: 0,
-    },
-  );
-}
+const LEVEL_BAR: Record<ReturnType<typeof contextLevel>, string> = {
+  ok: "bg-success",
+  warn: "bg-warning",
+  critical: "bg-destructive",
+};
 
 // ---------------------------------------------------------------------------
 // Sub-components
@@ -75,9 +45,7 @@ function aggregateTurnUsages(turns: TurnUsage[]): AggregatedUsage {
 
 function ContextWindowCard({ usage }: { usage: UsageUpdate | null }) {
   if (!usage) return null;
-
-  const percent = Math.round((usage.used / usage.size) * 100);
-  const colorClass = percent >= 80 ? "bg-destructive" : percent >= 60 ? "bg-warning" : "bg-success";
+  const percent = contextPercent(usage);
 
   return (
     <Card>
@@ -85,31 +53,87 @@ function ContextWindowCard({ usage }: { usage: UsageUpdate | null }) {
         <CardTitle className="text-sm font-medium">Context Window</CardTitle>
       </CardHeader>
       <CardContent className="space-y-2">
-        <div className="flex items-end justify-between">
-          <span className="text-2xl font-bold tabular-nums">{percent}%</span>
-          <span className="text-xs text-muted-foreground">
-            {formatTokenCount(usage.used)} / {formatTokenCount(usage.size)} tokens
-          </span>
-        </div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className={cn("h-full rounded-full transition-all", colorClass)}
-            style={{ width: `${Math.min(percent, 100)}%` }}
-          />
-        </div>
+        {percent === null ? (
+          // agy reports token counts with no window at all; dividing by it used to print "Infinity%"
+          <p className="text-sm text-muted-foreground">
+            This agent reports no context window size.
+          </p>
+        ) : (
+          <>
+            <div className="flex items-end justify-between">
+              <span className="text-2xl font-bold tabular-nums">{percent}%</span>
+              <span className="text-xs text-muted-foreground">
+                {formatTokenCount(usage.used)} / {formatTokenCount(usage.size)} tokens
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-all",
+                  LEVEL_BAR[contextLevel(percent)],
+                )}
+                style={{ width: `${Math.min(percent, 100)}%` }}
+              />
+            </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );
 }
 
-function CostCard({ cost }: { cost: Cost }) {
+function CostCard({ cost }: { cost: Cost | null | undefined }) {
+  const formatted = formatCost(cost);
+
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-sm font-medium">Session Cost</CardTitle>
       </CardHeader>
       <CardContent>
-        <span className="text-2xl font-bold tabular-nums">{formatCost(cost)}</span>
+        {formatted === null ? (
+          <p className="text-sm text-muted-foreground">Not reported by this agent.</p>
+        ) : (
+          <span className="text-2xl font-bold tabular-nums">{formatted}</span>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function LatencyCard({ timings }: { timings: TurnTiming[] }) {
+  const stats = latencyStats(timings);
+  if (stats.turns === 0) return null;
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-medium">Turn Latency</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-md border bg-muted/40 px-3 py-2">
+            <p className="text-xs text-muted-foreground">Median</p>
+            <p className="text-lg font-semibold tabular-nums">
+              {formatDuration(stats.medianMs) ?? "—"}
+            </p>
+          </div>
+          <div className="rounded-md border bg-muted/40 px-3 py-2">
+            <p className="text-xs text-muted-foreground">First chunk</p>
+            <p className="text-lg font-semibold tabular-nums">
+              {formatDuration(stats.medianFirstChunkMs) ?? "—"}
+            </p>
+          </div>
+          <div className="rounded-md border bg-muted/40 px-3 py-2">
+            <p className="text-xs text-muted-foreground">Tool calls</p>
+            <p className="text-lg font-semibold tabular-nums">{stats.toolCalls}</p>
+          </div>
+        </div>
+        {stats.errors > 0 && (
+          <p className="mt-2 text-xs text-destructive">
+            {stats.errors} of {stats.turns} turns ended in an error
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -169,7 +193,7 @@ function TurnBreakdownTable({ turns }: { turns: TurnUsage[] }) {
             </thead>
             <tbody>
               {turns.map((turn, index) => (
-                <TurnRow key={turn.timestamp} index={index} turn={turn} />
+                <TurnRow key={turn.id} index={index} turn={turn} />
               ))}
             </tbody>
             {turns.length > 1 && (
@@ -192,7 +216,7 @@ function TurnRow({ index, turn }: { index: number; turn: TurnUsage }) {
           <TooltipTrigger asChild>
             <span className="cursor-default tabular-nums">{index + 1}</span>
           </TooltipTrigger>
-          <TooltipContent>{formatTime(turn.timestamp)}</TooltipContent>
+          <TooltipContent>{formatTimestamp(turn.timestamp)}</TooltipContent>
         </Tooltip>
       </td>
       <td className="px-3 py-2 text-right tabular-nums">
@@ -234,6 +258,33 @@ function TotalsRow({ turns }: { turns: TurnUsage[] }) {
   );
 }
 
+function EmptyState({ agentName }: { agentName: string }) {
+  return (
+    <div className="flex h-40 flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground">
+      <BarChart3 className="size-8 opacity-40" />
+      <p className="text-sm">Nothing to measure yet</p>
+      <p className="text-xs">Send a prompt to {agentName} to start tracking this session</p>
+    </div>
+  );
+}
+
+/** Timing still applies, so this sits alongside the latency card rather than replacing it. */
+function SilentAgentNote({ agentName }: { agentName: string }) {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-medium">Tokens &amp; Cost</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className="text-sm text-muted-foreground">
+          {agentName} does not report token usage. Reporting it is optional in ACP, so the timings
+          above are measured by this client instead.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Main Component
 // ---------------------------------------------------------------------------
@@ -241,16 +292,19 @@ function TotalsRow({ turns }: { turns: TurnUsage[] }) {
 export function ObservabilitySheet({
   sessionUsage,
   turnUsages,
+  turnTimings,
   agentName,
   sessionId,
+  hasActivity,
+  onOpenDashboard,
 }: ObservabilitySheetProps) {
   const totals = aggregateTurnUsages(turnUsages);
-  const contextPercent =
-    sessionUsage && sessionUsage.size > 0
-      ? Math.round((sessionUsage.used / sessionUsage.size) * 100)
-      : null;
-
-  const hasData = sessionUsage !== null || turnUsages.length > 0;
+  const percent = contextPercent(sessionUsage);
+  const timedTurns = latencyStats(turnTimings).turns;
+  const reporting = usageReporting(hasActivity, {
+    contextPercent: percent,
+    hasUsage: sessionUsage !== null || turnUsages.length > 0,
+  });
 
   return (
     <Sheet>
@@ -259,15 +313,15 @@ export function ObservabilitySheet({
           <SheetTrigger asChild>
             <Button variant="ghost" size="sm">
               <BarChart3 className="size-4" />
-              {contextPercent !== null && (
+              {percent !== null && (
                 <Badge
-                  variant={contextPercent >= 80 ? "destructive" : "secondary"}
+                  variant={contextLevel(percent) === "critical" ? "destructive" : "secondary"}
                   className="ml-1"
                 >
-                  {contextPercent}%
+                  {percent}%
                 </Badge>
               )}
-              {contextPercent === null && totals.totalTokens > 0 && (
+              {percent === null && totals.totalTokens > 0 && (
                 <Badge variant="secondary" className="ml-1">
                   {formatTokenCount(totals.totalTokens)}
                 </Badge>
@@ -278,31 +332,47 @@ export function ObservabilitySheet({
         <TooltipContent>Usage &amp; observability</TooltipContent>
       </Tooltip>
       <SheetContent side="right" className="flex w-full flex-col sm:max-w-lg">
-        <SheetHeader>
-          <SheetTitle>Usage &amp; Observability</SheetTitle>
-          {sessionId && (
-            <p className="text-xs text-muted-foreground">
-              {agentName} · Session {sessionId.slice(0, 16)}…
-            </p>
+        <SheetHeader className="flex flex-row items-start justify-between">
+          <div>
+            <SheetTitle>Usage &amp; Observability</SheetTitle>
+            {sessionId && (
+              <p className="text-xs text-muted-foreground">
+                {agentName} · Session {sessionId.slice(0, 16)}…
+              </p>
+            )}
+          </div>
+          {onOpenDashboard && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onOpenDashboard}
+              className="mr-6 h-7 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <ExternalLink className="size-3.5" />
+              <span>Full Page</span>
+            </Button>
           )}
         </SheetHeader>
 
         <Separator />
 
         <ScrollArea className="flex-1 pr-4">
-          {hasData ? (
+          {reporting !== "waiting" || timedTurns > 0 ? (
             <div className="space-y-4 pb-4">
-              <ContextWindowCard usage={sessionUsage} />
-              {sessionUsage?.cost && <CostCard cost={sessionUsage.cost} />}
-              <TokenTotalsCard totals={totals} />
-              <TurnBreakdownTable turns={turnUsages} />
+              <LatencyCard timings={turnTimings} />
+              {reporting === "silent" ? (
+                <SilentAgentNote agentName={agentName} />
+              ) : (
+                <>
+                  <ContextWindowCard usage={sessionUsage} />
+                  <CostCard cost={sessionUsage?.cost} />
+                  <TokenTotalsCard totals={totals} />
+                  <TurnBreakdownTable turns={turnUsages} />
+                </>
+              )}
             </div>
           ) : (
-            <div className="flex h-40 flex-col items-center justify-center gap-2 text-muted-foreground">
-              <BarChart3 className="size-8 opacity-40" />
-              <p className="text-sm">No usage data available yet</p>
-              <p className="text-xs">Send a prompt to start tracking token usage</p>
-            </div>
+            <EmptyState agentName={agentName} />
           )}
         </ScrollArea>
       </SheetContent>

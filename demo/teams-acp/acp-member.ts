@@ -3,6 +3,7 @@ import {
   PROTOCOL_VERSION,
   type PromptResponse,
   type SessionConfigOption,
+  type Usage,
 } from "@agentclientprotocol/sdk";
 import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
 import { type ConfigChange, currentValues, effortChange, modelChange } from "./session-config.ts";
@@ -18,6 +19,10 @@ export interface MemberReply {
   text: string;
   toolCalls: string[];
   stopReason: PromptResponse["stopReason"];
+  /** The member's own token usage, when its agent reports any. opencode never does. */
+  usage?: Usage;
+  /** How long the member took, measured here — every agent has this, tokens or not. */
+  durationMs: number;
 }
 
 /**
@@ -146,18 +151,22 @@ export class AcpMember {
     onToolCall?: (title: string) => void,
   ): Promise<MemberReply> {
     const { connection, sessionId } = await this.#connect();
-    const reply: MemberReply = { text: "", toolCalls: [], stopReason: "end_turn" };
+    const reply: MemberReply = { text: "", toolCalls: [], stopReason: "end_turn", durationMs: 0 };
     this.#reply = reply;
     this.#onText = onText;
     this.#onToolCall = onToolCall;
+    const started = Date.now();
     try {
       const response = await connection.prompt({
         sessionId,
         prompt: [{ type: "text", text: task }],
       });
       reply.stopReason = response.stopReason;
+      // The member's tokens were being dropped: only stopReason was read off the response
+      if (response.usage) reply.usage = response.usage;
       return reply;
     } finally {
+      reply.durationMs = Date.now() - started;
       this.#reply = undefined;
       this.#onText = undefined;
       this.#onToolCall = undefined;
