@@ -1,0 +1,20 @@
+{
+  "user_id": "user-42",
+  "session_id": "sess-001",
+  "start_time": "2026-09-20T10:00:00Z",
+  "preferences": {
+    "language": "en",
+    "detail_level": "high",
+    "format": "markdown"
+  },
+  "context": {
+    "project": "use-acp",
+    "domain": "agent-client-protocol",
+    "current_module": "memory-example"
+  },
+  "memory_notes": [
+    "User prefers concise technical answers.",
+    "Always include code snippets when discussing APIs.",
+    "Remember session state across turns."
+  ]
+}

@@ -181,6 +181,22 @@ from `configOptions` on `session/new`, a field the ACP schema strips before the 
 it, so a standard client always gets the first agent. The picker is a session config option
 instead.
 
+## LangChain memory examples
+
+`examples/langchain-memory` is a standalone set of runnable examples for the persistence layer
+under an agent: short-term memory (a LangGraph checkpointer backed by SQLite or Redis),
+long-term memory (a `BaseStore` on `node:sqlite`), session ids and a session registry, chat
+history storage, prompt persistence (JSON/YAML files and LangChain Hub), and JSON/Markdown
+document loading. They run offline with no API key.
+
+```bash
+node examples/langchain-memory/src/01-short-term-sqlite.ts   # run it twice
+pnpm vitest run examples/langchain-memory
+```
+
+See [`examples/langchain-memory/README.md`](examples/langchain-memory/README.md) for what each
+one demonstrates and the trade-offs behind it.
+
 ## License
 
 Apache 2.0

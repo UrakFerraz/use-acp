@@ -141,16 +141,16 @@ export function AppSidebar({
             <Terminal className="size-4" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1 leading-tight">
-            <h1 className="truncate text-sm font-semibold">use-acp</h1>
+            <h1 className="truncate text-sm font-semibold">Agents Villa</h1>
             <p className="truncate text-xs text-muted-foreground">
-              Multi-agent demo · by{" "}
+              Multi-agent · by{" "}
               <a
-                href="https://github.com/marimo-team/marimo"
+                href="https://github.com/UrakFerraz"
                 className="underline-offset-4 hover:text-foreground hover:underline"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                marimo
+                Urak
               </a>
             </p>
           </div>

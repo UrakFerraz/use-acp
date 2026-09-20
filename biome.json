@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "demo/**"],
+    "includes": ["src/**", "demo/**", "examples/**"],
     "ignoreUnknown": true
   },
   "formatter": {
