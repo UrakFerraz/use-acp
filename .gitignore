@@ -9,3 +9,5 @@ dist
 .envrc
 .teams
 GEO-AUDIT-REPORT*.md
+.env.local
+.env
