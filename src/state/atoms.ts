@@ -3,6 +3,7 @@ import type {
   SessionConfigOption,
   SessionModeId,
   SessionModeState,
+  UsageUpdate,
 } from "@agentclientprotocol/sdk";
 import { create } from "zustand";
 import type {
@@ -12,6 +13,7 @@ import type {
   NotificationEvent,
   NotificationEventData,
   SessionId,
+  TurnUsage,
 } from "./types.js";
 
 interface AcpState {
@@ -28,6 +30,11 @@ interface AcpState {
   notifications: Record<SessionId, NotificationEvent[]>;
   sessionModes: Record<SessionId, SessionModeState | null | undefined>;
   sessionConfigOptions: Record<SessionId, SessionConfigOption[] | null | undefined>;
+
+  // Observability — context window + cost (from usage_update notifications)
+  sessionUsage: Record<SessionId, UsageUpdate | null>;
+  // Observability — per-turn token breakdown (from PromptResponse.usage)
+  turnUsages: Record<SessionId, TurnUsage[]>;
 
   // Connection management
   setConnection: (
@@ -54,6 +61,11 @@ interface AcpState {
   clearNotifications: (sessionId?: SessionId) => void;
   getActiveNotifications: () => NotificationEvent[];
 
+  // Observability methods
+  setSessionUsage: (sessionId: SessionId, usage: UsageUpdate) => void;
+  addTurnUsage: (sessionId: SessionId, turnUsage: TurnUsage) => void;
+  clearUsageData: (sessionId?: SessionId) => void;
+
   // Getters
   getActiveConnection: () => Connection | null;
   getConnection: (url: ConnectionUrl) => Connection;
@@ -73,6 +85,8 @@ export const useAcpStore = create<AcpState>((set, get) => ({
   notifications: {},
   sessionModes: {},
   sessionConfigOptions: {},
+  sessionUsage: {},
+  turnUsages: {},
 
   // Connection management
   setConnection: (
@@ -215,6 +229,36 @@ export const useAcpStore = create<AcpState>((set, get) => ({
   getActiveNotifications: () => {
     const { activeSessionId, notifications } = get();
     return activeSessionId ? notifications[activeSessionId] || [] : [];
+  },
+
+  // Observability methods
+  setSessionUsage: (sessionId, usage) => {
+    set((prev) => ({
+      sessionUsage: { ...prev.sessionUsage, [sessionId]: usage },
+    }));
+  },
+
+  addTurnUsage: (sessionId, turnUsage) => {
+    set((prev) => ({
+      turnUsages: {
+        ...prev.turnUsages,
+        [sessionId]: [...(prev.turnUsages[sessionId] || []), turnUsage],
+      },
+    }));
+  },
+
+  clearUsageData: (sessionId) => {
+    if (sessionId) {
+      set((prev) => {
+        const su = { ...prev.sessionUsage };
+        const tu = { ...prev.turnUsages };
+        delete su[sessionId];
+        delete tu[sessionId];
+        return { sessionUsage: su, turnUsages: tu };
+      });
+    } else {
+      set({ sessionUsage: {}, turnUsages: {} });
+    }
   },
 
   // Getters

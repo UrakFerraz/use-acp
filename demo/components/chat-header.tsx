@@ -1,10 +1,13 @@
+import type { UsageUpdate } from "@agentclientprotocol/sdk";
 import { Eraser } from "lucide-react";
+import { ObservabilitySheet } from "@/components/observability-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { TurnUsage } from "../../src/state/types.js";
 
 export function ChatHeader({
   agentName,
@@ -13,6 +16,9 @@ export function ChatHeader({
   reopeningLabel,
   onClearChat,
   canClearChat,
+  sessionUsage,
+  turnUsages,
+  sessionId,
 }: {
   agentName: string;
   messageCount: number;
@@ -20,6 +26,9 @@ export function ChatHeader({
   reopeningLabel: string | null;
   onClearChat: () => void;
   canClearChat: boolean;
+  sessionUsage: UsageUpdate | null;
+  turnUsages: TurnUsage[];
+  sessionId: string | null;
 }) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur sm:px-4">
@@ -43,6 +52,12 @@ export function ChatHeader({
           </p>
         )}
       </div>
+      <ObservabilitySheet
+        sessionUsage={sessionUsage}
+        turnUsages={turnUsages}
+        agentName={agentName}
+        sessionId={sessionId}
+      />
       <Tooltip>
         <TooltipTrigger asChild>
           <Button variant="ghost" size="sm" onClick={onClearChat} disabled={!canClearChat}>

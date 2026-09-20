@@ -9,6 +9,7 @@ import {
   type SessionConfigOption,
   type SessionModeState,
   type SessionNotification,
+  type UsageUpdate,
 } from "@agentclientprotocol/sdk";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -24,6 +25,7 @@ import type {
   ConnectionUrl,
   NotificationEvent,
   SessionId,
+  TurnUsage,
 } from "../state/types.js";
 import { useEventCallback } from "./use-event-callback.js";
 
@@ -75,6 +77,10 @@ export interface UseAcpClientReturn {
 
   // Session config options (model, thought level, ...) of the active session
   sessionConfigOptions: SessionConfigOption[] | null | undefined;
+
+  // Observability
+  sessionUsage: UsageUpdate | null;
+  turnUsages: TurnUsage[];
 }
 
 export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
@@ -93,6 +99,8 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     agentCapabilities,
     sessionModes,
     sessionConfigOptions,
+    sessionUsage,
+    turnUsages,
     setActiveModeId,
     setModeState,
     setConfigOptions,
@@ -101,6 +109,8 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     setActiveConnection,
     addNotification,
     clearNotifications,
+    setSessionUsage,
+    addTurnUsage,
   } = useAcpStore();
 
   // State
@@ -149,6 +159,11 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     // The agent always sends the full set of config options
     if (notification.update.sessionUpdate === "config_option_update") {
       setConfigOptions(notification.sessionId as SessionId, notification.update.configOptions);
+    }
+
+    // Track context window and cost updates
+    if (notification.update.sessionUpdate === "usage_update") {
+      setSessionUsage(notification.sessionId as SessionId, notification.update);
     }
   });
 
@@ -240,6 +255,15 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       on_setSessionConfigOption_response: (response, params) => {
         setConfigOptions(params.sessionId as SessionId, response.configOptions);
       },
+      on_prompt_response: (response, params) => {
+        if (response.usage) {
+          addTurnUsage(params.sessionId as SessionId, {
+            timestamp: Date.now(),
+            usage: response.usage,
+            stopReason: response.stopReason,
+          });
+        }
+      },
       on_rpc_error: (error) => handleError(error, wsUrl),
     });
 
@@ -327,5 +351,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     sessionMode: activeSessionId ? sessionModes[activeSessionId] : null,
     sessionConfigOptions: activeSessionId ? sessionConfigOptions[activeSessionId] : null,
     availableCommands,
+    sessionUsage: activeSessionId ? (sessionUsage[activeSessionId] ?? null) : null,
+    turnUsages: activeSessionId ? (turnUsages[activeSessionId] ?? []) : [],
   };
 }

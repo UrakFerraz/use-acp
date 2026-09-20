@@ -119,6 +119,8 @@ function AcpDemo() {
     sessionConfigOptions,
     activeSessionId,
     setActiveSessionId,
+    sessionUsage,
+    turnUsages,
   } = useAcpClient({
     wsUrl,
     reconnectAttempts: 3,
@@ -658,6 +660,9 @@ function AcpDemo() {
           reopeningLabel={reopeningSessionId ? (reopeningLabel ?? null) : null}
           onClearChat={() => activeSessionId && clearNotifications(activeSessionId as SessionId)}
           canClearChat={!!activeSessionId}
+          sessionUsage={sessionUsage}
+          turnUsages={turnUsages}
+          sessionId={activeSessionId}
         />
 
         <div className="flex min-h-0 flex-1">

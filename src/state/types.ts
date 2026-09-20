@@ -1,4 +1,4 @@
-import type { AgentCapabilities, SessionNotification } from "@agentclientprotocol/sdk";
+import type { AgentCapabilities, SessionNotification, Usage } from "@agentclientprotocol/sdk";
 
 export type AgentId = string & { __brand: "AgentId" };
 export type SessionId = string & { __brand: "SessionId" };
@@ -34,3 +34,9 @@ export type NotificationEvent = {
   id: string;
   timestamp: number;
 } & NotificationEventData;
+
+export interface TurnUsage {
+  timestamp: number;
+  usage: Usage;
+  stopReason?: string | null;
+}
