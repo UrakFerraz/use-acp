@@ -13,6 +13,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ModeToggle } from "@/components/mode-toggle";
 import { type ConfigValue, ModelSettings } from "@/components/model-settings";
+import { TeamSelector } from "@/components/team-selector";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -63,6 +64,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { AgentConfig, Session } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import type { ConnectionState } from "../../src/state/types.js";
+import type { TeamSpec } from "../teams-acp/teams.ts";
 
 const STATUS_BADGE = {
   connected: { variant: "success", label: "Connected" },
@@ -97,6 +99,7 @@ export function AppSidebar({
   agents,
   selectedAgent,
   onAgentChange,
+  teamPicker,
   customWsUrl,
   onCustomWsUrlChange,
   wsUrl,
@@ -109,6 +112,13 @@ export function AppSidebar({
   agents: AgentConfig[];
   selectedAgent: AgentConfig;
   onAgentChange: (agentId: string) => void;
+  teamPicker: {
+    teams: TeamSpec[];
+    selectedTeamId: string;
+    onTeamChange: (teamId: string) => void;
+    active: boolean;
+    disabled: boolean;
+  };
   customWsUrl: string;
   onCustomWsUrlChange: (url: string) => void;
   wsUrl: string;
@@ -200,6 +210,13 @@ export function AppSidebar({
                 )}
               </>
             )}
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Agents Teams</SidebarGroupLabel>
+          <SidebarGroupContent className="px-2">
+            <TeamSelector {...teamPicker} />
           </SidebarGroupContent>
         </SidebarGroup>
 

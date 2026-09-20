@@ -44,6 +44,13 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     effortInModelId: true,
   },
   {
+    id: "teams",
+    name: "Agents Teams",
+    wsUrl: "ws://localhost:3008/message",
+    // A LangChain deep agent that delegates to the agents above; run from the repo root
+    command: 'npx -y stdio-to-ws "node demo/teams-acp/index.ts --workspace $PWD" --port 3008',
+  },
+  {
     id: "custom",
     name: "Custom Agent",
     wsUrl: "ws://localhost:8000/message",

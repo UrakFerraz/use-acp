@@ -122,6 +122,47 @@ The `agy` CLI has no ACP mode, so `demo/agy-acp` bridges ACP to its headless str
 - **Cancel:** stream-json has no cancel message, so cancel stops the agy process. The next prompt resumes the same conversation.
 - **Sessions:** a session's id is its agy conversation id. The bridge lists the workspace's conversations from agy's history (`~/.gemini/antigravity-cli`), and loading one replays its transcript, so sessions survive a page reload or reconnect.
 
+## Agents Teams
+
+`demo/teams-acp` is an ACP agent that fronts a *team* of the agents above. A [LangChain deep
+agent](https://docs.langchain.com/oss/javascript/deepagents/acp) is the supervisor: it splits
+the request into tasks and delegates them to the running ACP agents, several at a time when
+they are independent.
+
+```bash
+# The members it delegates to (each in its own terminal)
+npx -y stdio-to-ws "opencode acp" --port 3006
+npx -y stdio-to-ws "npx @agentclientprotocol/claude-agent-acp" --port 3003
+npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007
+
+# The team itself (from the repo root)
+npx -y stdio-to-ws "node demo/teams-acp/index.ts --workspace $PWD" --port 3008
+```
+
+The sidebar has two separate pickers: **Agent** for a single agent, and **Agents Teams** for a
+team — **OpenCode solo**, **Pair** (OpenCode + Claude Code) or **Full team** (plus
+Antigravity). Picking a team switches to the team agent, and switching teams keeps the notes,
+so a new team continues the work.
+
+- **Shared memory:** every answer is filed under `.teams/<session>/notes/`, which the
+  supervisor reads and writes through its filesystem tools. Members see each other's findings
+  through those notes, and they outlive a turn.
+- **Members keep their own context:** each member holds one ACP session for the whole team
+  session, so follow-up tasks build on what it already did.
+- **Supervisor model:** the OpenAI-compatible gateway opencode is configured with, read from
+  `~/.config/opencode/opencode.jsonc`. `TEAMS_BASE_URL`, `TEAMS_API_KEY` and `TEAMS_MODEL`
+  override it, so no cloud key is needed.
+- **Without the demo:** `node demo/teams-acp/cli.ts --team pair "your prompt"` runs a team in
+  the terminal.
+- **Streaming is per step, not per token:** deepagents' `patchToolCallsMiddleware` rejects a
+  streamed model result, so neither `streaming: true` nor LangGraph's `messages` stream mode
+  can be used. The supervisor's text is forwarded as each message completes.
+
+`DeepAgentsServer` from `deepagents-acp` is not used for the team picker. It selects its agent
+from `configOptions` on `session/new`, a field the ACP schema strips before the server sees
+it, so a standard client always gets the first agent. The picker is a session config option
+instead.
+
 ## License
 
 Apache 2.0

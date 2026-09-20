@@ -20,10 +20,12 @@ import { AGENT_CONFIGS, type Session } from "@/lib/agents";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
 import { modeFromConfigOptions } from "@/lib/session-mode";
+import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
 import { NotificationTimeline } from "./components/timeline-components.js";
+import { TEAM_CONFIG_ID, TEAMS } from "./teams-acp/teams.ts";
 
 // ACP's auth_required error code
 const AUTH_REQUIRED_CODE = -32000;
@@ -82,6 +84,8 @@ function useAsync<T extends unknown[], R>(
 function AcpDemo() {
   // Multi-agent state
   const [selectedAgentId, setSelectedAgentId] = useState<string>(AGENT_CONFIGS[0].id);
+  // The Agents Teams picker is separate from the agent picker; it owns which team runs
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(TEAMS[0].id);
   const [customWsUrl, setCustomWsUrl] = useState("ws://localhost:8000/message");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [promptText, setPromptText] = useState("");
@@ -500,6 +504,30 @@ function AcpDemo() {
     setActiveSessionId(null);
   };
 
+  // Picking a team switches to the team agent, and applies the team once a session exists
+  const handleTeamChange = (teamId: string) => {
+    setSelectedTeamId(teamId);
+    if (selectedAgentId !== TEAM_AGENT_ID) {
+      handleAgentChange(TEAM_AGENT_ID);
+    } else if (activeSessionId) {
+      void executeSetConfigOption(TEAM_CONFIG_ID, teamId);
+    }
+  };
+
+  // A new session (or a reconnect) starts on the agent's first team; restore the picked one
+  useEffect(() => {
+    if (selectedAgentId !== TEAM_AGENT_ID || !activeSessionId || isSettingConfig) return;
+    if (!teamToApply(sessionConfigOptions, selectedTeamId)) return;
+    void executeSetConfigOption(TEAM_CONFIG_ID, selectedTeamId);
+  }, [
+    selectedAgentId,
+    activeSessionId,
+    sessionConfigOptions,
+    selectedTeamId,
+    isSettingConfig,
+    executeSetConfigOption,
+  ]);
+
   // Only the selected agent's sessions can be resumed over the current connection
   const agentSessions = sessions
     .filter((s) => s.agentId === selectedAgentId)
@@ -573,9 +601,16 @@ function AcpDemo() {
       style={{ "--sidebar-width": "20rem" } as React.CSSProperties}
     >
       <AppSidebar
-        agents={AGENT_CONFIGS}
+        agents={singleAgents(AGENT_CONFIGS)}
         selectedAgent={selectedAgent}
         onAgentChange={handleAgentChange}
+        teamPicker={{
+          teams: TEAMS,
+          selectedTeamId,
+          onTeamChange: handleTeamChange,
+          active: selectedAgentId === TEAM_AGENT_ID,
+          disabled: isSettingConfig,
+        }}
         customWsUrl={customWsUrl}
         onCustomWsUrlChange={setCustomWsUrl}
         wsUrl={wsUrl}
