@@ -3,9 +3,11 @@ import { gatewayFromOpencode, parseJsonc } from "./config.ts";
 import {
   MEMBERS,
   membersOf,
+  memberTask,
   notePath,
   systemPrompt,
   TEAMS,
+  type TeamSpec,
   teamById,
   teamConfigOptions,
   toolCallTitle,
@@ -109,5 +111,93 @@ describe("supervisor tool calls", () => {
       }),
     ).toBe("a\nb");
     expect(toolOutputText(undefined)).toBe("");
+  });
+});
+
+describe("GEO Audit team", () => {
+  const geo = teamById("geo-audit");
+
+  it("fields one member per GEO dimension, all on Claude Code", () => {
+    const members = membersOf(geo as NonNullable<typeof geo>);
+    expect(members.map((m) => m.id)).toEqual([
+      "geo-visibility",
+      "geo-platform",
+      "geo-technical",
+      "geo-content",
+      "geo-schema",
+    ]);
+    // The GEO skills and subagents only exist inside Claude Code
+    expect(new Set(members.map((m) => m.wsUrl))).toEqual(new Set(["ws://localhost:3003/message"]));
+  });
+
+  it("turns on the scoring and report tools, and briefs the supervisor", () => {
+    expect(geo?.geo).toBe(true);
+    const prompt = systemPrompt(
+      geo as NonNullable<typeof geo>,
+      membersOf(geo as NonNullable<typeof geo>),
+    );
+    expect(prompt).toContain("geo_score");
+    expect(prompt).toContain("save_report");
+    expect(prompt).toContain("ONE message");
+  });
+
+  it("does not brief the plain coding teams", () => {
+    const pair = teamById("pair");
+    expect(pair?.instructions).toBeUndefined();
+    expect(pair?.geo).toBeUndefined();
+    expect(systemPrompt(pair as NonNullable<typeof pair>, [])).not.toContain("geo_score");
+  });
+});
+
+describe("memberTask", () => {
+  it("puts a member's standing brief before the task", () => {
+    const member = { id: "m", name: "M", wsUrl: "ws://x", description: "d", instructions: "BRIEF" };
+    expect(memberTask(member, "do it")).toBe("BRIEF\n\n## This task\ndo it");
+  });
+
+  it("sends the task alone when a member has no brief", () => {
+    const member = { id: "m", name: "M", wsUrl: "ws://x", description: "d" };
+    expect(memberTask(member, "do it")).toBe("do it");
+  });
+
+  it("briefs every GEO member with its category score line", () => {
+    for (const member of membersOf(teamById("geo-audit") as TeamSpec)) {
+      expect(member.instructions).toMatch(/score: N\/100/);
+    }
+  });
+});
+
+describe("systemPrompt", () => {
+  it("gives the supervisor today's date, which a model cannot know", () => {
+    const pair = teamById("pair") as TeamSpec;
+    expect(systemPrompt(pair, [], "2026-09-20")).toContain("Today's date is 2026-09-20");
+    // The default is today, not a date from the model's training data
+    expect(systemPrompt(pair, [])).toContain(new Date().toISOString().slice(0, 10));
+  });
+});
+
+describe("GEO member briefs", () => {
+  it("keep members from writing their own reports into the user's repository", () => {
+    for (const member of membersOf(teamById("geo-audit") as TeamSpec)) {
+      expect(member.instructions).toContain("Do not write any files");
+    }
+  });
+});
+
+describe("GEO member models", () => {
+  it("runs every GEO member on Sonnet at medium effort", () => {
+    const members = membersOf(teamById("geo-audit") as TeamSpec);
+    expect(members).toHaveLength(5);
+    for (const member of members) {
+      expect(member.model).toBe("sonnet");
+      expect(member.effort).toBe("medium");
+    }
+  });
+
+  it("leaves the coding members on their agent's own defaults", () => {
+    for (const member of membersOf(teamById("full-team") as TeamSpec)) {
+      expect(member.model).toBeUndefined();
+      expect(member.effort).toBeUndefined();
+    }
   });
 });

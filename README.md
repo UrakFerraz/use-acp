@@ -154,6 +154,15 @@ so a new team continues the work.
   override it, so no cloud key is needed.
 - **Without the demo:** `node demo/teams-acp/cli.ts --team pair "your prompt"` runs a team in
   the terminal.
+- **GEO Audit team:** five specialists (AI visibility, platform, technical, content, schema)
+  audit a URL at once for AI-search visibility. It needs the
+  [geo-seo-claude](https://github.com/zubair-trabzada/geo-seo-claude) skills and subagents
+  installed in Claude Code, so all five members are Claude Code sessions. The composite score
+  uses that toolkit's weights, computed by a tool rather than by the model, and the report is
+  saved as `GEO-AUDIT-REPORT.md` in the workspace. All five members run on **Sonnet at medium
+  effort** (`model` / `effort` on each member in `demo/teams-acp/teams.ts`), since a five-way
+  fan-out on a larger model costs far more for little gain. Each member logs the model and
+  effort it ended up on to stderr when it connects.
 - **Streaming is per step, not per token:** deepagents' `patchToolCallsMiddleware` rejects a
   streamed model result, so neither `streaming: true` nor LangGraph's `messages` stream mode
   can be used. The supervisor's text is forwarded as each message completes.

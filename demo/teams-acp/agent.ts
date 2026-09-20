@@ -3,11 +3,13 @@ import { dirname, join } from "node:path";
 import { tool } from "@langchain/core/tools";
 import { createDeepAgent, type DeepAgent, FilesystemBackend } from "deepagents";
 import * as z from "zod";
-import { AcpMember } from "./acp-member.ts";
+import { AcpMember, type MemberReply } from "./acp-member.ts";
 import { createSupervisorModel } from "./config.ts";
+import { geoTools } from "./geo.ts";
 import {
   type MemberSpec,
   membersOf,
+  memberTask,
   notePath,
   systemPrompt,
   type TeamSpec,
@@ -19,6 +21,9 @@ export interface TeamEvents {
   onMemberStart?: (member: MemberSpec, task: string) => void;
   onMemberText?: (member: MemberSpec, text: string) => void;
   onMemberDone?: (member: MemberSpec, reply: string, note: string) => void;
+  onMemberFailed?: (member: MemberSpec, message: string, note: string) => void;
+  /** A report the team saved into the workspace */
+  onReport?: (path: string) => void;
 }
 
 /**
@@ -41,7 +46,11 @@ export class Team {
     mkdirSync(notesDir, { recursive: true });
 
     const members = membersOf(spec);
-    const tools = members.map((member) => this.#memberTool(member, workspace, events));
+    const tools = [
+      ...members.map((member) => this.#memberTool(member, workspace, events)),
+      // A GEO team also scores deterministically and saves its report in the workspace
+      ...(spec.geo ? geoTools(workspace, (path) => events.onReport?.(path)) : []),
+    ];
     this.agent = createDeepAgent({
       model: createSupervisorModel(),
       tools,
@@ -57,26 +66,30 @@ export class Team {
       async ({ task }: { task: string }) => {
         let client = this.#members.get(member.id);
         if (!client) {
-          client = new AcpMember(member.id, member.wsUrl, workspace);
+          client = new AcpMember(member.id, member.wsUrl, workspace, {
+            model: member.model,
+            effort: member.effort,
+          });
           this.#members.set(member.id, client);
         }
         events.onMemberStart?.(member, task);
-        const reply = await client.ask(task, (text) => events.onMemberText?.(member, text));
+        let reply: MemberReply;
+        try {
+          reply = await client.ask(memberTask(member, task), (text) =>
+            events.onMemberText?.(member, text),
+          );
+        } catch (error) {
+          // One teammate failing (a rate limit, a dropped agent) must not lose the rest of
+          // the team's work: report it and let the supervisor carry on without it.
+          const message = error instanceof Error ? error.message : String(error);
+          client.close();
+          this.#members.delete(member.id);
+          const failure = this.#fileNote(member, task, `FAILED: ${message}`, []);
+          events.onMemberFailed?.(member, message, failure);
+          return `${member.name} could not finish: ${message}. Continue without it, and say so in your answer. [filed in ${failure}]`;
+        }
 
-        const index = (this.#noteCount.get(member.id) ?? 0) + 1;
-        this.#noteCount.set(member.id, index);
-        const note = notePath(member.id, index);
-        const body = [
-          `# ${member.name} — task ${index}`,
-          "",
-          `## Task\n${task}`,
-          "",
-          `## Answer\n${reply.text.trim() || "(no answer)"}`,
-          reply.toolCalls.length > 0 ? `\n## What it ran\n- ${reply.toolCalls.join("\n- ")}` : "",
-        ].join("\n");
-        const file = join(this.notesDir, note);
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, body);
+        const note = this.#fileNote(member, task, reply.text, reply.toolCalls);
         events.onMemberDone?.(member, reply.text, note);
 
         return `${reply.text.trim() || "(no answer)"}\n\n[filed in ${note}]`;
@@ -89,6 +102,25 @@ export class Team {
         }),
       },
     );
+  }
+
+  /** Files one answer in the shared notes, and returns the path the supervisor can read. */
+  #fileNote(member: MemberSpec, task: string, answer: string, toolCalls: string[]): string {
+    const index = (this.#noteCount.get(member.id) ?? 0) + 1;
+    this.#noteCount.set(member.id, index);
+    const note = notePath(member.id, index);
+    const body = [
+      `# ${member.name} — task ${index}`,
+      "",
+      `## Task\n${task}`,
+      "",
+      `## Answer\n${answer.trim() || "(no answer)"}`,
+      toolCalls.length > 0 ? `\n## What it ran\n- ${toolCalls.join("\n- ")}` : "",
+    ].join("\n");
+    const file = join(this.notesDir, note);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, body);
+    return note;
   }
 
   async cancel(): Promise<void> {

@@ -2,8 +2,16 @@ import {
   ClientSideConnection,
   PROTOCOL_VERSION,
   type PromptResponse,
+  type SessionConfigOption,
 } from "@agentclientprotocol/sdk";
 import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
+import { type ConfigChange, currentValues, effortChange, modelChange } from "./session-config.ts";
+
+/** What a member wants its agent set to, matched against whatever that agent offers. */
+export interface MemberPreferences {
+  model?: string;
+  effort?: string;
+}
 
 /** What a member reported for one delegated task. */
 export interface MemberReply {
@@ -23,15 +31,17 @@ export class AcpMember {
   readonly id: string;
   readonly wsUrl: string;
   readonly workspace: string;
+  readonly preferences: MemberPreferences;
   #connection: ClientSideConnection | undefined;
   #sessionId: string | undefined;
   #reply: MemberReply | undefined;
   #onText: ((text: string) => void) | undefined;
 
-  constructor(id: string, wsUrl: string, workspace: string) {
+  constructor(id: string, wsUrl: string, workspace: string, preferences: MemberPreferences = {}) {
     this.id = id;
     this.wsUrl = wsUrl;
     this.workspace = workspace;
+    this.preferences = preferences;
   }
 
   get connected(): boolean {
@@ -70,10 +80,61 @@ export class AcpMember {
       protocolVersion: PROTOCOL_VERSION,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
     });
-    const { sessionId } = await connection.newSession({ cwd: this.workspace, mcpServers: [] });
+    const session = await connection.newSession({ cwd: this.workspace, mcpServers: [] });
+    const { sessionId } = session;
+    await this.#applyPreferences(connection, sessionId, session.configOptions);
     this.#connection = connection;
     this.#sessionId = sessionId;
     return { connection, sessionId };
+  }
+
+  /**
+   * Puts the member's agent on the model and effort it asked for, before any task runs.
+   * Claude Code derives its effort option from the current model, so the model goes first
+   * and the effort is read from the options that come back.
+   */
+  async #applyPreferences(
+    connection: ClientSideConnection,
+    sessionId: string,
+    initial: SessionConfigOption[] | null | undefined,
+  ): Promise<void> {
+    const { model, effort } = this.preferences;
+    if (!model && !effort) return;
+
+    let options = initial;
+    // Undefined means the agent already runs it, or never offered it: either way, nothing to send
+    const apply = async (next: ConfigChange | undefined) => {
+      if (!next) return;
+      const response = await connection.setSessionConfigOption({
+        sessionId,
+        configId: next.configId,
+        value: next.value,
+      });
+      options = response.configOptions;
+    };
+
+    try {
+      await apply(modelChange(options, model));
+      await apply(effortChange(options, effort));
+      const now = currentValues(options);
+      console.error(
+        `[teams-acp] ${this.id}: model=${now.model ?? "default"} effort=${now.effort ?? "default"}`,
+      );
+      for (const [name, want, got] of [
+        ["model", model, now.model],
+        ["effort", effort, now.effort],
+      ] as const) {
+        if (want && !got?.toLowerCase().includes(want.toLowerCase())) {
+          console.error(
+            `[teams-acp] ${this.id}: wanted ${name} "${want}", agent stayed on "${got ?? "default"}"`,
+          );
+        }
+      }
+    } catch (error) {
+      // A member that can't be configured still runs, on its agent's defaults
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[teams-acp] ${this.id}: could not set model/effort (${message})`);
+    }
   }
 
   /** Sends one task and waits for the member's answer. */

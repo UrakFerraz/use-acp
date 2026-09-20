@@ -285,6 +285,22 @@ class TeamsAgent implements Agent {
           rawInput: { task },
         });
       },
+      onMemberFailed: (member, message, note) => {
+        const id = callIds.get(member.id);
+        if (!id) return;
+        callIds.delete(member.id);
+        void this.#notifyById(sessionId, {
+          sessionUpdate: "tool_call_update",
+          toolCallId: id,
+          status: "failed",
+          content: [
+            {
+              type: "content",
+              content: { type: "text", text: `${message}\n\n_filed in ${note}_` },
+            },
+          ],
+        });
+      },
       onMemberDone: (member, reply, note) => {
         const id = callIds.get(member.id);
         if (!id) return;

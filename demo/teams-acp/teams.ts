@@ -7,9 +7,20 @@ export interface MemberSpec {
   wsUrl: string;
   /** What the supervisor is told this member is good at */
   description: string;
+  /** A standing brief prepended to every task, for members with a fixed role */
+  instructions?: string;
+  /** The model this member should run on, matched against what its agent offers */
+  model?: string;
+  /** The effort/thinking level to run at ("low", "medium", "high") */
+  effort?: string;
 }
 
-export const MEMBERS: MemberSpec[] = [
+/** What a member is actually sent: its standing brief, then the task at hand. */
+export function memberTask(member: MemberSpec, task: string): string {
+  return member.instructions ? `${member.instructions}\n\n## This task\n${task}` : task;
+}
+
+const SINGLE_MEMBERS: MemberSpec[] = [
   {
     id: "opencode",
     name: "OpenCode",
@@ -30,11 +41,109 @@ export const MEMBERS: MemberSpec[] = [
   },
 ];
 
+// The GEO toolkit (github.com/zubair-trabzada/geo-seo-claude) installs its skills and
+// subagents into Claude Code, so every GEO member is a Claude Code session of its own.
+const CLAUDE_WS = "ws://localhost:3003/message";
+
+function geoBrief(role: string, skills: string, category: string): string {
+  return `You are the ${role} on a GEO (Generative Engine Optimization) audit team.
+
+Use the GEO toolkit installed in this Claude Code: ${skills}. Prefer those skills and
+subagents over improvising, and use their scripts where they have them.
+
+Report back, briefly:
+1. "${category} score: N/100" on its own line, where N is your category score.
+2. Findings grouped as Critical / High / Medium / Low, each with the page URL it applies to.
+3. The concrete fixes you would make, most valuable first.
+
+Audit only what your role covers; teammates handle the other dimensions.
+
+Do not write any files. The team files your answer for you, and the supervisor writes the one
+report. Reply with your findings instead of saving them.`;
+}
+
+// A GEO audit fans out to five sessions at once, so each runs on Sonnet at medium effort
+const GEO_MODEL = "sonnet";
+const GEO_EFFORT = "medium";
+
+const GEO_MEMBERS: MemberSpec[] = (
+  [
+    {
+      id: "geo-visibility",
+      name: "GEO AI Visibility",
+      wsUrl: CLAUDE_WS,
+      description:
+        "AI citability, crawler access, llms.txt and brand mentions. Reports the Citability and Brand Authority scores.",
+      instructions: `${geoBrief(
+        "AI visibility specialist",
+        "the geo-ai-visibility subagent, plus the geo-citability, geo-crawlers, geo-llmstxt and geo-brand-mentions skills",
+        "Citability",
+      )}
+
+Report a second line, "Brand Authority score: N/100", for the brand and entity signals.`,
+    },
+    {
+      id: "geo-platform",
+      name: "GEO Platform",
+      wsUrl: CLAUDE_WS,
+      description:
+        "Readiness for Google AI Overviews, ChatGPT, Perplexity, Gemini and Bing Copilot. Reports the Platform Optimization score.",
+      instructions: geoBrief(
+        "platform optimization specialist",
+        "the geo-platform-analysis subagent and the geo-platform-optimizer skill",
+        "Platform Optimization",
+      ),
+    },
+    {
+      id: "geo-technical",
+      name: "GEO Technical",
+      wsUrl: CLAUDE_WS,
+      description:
+        "Crawlability, indexability, rendering, Core Web Vitals and security. Reports the Technical GEO score.",
+      instructions: geoBrief(
+        "technical specialist",
+        "the geo-technical subagent and the geo-technical skill",
+        "Technical GEO",
+      ),
+    },
+    {
+      id: "geo-content",
+      name: "GEO Content",
+      wsUrl: CLAUDE_WS,
+      description:
+        "Experience, Expertise, Authoritativeness and Trustworthiness, plus depth and freshness. Reports the Content E-E-A-T score.",
+      instructions: geoBrief(
+        "content quality specialist",
+        "the geo-content subagent and the geo-content skill",
+        "Content E-E-A-T",
+      ),
+    },
+    {
+      id: "geo-schema",
+      name: "GEO Schema",
+      wsUrl: CLAUDE_WS,
+      description:
+        "Schema.org markup: what is there, whether it validates, and what is missing. Reports the Schema score.",
+      instructions: geoBrief(
+        "structured data specialist",
+        "the geo-schema subagent and the geo-schema skill",
+        "Schema",
+      ),
+    },
+  ] as MemberSpec[]
+).map((member) => ({ ...member, model: GEO_MODEL, effort: GEO_EFFORT }));
+
+export const MEMBERS: MemberSpec[] = [...SINGLE_MEMBERS, ...GEO_MEMBERS];
+
 export interface TeamSpec {
   id: string;
   name: string;
   description: string;
   memberIds: string[];
+  /** Added to the shared system prompt, for a team with a fixed job */
+  instructions?: string;
+  /** Gives the team the GEO scoring and report tools */
+  geo?: boolean;
 }
 
 export const TEAMS: [TeamSpec, ...TeamSpec[]] = [
@@ -55,6 +164,32 @@ export const TEAMS: [TeamSpec, ...TeamSpec[]] = [
     name: "Full team",
     description: "OpenCode, Claude Code and Antigravity",
     memberIds: ["opencode", "claude", "agy"],
+  },
+  {
+    id: "geo-audit",
+    name: "GEO Audit",
+    description: "Five GEO specialists audit a site for AI search visibility",
+    memberIds: GEO_MEMBERS.map((m) => m.id),
+    geo: true,
+    instructions: `## This team audits a website for GEO (Generative Engine Optimization)
+
+The user gives you a URL. If they haven't, ask for one and do nothing else.
+
+1. Send all five specialists their task in ONE message, so they audit at the same time. Give
+   each the URL and any scope the user asked for. Do not audit anything yourself.
+2. Collect the category scores they report: Citability and Brand Authority from AI Visibility,
+   then Platform Optimization, Technical GEO, Content E-E-A-T and Schema.
+3. Call geo_score with those six numbers. Never add up the weights yourself. If a specialist
+   failed, score its category from whatever its teammates found, say in the report that the
+   category is an estimate, and name the specialist that could not finish.
+4. Write the report in this structure, using the notes each specialist filed:
+   - Title, audit date, URL, business type, pages analyzed
+   - Executive summary: the overall score and rating, the biggest strengths, the worst gaps
+   - The score breakdown table exactly as geo_score returned it
+   - Issues as Critical / High / Medium / Low, each with the page it affects and the fix
+   - A prioritized action plan: what to do first, and what it should improve
+5. Call save_report once with the whole report. Then tell the user the score, the rating, the
+   two or three most valuable fixes, and where the report was saved.`,
   },
 ];
 
@@ -138,12 +273,19 @@ export function toolOutputText(output: unknown): string {
   return JSON.stringify(output);
 }
 
-export function systemPrompt(team: TeamSpec, members: MemberSpec[]): string {
+export function systemPrompt(
+  team: TeamSpec,
+  members: MemberSpec[],
+  // A model has no clock, and will otherwise date a report from its training data
+  today = new Date().toISOString().slice(0, 10),
+): string {
   const roster = members
     .map((m) => `- ${toolNameFor(m.id)}: ${m.name}. ${m.description}`)
     .join("\n");
   return `You lead a team of coding agents called "${team.name}". You do not edit the user's
 repository yourself: your teammates do, each through its own tool.
+
+Today's date is ${today}. Use it wherever a date is needed, and never guess one.
 
 Your teammates:
 ${roster}
@@ -158,5 +300,6 @@ How to work:
   own findings there. It is shared by you and every teammate task, and survives across turns.
 - You cannot read the user's repository yourself. Ask a teammate to read it for you.
 - Finish by answering the user yourself: what was done, by whom, and what is left. Do not
-  paste a teammate's whole reply; summarize it.`;
+  paste a teammate's whole reply; summarize it.
+${team.instructions ? `\n${team.instructions}` : ""}`;
 }
