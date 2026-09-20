@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { WebSocketManager } from "../connection/websocket-manager.js";
+import { MultiWebSocketManager, WebSocketManager } from "../connection/websocket-manager.js";
 
 // Minimal WebSocket stand-in: tests drive open/close/error by hand
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
@@ -15,19 +20,19 @@ class FakeWebSocket {
   }
 
   open() {
-    this.readyState = 1;
+    this.readyState = FakeWebSocket.OPEN;
     this.onopen?.();
   }
 
   // Like the browser, closing fires the close event asynchronously
   close() {
-    this.readyState = 3;
+    this.readyState = FakeWebSocket.CLOSED;
     queueMicrotask(() => this.onclose?.());
   }
 
   fail() {
     this.onerror?.({});
-    this.readyState = 3;
+    this.readyState = FakeWebSocket.CLOSED;
     this.onclose?.();
   }
 
@@ -56,6 +61,53 @@ function createManager() {
   });
   return { manager, states };
 }
+
+test("successfully connects, updates state, and provides streams", async () => {
+  const { manager, states } = createManager();
+  const connecting = manager.connect();
+
+  expect(states).toEqual(["connecting"]);
+  expect(manager.getConnectionState()).toBe("connecting");
+  expect(FakeWebSocket.instances[0]?.url).toBe("ws://localhost:3003/message");
+
+  FakeWebSocket.instances[0]?.open();
+  const streams = await connecting;
+
+  expect(states).toEqual(["connecting", "connected"]);
+  expect(manager.getConnectionState()).toBe("connected");
+  expect(streams.readable).toBeDefined();
+  expect(streams.writable).toBeDefined();
+  expect(manager.getStreams()?.readable).toBe(streams.readable);
+  expect(manager.getStreams()?.writable).toBe(streams.writable);
+
+  manager.disconnect();
+  expect(manager.getConnectionState()).toBe("disconnected");
+  expect(manager.getStreams()).toBeNull();
+});
+
+test("MultiWebSocketManager connects and manages active connections", async () => {
+  const states: { state: string; url: string }[] = [];
+  const multi = new MultiWebSocketManager({
+    onConnectionStateChange: (state, url) => states.push({ state: state.status, url }),
+    onError: () => {},
+  });
+
+  const connecting = multi.connect("ws://localhost:3003/message");
+  expect(multi.getCurrentUrl()).toBe("ws://localhost:3003/message");
+  expect(multi.getConnectionState()).toBe("connecting");
+
+  FakeWebSocket.instances[0]?.open();
+  const streams = await connecting;
+
+  expect(multi.getConnectionState()).toBe("connected");
+  expect(multi.getActiveConnections()).toEqual(["ws://localhost:3003/message"]);
+  expect(streams.readable).toBeDefined();
+
+  multi.disconnect();
+  expect(multi.getConnectionState()).toBe("disconnected");
+  expect(multi.getCurrentUrl()).toBeNull();
+  expect(multi.getActiveConnections()).toEqual([]);
+});
 
 test("disconnect() does not trigger a reconnect when the close event arrives later", async () => {
   const { manager } = createManager();
