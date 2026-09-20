@@ -36,6 +36,7 @@ export class AcpMember {
   #sessionId: string | undefined;
   #reply: MemberReply | undefined;
   #onText: ((text: string) => void) | undefined;
+  #onToolCall: ((title: string) => void) | undefined;
 
   constructor(id: string, wsUrl: string, workspace: string, preferences: MemberPreferences = {}) {
     this.id = id;
@@ -61,6 +62,7 @@ export class AcpMember {
             this.#onText?.(update.content.text);
           } else if (update.sessionUpdate === "tool_call" && update.title) {
             this.#reply?.toolCalls.push(update.title);
+            this.#onToolCall?.(update.title);
           }
         },
         // A member runs unattended: the team, not the member, is what the user approves
@@ -137,12 +139,17 @@ export class AcpMember {
     }
   }
 
-  /** Sends one task and waits for the member's answer. */
-  async ask(task: string, onText?: (text: string) => void): Promise<MemberReply> {
+  /** Sends one task and waits for the member's answer, reporting its work as it arrives. */
+  async ask(
+    task: string,
+    onText?: (text: string) => void,
+    onToolCall?: (title: string) => void,
+  ): Promise<MemberReply> {
     const { connection, sessionId } = await this.#connect();
     const reply: MemberReply = { text: "", toolCalls: [], stopReason: "end_turn" };
     this.#reply = reply;
     this.#onText = onText;
+    this.#onToolCall = onToolCall;
     try {
       const response = await connection.prompt({
         sessionId,
@@ -153,6 +160,7 @@ export class AcpMember {
     } finally {
       this.#reply = undefined;
       this.#onText = undefined;
+      this.#onToolCall = undefined;
     }
   }
 

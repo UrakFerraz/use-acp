@@ -163,6 +163,15 @@ so a new team continues the work.
   effort** (`model` / `effort` on each member in `demo/teams-acp/teams.ts`), since a five-way
   fan-out on a larger model costs far more for little gain. Each member logs the model and
   effort it ended up on to stderr when it connects.
+- **Sessions survive a reload:** each session records what it sent to `.teams/<session>/`
+  (`events.jsonl`, the supervisor's `messages.json`, and a `session.json` record). Reopening
+  one replays that log, so the chat, the Teammates panel and the shared notes all come back,
+  on the team it was left on. Replaying calls no model and contacts no teammate.
+- **Watching the team work:** each teammate streams its output into a **Teammates** panel
+  beside the chat (a collapsible strip on a narrow window), separate from the supervisor's
+  own conversation: a live tail, what it is running, and the full transcript on expand. Those
+  updates are tagged with a `use-acp/teammate` `_meta` key rather than sent as tool-call
+  content, so the timeline keeps one card per delegation.
 - **Streaming is per step, not per token:** deepagents' `patchToolCallsMiddleware` rejects a
   streamed model result, so neither `streaming: true` nor LangGraph's `messages` stream mode
   can be used. The supervisor's text is forwarded as each message completes.

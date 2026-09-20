@@ -5,7 +5,7 @@ import {
   type SessionInfo,
 } from "@agentclientprotocol/sdk";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -13,6 +13,7 @@ import { AuthDialog } from "@/components/auth-dialog";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatHeader } from "@/components/chat-header";
 import { PermissionRequest } from "@/components/permission-request";
+import { TeammatesPanel } from "@/components/teammates-panel";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
@@ -21,6 +22,7 @@ import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowl
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
+import { teammateStates } from "@/lib/teammates";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
@@ -579,6 +581,9 @@ function AcpDemo() {
 
   const isConnected = connectionState.status === "connected" && !!acp;
 
+  // A team's members report their work separately from the supervisor's own conversation
+  const teammates = useMemo(() => teammateStates(notifications), [notifications]);
+
   // Agents that encode effort in the model id get a separate model select and effort slider
   const allowedConfigOptions = activeSessionId
     ? restrictModelOptions(sessionConfigOptions ?? [], allowedModels)
@@ -655,46 +660,61 @@ function AcpDemo() {
           canClearChat={!!activeSessionId}
         />
 
-        <NotificationTimeline
-          notifications={notifications}
-          maxItems={200}
-          isAgentWorking={isPrompting}
-          reopeningLabel={reopeningSessionId ? (reopeningLabel ?? "session") : null}
-          resetKey={`${selectedAgentId}:${activeSessionId ?? ""}`}
-          scrollRequest={scrollRequest}
-          emptyDescription={
-            !isConnected
-              ? `Connect to ${selectedAgent.name} to start seeing activity`
-              : activeSessionId
-                ? "Send a message to get started"
-                : "Start or resume a session from the sidebar"
-          }
-        />
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <NotificationTimeline
+              notifications={notifications}
+              maxItems={200}
+              isAgentWorking={isPrompting}
+              reopeningLabel={reopeningSessionId ? (reopeningLabel ?? "session") : null}
+              resetKey={`${selectedAgentId}:${activeSessionId ?? ""}`}
+              scrollRequest={scrollRequest}
+              emptyDescription={
+                !isConnected
+                  ? `Connect to ${selectedAgent.name} to start seeing activity`
+                  : activeSessionId
+                    ? "Send a message to get started"
+                    : "Start or resume a session from the sidebar"
+              }
+            />
 
-        {(pendingPermission || (isConnected && activeSessionId)) && (
-          <div className="shrink-0 space-y-3 border-t bg-background px-3 py-3 sm:px-6">
-            {pendingPermission && (
-              <div className="mx-auto w-full max-w-3xl">
-                <PermissionRequest request={pendingPermission} onSelect={handlePermissionAccept} />
+            {/* Narrow windows have no room beside the chat, so the team sits above the composer */}
+            <TeammatesPanel
+              teammates={teammates}
+              className="max-h-64 shrink-0 border-t lg:hidden"
+            />
+
+            {(pendingPermission || (isConnected && activeSessionId)) && (
+              <div className="shrink-0 space-y-3 border-t bg-background px-3 py-3 sm:px-6">
+                {pendingPermission && (
+                  <div className="mx-auto w-full max-w-3xl">
+                    <PermissionRequest
+                      request={pendingPermission}
+                      onSelect={handlePermissionAccept}
+                    />
+                  </div>
+                )}
+                {isConnected && activeSessionId && (
+                  <ChatComposer
+                    value={promptText}
+                    onChange={setPromptText}
+                    onSend={handlePrompt}
+                    onCancel={handleCancel}
+                    isPrompting={isPrompting}
+                    isCancelling={isCancelling}
+                    availableCommands={availableCommands}
+                    onInsertCommand={handleSlashCommand}
+                    sessionMode={composerMode}
+                    onSetMode={handleSetSessionMode}
+                    isSettingMode={isSettingMode || isSettingConfig}
+                  />
+                )}
               </div>
             )}
-            {isConnected && activeSessionId && (
-              <ChatComposer
-                value={promptText}
-                onChange={setPromptText}
-                onSend={handlePrompt}
-                onCancel={handleCancel}
-                isPrompting={isPrompting}
-                isCancelling={isCancelling}
-                availableCommands={availableCommands}
-                onInsertCommand={handleSlashCommand}
-                sessionMode={composerMode}
-                onSetMode={handleSetSessionMode}
-                isSettingMode={isSettingMode || isSettingConfig}
-              />
-            )}
           </div>
-        )}
+
+          <TeammatesPanel teammates={teammates} className="hidden w-96 shrink-0 border-l lg:flex" />
+        </div>
       </SidebarInset>
 
       <AuthDialog

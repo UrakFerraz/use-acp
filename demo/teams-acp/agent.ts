@@ -20,6 +20,8 @@ import {
 export interface TeamEvents {
   onMemberStart?: (member: MemberSpec, task: string) => void;
   onMemberText?: (member: MemberSpec, text: string) => void;
+  /** A tool the member itself ran, as it starts */
+  onMemberToolCall?: (member: MemberSpec, title: string) => void;
   onMemberDone?: (member: MemberSpec, reply: string, note: string) => void;
   onMemberFailed?: (member: MemberSpec, message: string, note: string) => void;
   /** A report the team saved into the workspace */
@@ -75,8 +77,10 @@ export class Team {
         events.onMemberStart?.(member, task);
         let reply: MemberReply;
         try {
-          reply = await client.ask(memberTask(member, task), (text) =>
-            events.onMemberText?.(member, text),
+          reply = await client.ask(
+            memberTask(member, task),
+            (text) => events.onMemberText?.(member, text),
+            (title) => events.onMemberToolCall?.(member, title),
           );
         } catch (error) {
           // One teammate failing (a rate limit, a dropped agent) must not lose the rest of

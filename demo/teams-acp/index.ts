@@ -13,13 +13,17 @@
  */
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { Readable, Writable } from "node:stream";
 import {
   type Agent,
   AgentSideConnection,
   type CancelNotification,
   type InitializeResponse,
+  type ListSessionsRequest,
+  type ListSessionsResponse,
+  type LoadSessionRequest,
+  type LoadSessionResponse,
   type NewSessionRequest,
   type NewSessionResponse,
   ndJsonStream,
@@ -32,7 +36,16 @@ import {
   type SetSessionConfigOptionResponse,
 } from "@agentclientprotocol/sdk";
 import { type BaseMessage, HumanMessage } from "@langchain/core/messages";
+import { TEAMMATE_META_KEY } from "../lib/teammates.ts";
 import { Team } from "./agent.ts";
+import {
+  listSessionRecords,
+  SessionStore,
+  sessionDir,
+  sessionInfo,
+  sessionTitle,
+} from "./session-store.ts";
+import { TextBatcher } from "./stream-batch.ts";
 import {
   TEAM_CONFIG_ID,
   TEAMS,
@@ -52,6 +65,8 @@ interface Session {
   runner: Team;
   messages: BaseMessage[];
   abort: AbortController | undefined;
+  // Everything the session sends, so a reconnect can replay it
+  store: SessionStore;
 }
 
 function argValue(name: string): string | undefined {
@@ -76,6 +91,18 @@ function promptText(prompt: PromptRequest["prompt"]): string {
 function isAssistant(message: BaseMessage): boolean {
   const type = message.getType?.();
   return type === "ai";
+}
+
+/**
+ * Marks an update as one teammate's, so a client can show it apart from the supervisor.
+ * The key is shared with demo/lib/teammates.ts, which builds the demo's teammates panel.
+ */
+function teammateMeta(
+  memberId: string,
+  memberName: string,
+  extra: { task?: string; delta?: string; tool?: string },
+) {
+  return { [TEAMMATE_META_KEY]: { memberId, memberName, ...extra } };
 }
 
 /** The text of an assistant message, whether the model sent a string or content blocks. */
@@ -105,8 +132,9 @@ class TeamsAgent implements Agent {
     return {
       protocolVersion: PROTOCOL_VERSION,
       agentCapabilities: {
-        loadSession: false,
+        loadSession: true,
         promptCapabilities: { image: false, audio: false, embeddedContext: true },
+        sessionCapabilities: { list: {} },
       },
       agentInfo: { name: "teams-acp", title: "Agents Teams", version: "0.1.0" },
       authMethods: [],
@@ -116,22 +144,59 @@ class TeamsAgent implements Agent {
   async authenticate(): Promise<void> {}
 
   async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
-    const workspace = resolve(
-      this.#workspace && existsSync(this.#workspace) ? this.#workspace : params.cwd,
-    );
+    const workspace = this.#workspaceFor(params.cwd);
     const id = randomUUID();
     const session: Session = {
       id,
       workspace,
-      notesDir: join(workspace, ".teams", id),
+      notesDir: sessionDir(workspace, id),
       team: TEAMS[0],
       // Built here so a missing supervisor model is reported now, not mid-turn
-      runner: this.#createRunner(id, TEAMS[0], workspace, join(workspace, ".teams", id)),
+      runner: this.#createRunner(id, TEAMS[0], workspace, sessionDir(workspace, id)),
       messages: [],
       abort: undefined,
+      store: SessionStore.create(workspace, id, TEAMS[0].id),
     };
     this.#sessions.set(id, session);
     return { sessionId: id, configOptions: teamConfigOptions(session.team.id) };
+  }
+
+  async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
+    const workspace = this.#workspaceFor(params.cwd ?? process.cwd());
+    // A session nobody wrote in is noise in the client's list
+    const sessions = listSessionRecords(workspace)
+      .filter((record) => record.title)
+      .map((record) => sessionInfo(record, workspace));
+    return { sessions };
+  }
+
+  async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
+    const workspace = this.#workspaceFor(params.cwd);
+    const store = SessionStore.open(workspace, params.sessionId);
+    if (!store) throw RequestError.resourceNotFound(params.sessionId);
+
+    const team = teamById(store.record.teamId) ?? TEAMS[0];
+    const notesDir = sessionDir(workspace, params.sessionId);
+    this.#sessions.get(params.sessionId)?.runner.close();
+    const session: Session = {
+      id: params.sessionId,
+      workspace,
+      notesDir,
+      team,
+      // The same notes directory, so the team picks up the work it left behind
+      runner: this.#createRunner(params.sessionId, team, workspace, notesDir),
+      messages: store.messages(),
+      abort: undefined,
+      store,
+    };
+    this.#sessions.set(session.id, session);
+
+    // Replaying what was sent rebuilds both the conversation and the teammates panel.
+    // Nothing here calls a model or a teammate.
+    for (const update of store.events()) {
+      await this.#connection.sessionUpdate({ sessionId: session.id, update });
+    }
+    return { configOptions: teamConfigOptions(team.id) };
   }
 
   async setSessionConfigOption(
@@ -146,6 +211,7 @@ class TeamsAgent implements Agent {
     if (team.id !== session.team.id) {
       session.runner.close();
       session.team = team;
+      session.store.saveRecord({ teamId: team.id });
       // Same notes directory: the new team picks up where the last one left off
       session.runner = this.#createRunner(session.id, team, session.workspace, session.notesDir);
       await this.#notify(session, {
@@ -161,7 +227,16 @@ class TeamsAgent implements Agent {
     if (session.abort) throw RequestError.invalidRequest(undefined, "A prompt is already running");
     const abort = new AbortController();
     session.abort = abort;
-    session.messages.push(new HumanMessage(promptText(params.prompt)));
+    const text = promptText(params.prompt);
+    session.messages.push(new HumanMessage(text));
+    // The first thing asked names the session in the client's list
+    if (!session.store.record.title) session.store.saveRecord({ title: sessionTitle(text) });
+    // Recorded but not sent: a live client shows the user's own message itself (it would be
+    // shown twice), while a replayed session has nothing else to show it from
+    session.store.appendEvent({
+      sessionUpdate: "user_message_chunk",
+      content: { type: "text", text },
+    });
 
     // Keep updates in order, and flush them before the prompt returns
     let updates = Promise.resolve();
@@ -213,6 +288,8 @@ class TeamsAgent implements Agent {
       throw RequestError.internalError({ message });
     } finally {
       session.abort = undefined;
+      // Saved even on a failure or a cancel, so a resumed supervisor keeps what it has
+      session.store.saveMessages(session.messages);
     }
   }
 
@@ -272,10 +349,26 @@ class TeamsAgent implements Agent {
 
   #createRunner(sessionId: string, team: TeamSpec, workspace: string, notesDir: string): Team {
     const callIds = new Map<string, string>();
+    const names = new Map<string, string>();
+    // What a teammate says arrives in small pieces; send it in batches, as _meta rather than
+    // content, so the timeline's tool card stays one card while the panel gets the stream
+    const text = new TextBatcher((memberId, delta) => {
+      const id = callIds.get(memberId);
+      if (!id) return;
+      void this.#notifyById(sessionId, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: id,
+        // The timeline reads a merged call's status from its last update
+        status: "in_progress",
+        _meta: teammateMeta(memberId, names.get(memberId) ?? memberId, { delta }),
+      });
+    });
+
     return new Team(team, workspace, notesDir, {
       onMemberStart: (member, task) => {
         const id = `${sessionId}:${member.id}:${callIds.size + 1}`;
         callIds.set(member.id, id);
+        names.set(member.id, member.name);
         void this.#notifyById(sessionId, {
           sessionUpdate: "tool_call",
           toolCallId: id,
@@ -283,16 +376,30 @@ class TeamsAgent implements Agent {
           kind: "think",
           status: "in_progress",
           rawInput: { task },
+          _meta: teammateMeta(member.id, member.name, { task }),
+        });
+      },
+      onMemberText: (member, delta) => text.push(member.id, delta),
+      onMemberToolCall: (member, title) => {
+        const id = callIds.get(member.id);
+        if (!id) return;
+        void this.#notifyById(sessionId, {
+          sessionUpdate: "tool_call_update",
+          toolCallId: id,
+          status: "in_progress",
+          _meta: teammateMeta(member.id, member.name, { tool: title }),
         });
       },
       onMemberFailed: (member, message, note) => {
         const id = callIds.get(member.id);
         if (!id) return;
+        text.flush(member.id);
         callIds.delete(member.id);
         void this.#notifyById(sessionId, {
           sessionUpdate: "tool_call_update",
           toolCallId: id,
           status: "failed",
+          _meta: teammateMeta(member.id, member.name, {}),
           content: [
             {
               type: "content",
@@ -304,11 +411,13 @@ class TeamsAgent implements Agent {
       onMemberDone: (member, reply, note) => {
         const id = callIds.get(member.id);
         if (!id) return;
+        text.flush(member.id);
         callIds.delete(member.id);
         void this.#notifyById(sessionId, {
           sessionUpdate: "tool_call_update",
           toolCallId: id,
           status: "completed",
+          _meta: teammateMeta(member.id, member.name, {}),
           content: [
             {
               type: "content",
@@ -330,11 +439,19 @@ class TeamsAgent implements Agent {
   }
 
   #notify(session: Session, update: SessionUpdate) {
+    // Recorded here, where every update passes, so the history matches what the client saw
+    session.store.appendEvent(update);
     return this.#connection.sessionUpdate({ sessionId: session.id, update });
   }
 
   #notifyById(sessionId: string, update: SessionUpdate) {
+    const session = this.#sessions.get(sessionId);
+    if (session) return this.#notify(session, update).catch(() => {});
     return this.#connection.sessionUpdate({ sessionId, update }).catch(() => {});
+  }
+
+  #workspaceFor(cwd: string): string {
+    return resolve(this.#workspace && existsSync(this.#workspace) ? this.#workspace : cwd);
   }
 
   shutdown() {
