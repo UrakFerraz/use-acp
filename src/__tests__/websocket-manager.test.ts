@@ -144,3 +144,93 @@ test("a failed connection attempt is still retried", async () => {
   expect(FakeWebSocket.instances).toHaveLength(2);
   manager.disconnect();
 });
+
+test("retrying stops once reconnectAttempts is exhausted", async () => {
+  const { manager } = createManager();
+  const connecting = manager.connect().catch(() => {});
+
+  FakeWebSocket.instances[0]?.fail();
+  await connecting;
+
+  // three retries are allowed; each one fails as soon as it is scheduled
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(FakeWebSocket.instances).toHaveLength(attempt + 1);
+    FakeWebSocket.instances[attempt]?.fail();
+  }
+
+  await vi.runAllTimersAsync();
+
+  expect(FakeWebSocket.instances).toHaveLength(4);
+  manager.disconnect();
+});
+
+test("reports connection error and updates state on error event", async () => {
+  let reportedError: Error | null = null;
+  const states: string[] = [];
+  const manager = new WebSocketManager({
+    url: "ws://localhost:3003/message",
+    onConnectionStateChange: (state) => states.push(state.status),
+    onError: (err) => {
+      reportedError = err;
+    },
+    reconnectAttempts: 0,
+  });
+
+  const connecting = manager.connect().catch((err) => err);
+  expect(states).toEqual(["connecting"]);
+
+  FakeWebSocket.instances[0]?.fail();
+  const error = await connecting;
+
+  expect(error).toBeInstanceOf(Error);
+  expect(reportedError).toBeInstanceOf(Error);
+  expect(states).toContain("error");
+  manager.disconnect();
+});
+
+test("MultiWebSocketManager reuses active connection streams when already connected", async () => {
+  const multi = new MultiWebSocketManager({
+    onConnectionStateChange: () => {},
+    onError: () => {},
+  });
+
+  const connecting1 = multi.connect("ws://localhost:3003/message");
+  FakeWebSocket.instances[0]?.open();
+  const streams1 = await connecting1;
+
+  const streams2 = await multi.connect("ws://localhost:3003/message");
+  expect(streams2.readable).toBe(streams1.readable);
+  expect(streams2.writable).toBe(streams1.writable);
+  expect(FakeWebSocket.instances).toHaveLength(1);
+
+  multi.disconnect();
+});
+
+test("MultiWebSocketManager disconnects a single URL without affecting others", async () => {
+  const multi = new MultiWebSocketManager({
+    onConnectionStateChange: () => {},
+    onError: () => {},
+  });
+
+  const conn1 = multi.connect("ws://localhost:3003/message");
+  FakeWebSocket.instances[0]?.open();
+  await conn1;
+
+  const conn2 = multi.connect("ws://localhost:3006/message");
+  FakeWebSocket.instances[1]?.open();
+  await conn2;
+
+  expect(multi.getActiveConnections()).toEqual([
+    "ws://localhost:3003/message",
+    "ws://localhost:3006/message",
+  ]);
+
+  multi.disconnect("ws://localhost:3003/message");
+  expect(multi.getActiveConnections()).toEqual(["ws://localhost:3006/message"]);
+  expect(multi.getConnectionState("ws://localhost:3003/message")).toBe("disconnected");
+  expect(multi.getConnectionState("ws://localhost:3006/message")).toBe("connected");
+
+  multi.disconnect();
+  expect(multi.getActiveConnections()).toEqual([]);
+});

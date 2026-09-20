@@ -17,6 +17,7 @@
     "lint": "biome check --write",
     "lint:ci": "biome check",
     "test": "vitest",
+    "test:connection": "npx tsx scripts/test-connection.ts",
     "demo": "vite build",
     "build": "tsc",
     "prepublishOnly": "pnpm run typecheck && pnpm run test && pnpm run build",
