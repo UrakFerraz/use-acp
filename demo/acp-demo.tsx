@@ -118,6 +118,8 @@ function AcpDemo() {
 
   // Where agents work. Only ever set to a folder the picker has checked.
   const [cwd, setCwd] = useState(() => readStoredFolder());
+  // A typed folder is verified before it applies; a session started meanwhile would use the old one
+  const [folderChecking, setFolderChecking] = useState(false);
   const cwdRef = useRef(cwd);
   useEffect(() => {
     cwdRef.current = cwd;
@@ -722,7 +724,7 @@ function AcpDemo() {
                 liveSessionIds,
                 canReload: liveCapabilities ? !!liveCapabilities.loadSession : null,
                 onNewSession: handleNewSession,
-                isCreatingSession,
+                isCreatingSession: isCreatingSession || folderChecking,
                 onResume: handleResumeSession,
                 isResuming,
                 onDelete: handleDeleteSession,
@@ -732,6 +734,7 @@ function AcpDemo() {
               }
             : null
         }
+        onCwdCheckingChange={setFolderChecking}
         modelSettings={
           isConnected
             ? {

@@ -45,10 +45,16 @@ const NO_FEEDBACK: Feedback = { kind: "none" };
 export function WorkspaceFolder({
   value,
   onApply,
+  onCheckingChange,
   client = getFsClient(),
 }: {
   value: string;
   onApply: (path: string) => void;
+  /**
+   * True while a typed folder is being checked. A session started in that window would still get
+   * the old folder, so the caller should hold off starting one.
+   */
+  onCheckingChange?: (checking: boolean) => void;
   client?: FsClient;
 }) {
   const [draft, setDraft] = useState(value);
@@ -62,6 +68,11 @@ export function WorkspaceFolder({
   useEffect(() => {
     setDraft(value);
   }, [value]);
+
+  const checking = feedback.kind === "checking";
+  useEffect(() => {
+    onCheckingChange?.(checking);
+  }, [checking, onCheckingChange]);
 
   const accept = (path: string, unchecked: boolean) => {
     attempt.current += 1;

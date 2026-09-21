@@ -147,6 +147,7 @@ export function AppSidebar({
   allSessions = [],
   cwd,
   onCwdChange,
+  onCwdCheckingChange,
 }: {
   agents: AgentConfig[];
   selectedAgent: AgentConfig;
@@ -175,6 +176,7 @@ export function AppSidebar({
   allSessions?: Session[];
   cwd: string;
   onCwdChange: (cwd: string) => void;
+  onCwdCheckingChange?: (checking: boolean) => void;
 }) {
   const { status, error } = connectionState;
   const badge = STATUS_BADGE[status];
@@ -342,7 +344,11 @@ export function AppSidebar({
               </div>
             )}
 
-            <WorkspaceFolder value={cwd} onApply={onCwdChange} />
+            <WorkspaceFolder
+              value={cwd}
+              onApply={onCwdChange}
+              onCheckingChange={onCwdCheckingChange}
+            />
 
             <p className="truncate font-mono text-xs text-muted-foreground" title={wsUrl}>
               {wsUrl}
