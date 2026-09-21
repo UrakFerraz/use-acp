@@ -28,8 +28,12 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse,
 } from "@agentclientprotocol/sdk";
+import type { SessionId } from "../state/types.js";
 import { Deferred } from "../utils/deferred.js";
 import { JsonRpcError, JsonRpcErrorCodes } from "../utils/jsonrpc-error.js";
+import type { IdentifiedPermissionRequest, PermissionRequestId, RpcErrorContext } from "./types.js";
+
+export type { IdentifiedPermissionRequest, PermissionRequestId, RpcErrorContext };
 
 export interface AcpClientOptions {
   onRequestPermission: (params: IdentifiedPermissionRequest) => void;
@@ -38,12 +42,6 @@ export interface AcpClientOptions {
   readTextFile?: (params: ReadTextFileRequest) => Promise<ReadTextFileResponse>;
   writeTextFile?: (params: WriteTextFileRequest) => Promise<WriteTextFileResponse>;
 }
-
-export interface IdentifiedPermissionRequest extends RequestPermissionRequest {
-  deferredId: string;
-}
-
-export type PermissionRequestId = IdentifiedPermissionRequest["deferredId"];
 
 export class AcpClient implements Client {
   public agent: Agent;
@@ -120,7 +118,7 @@ type ListeningAgentCallbacks = {
     ? (request: Parameters<RequiredAgent[K]>[0]) => void
     : never;
 } & {
-  on_rpc_error?: (error: JsonRpcError) => void;
+  on_rpc_error?: (error: JsonRpcError, context: { method: string; sessionId?: SessionId }) => void;
 };
 
 /**
@@ -176,13 +174,17 @@ export class ListeningAgent implements Agent {
   /**
    * Wraps an async agent call with JSON-RPC error handling
    */
-  private handleCatchRpcError(methodName: string) {
+  private handleCatchRpcError(methodName: string, params?: unknown) {
     return (error: unknown) => {
       // Try to extract JSON-RPC error
       const jsonRpcError = toJsonRpcError(error);
       if (jsonRpcError) {
         console.error(`[acp] JSON-RPC error in ${methodName}:`, jsonRpcError);
-        this.callbacks.on_rpc_error?.(jsonRpcError);
+        const sessionId =
+          params && typeof params === "object" && "sessionId" in params
+            ? (params.sessionId as SessionId | undefined)
+            : undefined;
+        this.callbacks.on_rpc_error?.(jsonRpcError, { method: methodName, sessionId });
         throw jsonRpcError;
       }
       // Re-throw if not a JSON-RPC error
@@ -208,7 +210,7 @@ export class ListeningAgent implements Agent {
   async setSessionMode(params: SetSessionModeRequest) {
     this.callbacks.on_setSessionMode_start?.(params);
     const response = await Promise.resolve(this.agent.setSessionMode?.(params)).catch(
-      this.handleCatchRpcError("setSessionMode"),
+      this.handleCatchRpcError("setSessionMode", params),
     );
     this.callbacks.on_setSessionMode_response?.(response, params);
     return response;
@@ -217,7 +219,7 @@ export class ListeningAgent implements Agent {
   async initialize(params: InitializeRequest): Promise<InitializeResponse> {
     this.callbacks.on_initialize_start?.(params);
     const response = await Promise.resolve(this.agent.initialize(params)).catch(
-      this.handleCatchRpcError("initialize"),
+      this.handleCatchRpcError("initialize", params),
     );
     this.callbacks.on_initialize_response?.(response, params);
     return response;
@@ -226,7 +228,7 @@ export class ListeningAgent implements Agent {
   async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
     this.callbacks.on_newSession_start?.(params);
     const response = await Promise.resolve(this.agent.newSession(params)).catch(
-      this.handleCatchRpcError("newSession"),
+      this.handleCatchRpcError("newSession", params),
     );
     this.callbacks.on_newSession_response?.(response, params);
     return response;
@@ -237,7 +239,7 @@ export class ListeningAgent implements Agent {
     this.callbacks.on_loadSession_start?.(params);
     if (this.agent.loadSession) {
       const response = await Promise.resolve(this.agent.loadSession(params)).catch(
-        this.handleCatchRpcError("loadSession"),
+        this.handleCatchRpcError("loadSession", params),
       );
       this.callbacks.on_loadSession_response?.(response, params);
       return response;
@@ -249,7 +251,7 @@ export class ListeningAgent implements Agent {
     this.callbacks.on_listSessions_start?.(params);
     if (this.agent.listSessions) {
       const response = await Promise.resolve(this.agent.listSessions(params)).catch(
-        this.handleCatchRpcError("listSessions"),
+        this.handleCatchRpcError("listSessions", params),
       );
       this.callbacks.on_listSessions_response?.(response, params);
       return response;
@@ -262,7 +264,7 @@ export class ListeningAgent implements Agent {
     this.callbacks.on_deleteSession_start?.(params);
     if (this.agent.deleteSession) {
       const response = await Promise.resolve(this.agent.deleteSession(params)).catch(
-        this.handleCatchRpcError("deleteSession"),
+        this.handleCatchRpcError("deleteSession", params),
       );
       this.callbacks.on_deleteSession_response?.(response, params);
       return response;
@@ -275,7 +277,7 @@ export class ListeningAgent implements Agent {
     this.callbacks.on_closeSession_start?.(params);
     if (this.agent.closeSession) {
       const response = await Promise.resolve(this.agent.closeSession(params)).catch(
-        this.handleCatchRpcError("closeSession"),
+        this.handleCatchRpcError("closeSession", params),
       );
       this.callbacks.on_closeSession_response?.(response, params);
       return response;
@@ -289,7 +291,7 @@ export class ListeningAgent implements Agent {
     this.callbacks.on_setSessionConfigOption_start?.(params);
     if (this.agent.setSessionConfigOption) {
       const response = await Promise.resolve(this.agent.setSessionConfigOption(params)).catch(
-        this.handleCatchRpcError("setSessionConfigOption"),
+        this.handleCatchRpcError("setSessionConfigOption", params),
       );
       this.callbacks.on_setSessionConfigOption_response?.(response, params);
       return response;
@@ -300,7 +302,7 @@ export class ListeningAgent implements Agent {
   async authenticate(params: AuthenticateRequest): Promise<void> {
     this.callbacks.on_authenticate_start?.(params);
     await Promise.resolve(this.agent.authenticate(params)).catch(
-      this.handleCatchRpcError("authenticate"),
+      this.handleCatchRpcError("authenticate", params),
     );
     this.callbacks.on_authenticate_response?.(undefined, params);
   }
@@ -308,7 +310,7 @@ export class ListeningAgent implements Agent {
   async prompt(params: PromptRequest): Promise<PromptResponse> {
     this.callbacks.on_prompt_start?.(params);
     const response = await Promise.resolve(this.agent.prompt(params)).catch(
-      this.handleCatchRpcError("prompt"),
+      this.handleCatchRpcError("prompt", params),
     );
     this.callbacks.on_prompt_response?.(response, params);
     return response;
@@ -316,7 +318,9 @@ export class ListeningAgent implements Agent {
 
   async cancel(params: CancelNotification): Promise<void> {
     this.callbacks.on_cancel_start?.(params);
-    await Promise.resolve(this.agent.cancel(params)).catch(this.handleCatchRpcError("cancel"));
+    await Promise.resolve(this.agent.cancel(params)).catch(
+      this.handleCatchRpcError("cancel", params),
+    );
     this.callbacks.on_cancel_response?.(undefined, params);
   }
 }

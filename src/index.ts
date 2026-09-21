@@ -1,3 +1,8 @@
+export type {
+  IdentifiedPermissionRequest,
+  PermissionRequestId,
+  RpcErrorContext,
+} from "./client/types.js";
 export * from "./hooks/use-acp-client.js";
 export { useAcpStore } from "./state/atoms.js";
 export type {

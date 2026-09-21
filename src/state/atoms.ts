@@ -62,8 +62,9 @@ interface AcpState {
     sessionId: SessionId,
     configOptions: SessionConfigOption[] | null | undefined,
   ) => void;
-  addNotification: (notification: NotificationEventData) => void;
+  addNotification: (notification: NotificationEventData, targetSessionId?: SessionId) => void;
   clearNotifications: (sessionId?: SessionId) => void;
+  clearTimeline: (sessionId?: SessionId) => void;
   getActiveNotifications: () => NotificationEvent[];
 
   // Observability methods
@@ -196,13 +197,15 @@ export const useAcpStore = create<AcpState>((set, get) => ({
     }));
   },
 
-  addNotification: (notification: NotificationEventData) => {
+  addNotification: (notification: NotificationEventData, targetSessionId?: SessionId) => {
     const current = get().notifications;
 
     // We prefer using the sessionId from the notification itself, because it may not be the same as the activeSessionId.
     let sessionId: SessionId | null;
     if (notification.type === "session_notification" && notification.data?.sessionId) {
       sessionId = notification.data.sessionId as SessionId;
+    } else if (targetSessionId) {
+      sessionId = targetSessionId;
     } else {
       sessionId = get().activeSessionId;
     }
@@ -224,10 +227,7 @@ export const useAcpStore = create<AcpState>((set, get) => ({
     set({ notifications: updated });
   },
 
-  // Clearing a chat clears its telemetry with it: the token and cost history describes the
-  // very turns being thrown away, and leaving it behind made the observability views report
-  // figures with no conversation to explain them.
-  clearNotifications: (sessionId?: SessionId) => {
+  clearTimeline: (sessionId?: SessionId) => {
     if (sessionId) {
       const current = get().notifications;
       const updated = { ...current };
@@ -236,6 +236,13 @@ export const useAcpStore = create<AcpState>((set, get) => ({
     } else {
       set({ notifications: {} });
     }
+  },
+
+  // Clearing a chat clears its telemetry with it: the token and cost history describes the
+  // very turns being thrown away, and leaving it behind made the observability views report
+  // figures with no conversation to explain them.
+  clearNotifications: (sessionId?: SessionId) => {
+    get().clearTimeline(sessionId);
     get().clearUsageData(sessionId);
   },
 

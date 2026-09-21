@@ -1,4 +1,9 @@
-import type { SessionNotification, ToolCallContent } from "@agentclientprotocol/sdk";
+import type {
+  RequestPermissionRequest,
+  SessionNotification,
+  ToolCallContent,
+} from "@agentclientprotocol/sdk";
+import type { SessionId } from "../state/types.js";
 
 export type SessionUpdate = SessionNotification["update"];
 
@@ -19,3 +24,14 @@ export type UserMessageChunkNotification = Extract<
 export type PlanNotification = Extract<SessionUpdate, { sessionUpdate: "plan" }>;
 export type NotificationContent = AgentMessageChunkNotification["content"];
 export type ToolCallDiff = Extract<ToolCallContent, { type: "diff" }>;
+
+export interface IdentifiedPermissionRequest extends RequestPermissionRequest {
+  deferredId: string;
+}
+
+export type PermissionRequestId = IdentifiedPermissionRequest["deferredId"];
+
+export interface RpcErrorContext {
+  method: string;
+  sessionId?: SessionId;
+}

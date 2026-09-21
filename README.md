@@ -69,9 +69,40 @@ function App() {
 
 ## API Reference
 
-### `useAcpClient({ wsUrl, autoConnect?, reconnectAttempts?, reconnectDelay? })`
+### `useAcpClient(options)`
 
-**Returns:** `{ connect(), disconnect(), connectionState, notifications, clearNotifications(), pendingPermission, resolvePermission(), rejectPermission(), agent }`
+#### Options
+
+- `wsUrl`: WebSocket endpoint URL for the agent connection.
+- `autoConnect?: boolean`: Whether to connect automatically on mount or when `wsUrl` changes (default: `true`).
+- `keepAlive?: boolean`: Keep existing WebSocket connections alive in the background when switching `wsUrl` (default: `false`).
+  - When enabled, switching agents keeps established connections alive in the background. Switching back reuses the connection and restores the active session without reconnecting or replaying.
+  - When the hook unmounts, all active connections are cleanly closed.
+  - **Resource considerations:** With a process-per-connection bridge (such as `stdio-to-ws`), each kept URL maintains a running agent process in the background.
+- `reconnectAttempts?: number`: Number of reconnection attempts before failing (default: `3`).
+- `reconnectDelay?: number`: Delay between reconnection attempts in ms (default: `2000`).
+- `clientOptions?: AcpClientOptions`: Custom client callbacks and configuration.
+- `sessionParams?: { cwd?: string; mcpServers?: McpServer[] }`: Default parameters for new sessions.
+
+#### Return Value
+
+- `connect()`: Connect or reconnect to the current `wsUrl`.
+- `disconnect(url?: string)`: Disconnect the connection for `url`, or the active connection if omitted.
+- `connectionState`: Current connection state (`{ status, error? }`).
+- `liveConnectionUrls`: Array of URLs with an active, established connection.
+- `notifications`: Notifications for the active session.
+- `clearNotifications(sessionId?)`: Clears both timeline notifications and telemetry (usage/timing data).
+- `clearTimeline(sessionId?)`: Clears notification timeline items while preserving usage and turn timing telemetry.
+- `pendingPermission`: Active permission request for the current connection, if one is waiting for user action.
+- `pendingPermissionUrls`: Array of connection URLs currently waiting on a permission response. When a background agent requests permission, execution pauses until the user answers.
+- `resolvePermission(outcome)`: Resolves the pending permission for the current connection.
+- `rejectPermission(reason?)`: Rejects the pending permission for the current connection.
+- `agent`: The ACP agent client instance.
+- `activeSessionId` / `setActiveSessionId`: The currently active session ID.
+- `availableCommands`: Slash commands exposed by the connected agent.
+- `sessionMode`: Current mode and available modes.
+- `sessionConfigOptions`: Configurable options for the session (model, effort, features).
+- `sessionUsage` / `turnUsages` / `turnTimings`: Token usage, cost, and latency metrics.
 
 ### Utils
 

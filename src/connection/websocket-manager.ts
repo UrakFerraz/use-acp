@@ -117,7 +117,10 @@ export class WebSocketManager {
       this.ws = ws;
 
       return new Promise((resolve, reject) => {
+        let hasOpened = false;
+
         ws.onopen = () => {
+          hasOpened = true;
           this.reconnectCount = 0;
           this.updateConnectionState({ status: "connected", url: this.options.url });
 
@@ -152,6 +155,16 @@ export class WebSocketManager {
         ws.onclose = () => {
           if (this.ws !== ws) {
             reject(new Error("WebSocket disconnected"));
+            return;
+          }
+          if (hasOpened) {
+            this.readableStream = null;
+            this.writableStream = null;
+            this.updateConnectionState({
+              status: "disconnected",
+              error: "Connection to the agent closed",
+              url: this.options.url,
+            });
             return;
           }
           this.updateConnectionState({ status: "disconnected", url: this.options.url });

@@ -38,7 +38,7 @@ export function createWebSocketWritableStream(ws: WebSocket): WritableStream<Uin
 export function createWebSocketReadableStream(ws: WebSocket): NodeReadableStream {
   const stream = new BrowserReadableStream<Uint8Array>({
     start(controller) {
-      ws.onmessage = (event) => {
+      const handleMessage = (event: MessageEvent) => {
         if (event.data instanceof ArrayBuffer) {
           controller.enqueue(new Uint8Array(event.data));
         } else if (event.data instanceof Uint8Array) {
@@ -50,13 +50,21 @@ export function createWebSocketReadableStream(ws: WebSocket): NodeReadableStream
         }
       };
 
-      ws.onclose = () => {
-        controller.close();
+      const handleClose = () => {
+        try {
+          controller.close();
+        } catch {}
       };
 
-      ws.onerror = (error) => {
-        controller.error(error);
+      const handleError = (error: Event) => {
+        try {
+          controller.error(error);
+        } catch {}
       };
+
+      ws.addEventListener("message", handleMessage as EventListener);
+      ws.addEventListener("close", handleClose as EventListener);
+      ws.addEventListener("error", handleError as EventListener);
     },
     cancel() {
       ws.close();
