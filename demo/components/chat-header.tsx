@@ -7,12 +7,14 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { displayFolder } from "@/lib/workspace-folder";
 import type { TurnTiming, TurnUsage } from "../../src/state/types.js";
 
 export function ChatHeader({
   agentName,
   messageCount,
   sessionLabel,
+  sessionFolder,
   reopeningLabel,
   onClearChat,
   canClearChat,
@@ -26,6 +28,8 @@ export function ChatHeader({
   agentName: string;
   messageCount: number;
   sessionLabel: string | null;
+  /** The folder the active session works in, so it is always clear where the agent is acting */
+  sessionFolder: string | null;
   reopeningLabel: string | null;
   onClearChat: () => void;
   canClearChat: boolean;
@@ -53,8 +57,9 @@ export function ChatHeader({
             <span className="truncate">Reopening "{reopeningLabel}"…</span>
           </p>
         ) : (
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="truncate text-xs text-muted-foreground" title={sessionFolder ?? undefined}>
             {sessionLabel ? `Session ${sessionLabel}` : "No active session"}
+            {sessionLabel && sessionFolder ? ` · ${displayFolder(sessionFolder, null, 32)}` : ""}
           </p>
         )}
       </div>

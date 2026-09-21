@@ -27,7 +27,7 @@ import { mergeSessionView } from "@/lib/observability-merge";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
-import { readStoredFolder, storeFolder } from "@/lib/workspace-folder";
+import { readStoredFolder, sameFolder, storeFolder } from "@/lib/workspace-folder";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import { openTurnIndex } from "../src/state/timing.js";
 import type { SessionId } from "../src/state/types.js";
@@ -181,6 +181,10 @@ function AcpDemo() {
   const lastSessionByAgentRef = useRef<Record<string, string>>({});
   const pendingRestoreRef = useRef<string | null>(null);
   const seenAgentsRef = useRef(new WeakSet<object>());
+  const acpOwnerRef = useRef(new WeakMap<object, { id: string; name: string }>());
+  // Read by callbacks that must see the sessions as they are now, not as they were when made
+  const sessionsRef = useRef<Session[]>([]);
+  sessionsRef.current = sessions;
 
   // Every new connection is a new agent process: ask the agent what it supports
   // (loadSession decides whether resume can work) and, when it can list sessions,
@@ -195,6 +199,8 @@ function AcpDemo() {
 
     let cancelled = false;
     const { id: agentId, name } = selectedAgentRef.current;
+    // Read later by the session-list effect, which must not guess the agent from what is selected
+    acpOwnerRef.current.set(acp, { id: agentId, name });
     pendingRestoreRef.current = lastSessionByAgentRef.current[agentId] ?? null;
 
     const syncConnection = async () => {
@@ -215,12 +221,29 @@ function AcpDemo() {
         ...prev,
         [agentId]: authMethods ?? [],
       }));
-      if (!agentCapabilities?.sessionCapabilities?.list || !acp.listSessions) return;
+    };
 
+    syncConnection().catch((error) => console.error("Syncing agent sessions failed:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [acp]);
+
+  // What each agent has stored for the selected folder. It runs again when the folder changes, so
+  // every folder shows its own sessions; the sessions of other folders stay in the list, hidden.
+  useEffect(() => {
+    if (!acp?.listSessions) return;
+    const owner = acpOwnerRef.current.get(acp);
+    if (!owner || !liveCapabilitiesByAgent[owner.id]?.sessionCapabilities?.list) return;
+
+    let cancelled = false;
+    const folder = cwd;
+    const sync = async () => {
       const stored: SessionInfo[] = [];
       let cursor: string | null | undefined;
       do {
-        const page = await acp.listSessions({ cwd: cwdRef.current, cursor });
+        const page = await acp.listSessions?.({ cwd: folder, cursor });
+        if (!page) return;
         stored.push(...page.sessions);
         cursor = page.nextCursor;
       } while (cursor && !cancelled);
@@ -234,8 +257,10 @@ function AcpDemo() {
             const updatedAt = s.updatedAt ? new Date(s.updatedAt) : new Date();
             return {
               id: s.sessionId,
-              agentId,
-              agentName: name,
+              agentId: owner.id,
+              agentName: owner.name,
+              // What the agent says it is. Its own folder, not necessarily the one asked for.
+              cwd: s.cwd || folder,
               title: s.title ?? undefined,
               createdAt: updatedAt,
               lastActiveAt: updatedAt,
@@ -244,12 +269,11 @@ function AcpDemo() {
         return restored.length > 0 ? [...prev, ...restored] : prev;
       });
     };
-
-    syncConnection().catch((error) => console.error("Syncing agent sessions failed:", error));
+    sync().catch((error) => console.error("Listing agent sessions failed:", error));
     return () => {
       cancelled = true;
     };
-  }, [acp]);
+  }, [acp, cwd, liveCapabilitiesByAgent]);
 
   const markSessionLive = useCallback((agentId: string, sessionId: string) => {
     setLiveSessionIdsByAgent((prev) => {
@@ -276,7 +300,9 @@ function AcpDemo() {
       }
       // The agent replays the whole conversation while loading, so drop the stale copy first (timeline only)
       clearTimeline(sessionId as SessionId);
-      await acp.loadSession({ sessionId, cwd: cwdRef.current, mcpServers: [] });
+      // The folder the session was created in, not the one selected now
+      const folder = sessionsRef.current.find((s) => s.id === sessionId)?.cwd ?? cwdRef.current;
+      await acp.loadSession({ sessionId, cwd: folder, mcpServers: [] });
       markSessionLive(selectedAgentId, sessionId);
     },
     [acp, liveSessionIds, liveCapabilities, clearTimeline, markSessionLive, selectedAgentId],
@@ -286,15 +312,14 @@ function AcpDemo() {
     useCallback(async () => {
       if (!acp) throw new Error("ACP not connected");
       try {
-        const response = await acp.newSession({
-          cwd: cwdRef.current,
-          mcpServers: [],
-        });
+        const folder = cwdRef.current;
+        const response = await acp.newSession({ cwd: folder, mcpServers: [] });
         // Add session to our tracking
         const newSession: Session = {
           id: response.sessionId,
           agentId: selectedAgentId,
           agentName: agentName,
+          cwd: folder,
           createdAt: new Date(),
           lastActiveAt: new Date(),
         };
@@ -580,8 +605,9 @@ function AcpDemo() {
   ]);
 
   // Only the selected agent's sessions can be resumed over the current connection
+  // Only the selected folder's sessions: "Clear all" below is then this folder's, not every folder's
   const agentSessions = sessions
-    .filter((s) => s.agentId === selectedAgentId)
+    .filter((s) => s.agentId === selectedAgentId && (!s.cwd || sameFolder(s.cwd, cwd)))
     .sort((a, b) => b.lastActiveAt.getTime() - a.lastActiveAt.getTime());
 
   // Confirmed by the AlertDialog in the sidebar
@@ -708,6 +734,7 @@ function AcpDemo() {
         onCustomWsUrlChange={setCustomWsUrl}
         cwd={cwd}
         onCwdChange={setCwd}
+        onCwdCheckingChange={setFolderChecking}
         wsUrl={wsUrl}
         connectionState={connectionState}
         onConnect={handleConnect}
@@ -734,7 +761,6 @@ function AcpDemo() {
               }
             : null
         }
-        onCwdCheckingChange={setFolderChecking}
         modelSettings={
           isConnected
             ? {
@@ -760,6 +786,11 @@ function AcpDemo() {
               agentName={selectedAgent.name}
               messageCount={notifications.length}
               sessionLabel={activeSessionId ? `${activeSessionId.slice(0, 16)}…` : null}
+              sessionFolder={
+                activeSessionId
+                  ? (sessions.find((s) => s.id === activeSessionId)?.cwd ?? cwd)
+                  : null
+              }
               reopeningLabel={reopeningSessionId ? (reopeningLabel ?? null) : null}
               onClearChat={() =>
                 activeSessionId && clearNotifications(activeSessionId as SessionId)

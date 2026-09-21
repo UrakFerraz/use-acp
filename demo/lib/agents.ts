@@ -63,6 +63,9 @@ export interface Session {
   id: string;
   agentId: string;
   agentName: string;
+  // The folder the session works in. Resuming it must send this, not whatever folder is selected
+  // now: the spec says a loaded session's cwd has to match the one it was created with.
+  cwd?: string;
   // Set for sessions restored from the agent's session/list
   title?: string;
   createdAt: Date;
