@@ -48,6 +48,16 @@ export function formatCost(cost: Cost | null | undefined): string | null {
   return currency === "USD" ? `$${amount}` : `${amount} ${currency}`;
 }
 
+/** "just now", "12s ago", "3m ago": how long since something happened, for a freshness label. */
+export function formatAgo(elapsedMs: number): string {
+  const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  if (seconds < 5) return "just now";
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  return `${Math.floor(minutes / 60)}h ago`;
+}
+
 export function formatTimestamp(ts: number): string {
   return new Date(ts).toLocaleTimeString([], {
     hour: "2-digit",

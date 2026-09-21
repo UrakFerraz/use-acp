@@ -6,6 +6,7 @@ import {
   aggregateTurnUsages,
   contextLevel,
   contextPercent,
+  formatAgo,
   formatCost,
   formatDuration,
   formatTokenCount,
@@ -343,5 +344,22 @@ describe("formatDuration", () => {
     expect(formatDuration(undefined)).toBeNull();
     expect(formatDuration(-1)).toBeNull();
     expect(formatDuration(Number.NaN)).toBeNull();
+  });
+});
+
+describe("formatAgo", () => {
+  it("says just now for a moment ago, and never a negative time", () => {
+    expect(formatAgo(0)).toBe("just now");
+    expect(formatAgo(4_999)).toBe("just now");
+    expect(formatAgo(-5_000)).toBe("just now");
+  });
+
+  it("counts seconds, then minutes, then hours", () => {
+    expect(formatAgo(5_000)).toBe("5s ago");
+    expect(formatAgo(59_999)).toBe("59s ago");
+    expect(formatAgo(60_000)).toBe("1m ago");
+    expect(formatAgo(3_599_000)).toBe("59m ago");
+    expect(formatAgo(3_600_000)).toBe("1h ago");
+    expect(formatAgo(7 * 3_600_000)).toBe("7h ago");
   });
 });
