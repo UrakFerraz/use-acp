@@ -115,6 +115,23 @@ function AcpDemo() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authPendingMethodId, setAuthPendingMethodId] = useState<string | null>(null);
 
+  // Workspace / Project folder
+  const [cwd, setCwd] = useState(() => {
+    try {
+      return localStorage.getItem("acp-demo:cwd") || "/tmp";
+    } catch {
+      return "/tmp";
+    }
+  });
+
+  const cwdRef = useRef(cwd);
+  useEffect(() => {
+    cwdRef.current = cwd;
+    try {
+      localStorage.setItem("acp-demo:cwd", cwd);
+    } catch {}
+  }, [cwd]);
+
   // Get current agent config
   const selectedAgent = AGENT_CONFIGS.find((a) => a.id === selectedAgentId) || AGENT_CONFIGS[0];
   const wsUrl = selectedAgent?.id === "custom" ? customWsUrl : selectedAgent?.wsUrl;
@@ -155,7 +172,7 @@ function AcpDemo() {
       );
     },
     sessionParams: {
-      cwd: "/tmp",
+      cwd,
       mcpServers: [],
     },
   });
@@ -213,7 +230,7 @@ function AcpDemo() {
       const stored: SessionInfo[] = [];
       let cursor: string | null | undefined;
       do {
-        const page = await acp.listSessions({ cwd: "/tmp", cursor });
+        const page = await acp.listSessions({ cwd: cwdRef.current, cursor });
         stored.push(...page.sessions);
         cursor = page.nextCursor;
       } while (cursor && !cancelled);
@@ -269,7 +286,7 @@ function AcpDemo() {
       }
       // The agent replays the whole conversation while loading, so drop the stale copy first (timeline only)
       clearTimeline(sessionId as SessionId);
-      await acp.loadSession({ sessionId, cwd: "/tmp", mcpServers: [] });
+      await acp.loadSession({ sessionId, cwd: cwdRef.current, mcpServers: [] });
       markSessionLive(selectedAgentId, sessionId);
     },
     [acp, liveSessionIds, liveCapabilities, clearTimeline, markSessionLive, selectedAgentId],
@@ -280,7 +297,7 @@ function AcpDemo() {
       if (!acp) throw new Error("ACP not connected");
       try {
         const response = await acp.newSession({
-          cwd: "/tmp",
+          cwd: cwdRef.current,
           mcpServers: [],
         });
         // Add session to our tracking
@@ -699,6 +716,8 @@ function AcpDemo() {
         }}
         customWsUrl={customWsUrl}
         onCustomWsUrlChange={setCustomWsUrl}
+        cwd={cwd}
+        onCwdChange={setCwd}
         wsUrl={wsUrl}
         connectionState={connectionState}
         onConnect={handleConnect}

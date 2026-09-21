@@ -144,6 +144,8 @@ export function AppSidebar({
   modelSettings,
   pendingPermissionUrls = [],
   allSessions = [],
+  cwd,
+  onCwdChange,
 }: {
   agents: AgentConfig[];
   selectedAgent: AgentConfig;
@@ -170,6 +172,8 @@ export function AppSidebar({
   modelSettings: ModelSettingsProps | null;
   pendingPermissionUrls?: string[];
   allSessions?: Session[];
+  cwd: string;
+  onCwdChange: (cwd: string) => void;
 }) {
   const { status, error } = connectionState;
   const badge = STATUS_BADGE[status];
@@ -336,6 +340,19 @@ export function AppSidebar({
                 />
               </div>
             )}
+
+            <div className="space-y-1.5 pt-1">
+              <Label htmlFor="cwd" className="text-xs">
+                Workspace Folder
+              </Label>
+              <Input
+                id="cwd"
+                value={cwd}
+                onChange={(e) => onCwdChange(e.target.value)}
+                placeholder="/absolute/path/to/project"
+                className="bg-background font-mono text-xs"
+              />
+            </div>
 
             <p className="truncate font-mono text-xs text-muted-foreground" title={wsUrl}>
               {wsUrl}
