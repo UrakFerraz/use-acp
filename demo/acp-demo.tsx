@@ -770,7 +770,7 @@ function AcpDemo() {
         onCustomWsUrlChange={setCustomWsUrl}
         cwd={cwd}
         folderByAgent={folderByAgent}
-        onCwdChange={(path) => setCwdFor(selectedAgentId, path)}
+        onCwdChange={setCwdFor}
         onCwdCheckingChange={setFolderChecking}
         wsUrl={wsUrl}
         connectionState={connectionState}

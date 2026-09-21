@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { WorkspaceFolder } from "@/components/workspace-folder";
 import type { AgentConfig } from "@/lib/agents";
 
 /** One agent's details, apart from every other agent's. Sections are added stage by stage. */
@@ -15,6 +16,9 @@ export function AgentConfigDialog({
   wsUrl,
   customWsUrl,
   onCustomWsUrlChange,
+  folder,
+  onFolderApply,
+  onFolderCheckingChange,
   onClose,
 }: {
   /** The agent being configured; the dialog is closed when null */
@@ -22,6 +26,10 @@ export function AgentConfigDialog({
   wsUrl: string;
   customWsUrl: string;
   onCustomWsUrlChange: (url: string) => void;
+  /** The folder this agent works in */
+  folder: string;
+  onFolderApply: (agentId: string, path: string) => void;
+  onFolderCheckingChange?: (checking: boolean) => void;
   onClose: () => void;
 }) {
   return (
@@ -57,6 +65,17 @@ export function AgentConfigDialog({
               <pre className="max-h-32 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap break-all">
                 {agent.command}
               </pre>
+            </section>
+
+            <section className="space-y-2" aria-label="Workspace folder">
+              <h3 className="text-sm font-medium">Workspace folder</h3>
+              {/* Applies to this agent, selected or not: a folder needs no live connection */}
+              <WorkspaceFolder
+                value={folder}
+                label="Where this agent works"
+                onApply={(path) => onFolderApply(agent.id, path)}
+                onCheckingChange={onFolderCheckingChange}
+              />
             </section>
           </>
         )}

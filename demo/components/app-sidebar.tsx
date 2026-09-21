@@ -55,7 +55,6 @@ import {
   SidebarSeparator,
 } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
-import { WorkspaceFolder } from "@/components/workspace-folder";
 import type { AgentConfig, Session } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { useAcpStore } from "../../src/state/atoms.js";
@@ -143,7 +142,7 @@ export function AppSidebar({
   cwd: string;
   /** Each agent's workspace folder, for its card */
   folderByAgent: Record<string, string>;
-  onCwdChange: (cwd: string) => void;
+  onCwdChange: (agentId: string, cwd: string) => void;
   onCwdCheckingChange?: (checking: boolean) => void;
 }) {
   const { status, error } = connectionState;
@@ -236,15 +235,6 @@ export function AppSidebar({
               })}
             </div>
 
-            <WorkspaceFolder
-              // Remounted per agent, so a draft, an error or a check in flight never carries over
-              key={selectedAgent.id}
-              label={`Workspace Folder · ${selectedAgent.name}`}
-              value={cwd}
-              onApply={onCwdChange}
-              onCheckingChange={onCwdCheckingChange}
-            />
-
             {modelSettings && (
               <>
                 <SidebarSeparator className="mx-0" />
@@ -326,6 +316,9 @@ export function AppSidebar({
         wsUrl={configAgent ? urlOf(configAgent) : wsUrl}
         customWsUrl={customWsUrl}
         onCustomWsUrlChange={onCustomWsUrlChange}
+        folder={configAgent ? (folderByAgent[configAgent.id] ?? cwd) : cwd}
+        onFolderApply={onCwdChange}
+        onFolderCheckingChange={onCwdCheckingChange}
         onClose={() => setConfigAgentId(null)}
       />
     </Sidebar>
