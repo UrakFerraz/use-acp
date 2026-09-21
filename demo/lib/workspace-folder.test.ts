@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addRecent,
+  breadcrumbs,
   checkResolved,
   DEFAULT_FOLDER,
   displayFolder,
@@ -83,6 +84,21 @@ describe("displayFolder", () => {
     expect(displayFolder("/a/b/an-extremely-long-folder-name-indeed", null, 10)).toBe(
       "…/an-extremely-long-folder-name-indeed",
     );
+  });
+});
+
+describe("breadcrumbs", () => {
+  it("makes each level clickable, starting from the root", () => {
+    expect(breadcrumbs("/home/u/app")).toEqual([
+      { name: "/", path: "/" },
+      { name: "home", path: "/home" },
+      { name: "u", path: "/home/u" },
+      { name: "app", path: "/home/u/app" },
+    ]);
+  });
+
+  it("is just the root for the root", () => {
+    expect(breadcrumbs("/")).toEqual([{ name: "/", path: "/" }]);
   });
 });
 

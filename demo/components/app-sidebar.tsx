@@ -63,6 +63,7 @@ import {
   SidebarSeparator,
 } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
+import { WorkspaceFolder } from "@/components/workspace-folder";
 import type { AgentConfig, Session } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { openTurnIndex } from "../../src/state/timing.js";
@@ -341,18 +342,7 @@ export function AppSidebar({
               </div>
             )}
 
-            <div className="space-y-1.5 pt-1">
-              <Label htmlFor="cwd" className="text-xs">
-                Workspace Folder
-              </Label>
-              <Input
-                id="cwd"
-                value={cwd}
-                onChange={(e) => onCwdChange(e.target.value)}
-                placeholder="/absolute/path/to/project"
-                className="bg-background font-mono text-xs"
-              />
-            </div>
+            <WorkspaceFolder value={cwd} onApply={onCwdChange} />
 
             <p className="truncate font-mono text-xs text-muted-foreground" title={wsUrl}>
               {wsUrl}

@@ -27,6 +27,7 @@ import { mergeSessionView } from "@/lib/observability-merge";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
+import { readStoredFolder, storeFolder } from "@/lib/workspace-folder";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import { openTurnIndex } from "../src/state/timing.js";
 import type { SessionId } from "../src/state/types.js";
@@ -115,21 +116,12 @@ function AcpDemo() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authPendingMethodId, setAuthPendingMethodId] = useState<string | null>(null);
 
-  // Workspace / Project folder
-  const [cwd, setCwd] = useState(() => {
-    try {
-      return localStorage.getItem("acp-demo:cwd") || "/tmp";
-    } catch {
-      return "/tmp";
-    }
-  });
-
+  // Where agents work. Only ever set to a folder the picker has checked.
+  const [cwd, setCwd] = useState(() => readStoredFolder());
   const cwdRef = useRef(cwd);
   useEffect(() => {
     cwdRef.current = cwd;
-    try {
-      localStorage.setItem("acp-demo:cwd", cwd);
-    } catch {}
+    storeFolder(cwd);
   }, [cwd]);
 
   // Get current agent config
@@ -170,10 +162,6 @@ function AcpDemo() {
       getObservabilityReporter().push(
         toObservabilityEvents(record, agentForUrl(record.connectionUrl, customWsUrl)),
       );
-    },
-    sessionParams: {
-      cwd,
-      mcpServers: [],
     },
   });
 

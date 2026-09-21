@@ -56,6 +56,18 @@ export function displayFolder(path: string, home?: string | null, max = 36): str
   return `…/${tail}`;
 }
 
+/** `/a/b` as [{"/", "/"}, {"a", "/a"}, {"b", "/a/b"}], each clickable. */
+export function breadcrumbs(path: string): Array<{ name: string; path: string }> {
+  const parts = path.split("/").filter(Boolean);
+  const crumbs = [{ name: "/", path: "/" }];
+  let current = "";
+  for (const part of parts) {
+    current += `/${part}`;
+    crumbs.push({ name: part, path: current });
+  }
+  return crumbs;
+}
+
 /**
  * What can be trusted when the backend cannot be asked: only a path that is already absolute,
  * since `~` cannot be expanded without knowing the home directory. Returns null otherwise.
