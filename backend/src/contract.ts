@@ -127,3 +127,39 @@ export interface FiltersResponse {
   agents: Array<{ id: string; name: string | null }>;
   models: string[];
 }
+
+// ---------------------------------------------------------------------------
+// Folders (GET /api/fs/*), for the demo's workspace picker
+// ---------------------------------------------------------------------------
+
+export interface ResolvedFolder {
+  /** Canonical (symlinks resolved) when the folder exists, else the normalised absolute path */
+  path: string;
+  exists: boolean;
+  isDirectory: boolean;
+  /** Can be listed and entered by the user running the server, and so by the agents */
+  readable: boolean;
+}
+
+export interface ResolveFolderResponse extends ResolvedFolder {
+  /** The home directory `~` expands to, for showing paths the short way */
+  home: string;
+}
+
+export interface FolderEntry {
+  name: string;
+  path: string;
+}
+
+export interface FolderListing {
+  path: string;
+  /** null at the filesystem root */
+  parent: string | null;
+  entries: FolderEntry[];
+  /** More folders exist than were returned */
+  truncated: boolean;
+}
+
+export interface ListFolderResponse extends FolderListing {
+  home: string;
+}

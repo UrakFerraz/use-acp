@@ -1,6 +1,7 @@
 import type { Dirent } from "node:fs";
 import { access, constants, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import type { FolderEntry, FolderListing, ResolvedFolder } from "../contract.ts";
 
 export const MAX_LISTED_FOLDERS = 500;
 
@@ -31,15 +32,6 @@ export function toAbsolute(input: string, home: string): string | null {
   return path.isAbsolute(expanded) ? path.resolve(expanded) : null;
 }
 
-export interface ResolvedFolder {
-  /** Canonical (symlinks resolved) when the folder exists, else the normalised absolute path */
-  path: string;
-  exists: boolean;
-  isDirectory: boolean;
-  /** Can be listed and entered by the user running this server, and so by the agents */
-  readable: boolean;
-}
-
 export async function resolveFolder(input: string, home: string): Promise<ResolvedFolder> {
   const absolute = toAbsolute(input, home);
   if (absolute === null) throw new HttpError(400, `Not an absolute path: ${input}`);
@@ -60,20 +52,6 @@ export async function resolveFolder(input: string, home: string): Promise<Resolv
     () => false,
   );
   return { path: canonical, exists: true, isDirectory: true, readable };
-}
-
-export interface FolderEntry {
-  name: string;
-  path: string;
-}
-
-export interface FolderListing {
-  path: string;
-  /** null at the filesystem root */
-  parent: string | null;
-  entries: FolderEntry[];
-  /** More folders exist than were returned */
-  truncated: boolean;
 }
 
 /**
