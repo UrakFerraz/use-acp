@@ -1,4 +1,4 @@
-import type { SessionConfigOption, SessionId } from "@agentclientprotocol/sdk";
+import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import {
   BarChart3,
   ChevronRight,
@@ -66,7 +66,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { AgentConfig, Session } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { openTurnIndex } from "../../src/state/timing.js";
-import type { ConnectionState } from "../../src/state/types.js";
+import type { ConnectionState, SessionId } from "../../src/state/types.js";
 import type { TeamSpec } from "../teams-acp/teams.ts";
 
 const STATUS_BADGE = {
@@ -179,7 +179,7 @@ export function AppSidebar({
   const backgroundLiveAgents = agents.filter((agent) => {
     if (agent.id === selectedAgent.id) return false;
     const agentUrl = agent.id === "custom" ? customWsUrl : agent.wsUrl;
-    return connections[agentUrl]?.status === "connected";
+    return connections[agentUrl]?.state.status === "connected";
   });
 
   return (
@@ -241,7 +241,7 @@ export function AppSidebar({
               <SelectContent>
                 {agents.map((agent) => {
                   const agentWs = agent.id === "custom" ? customWsUrl : agent.wsUrl;
-                  const isLive = connections[agentWs]?.status === "connected";
+                  const isLive = connections[agentWs]?.state.status === "connected";
                   const isWaiting = pendingPermissionUrls.includes(agentWs);
                   const hasOpenTurn = allSessions.some(
                     (s) =>
@@ -381,7 +381,7 @@ export function AppSidebar({
                 {badge.label}
               </Badge>
               {status === "connected" ? (
-                <Button size="sm" variant="outline" onClick={onDisconnect}>
+                <Button size="sm" variant="outline" onClick={() => onDisconnect()}>
                   Disconnect
                 </Button>
               ) : (

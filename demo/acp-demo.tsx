@@ -611,9 +611,8 @@ function AcpDemo() {
   }, [actionError]);
 
   const isConnected = connectionState.status === "connected" && !!acp;
-  const isAgentWorking = activeSessionId
-    ? openTurnIndex(turnTimings[activeSessionId as SessionId] ?? []) !== -1
-    : false;
+  // The hook already narrows turnTimings to the active session
+  const isAgentWorking = activeSessionId ? openTurnIndex(turnTimings) !== -1 : false;
 
   const handleDisconnect = useCallback(
     (url?: string) => {
