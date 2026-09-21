@@ -1,3 +1,9 @@
+import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import {
+  type ConfigValue,
+  ModelSettings,
+  ModelSettingsPlaceholder,
+} from "@/components/model-settings";
 import {
   Dialog,
   DialogContent,
@@ -10,6 +16,16 @@ import { Label } from "@/components/ui/label";
 import { WorkspaceFolder } from "@/components/workspace-folder";
 import type { AgentConfig } from "@/lib/agents";
 
+/** What the modal shows and edits for an agent's model and effort */
+export interface AgentModelConfig {
+  /** Null when this agent has never reported its options */
+  options: SessionConfigOption[] | null;
+  /** True when it edits the open session; otherwise the choice applies to the next new session */
+  live: boolean;
+  onChange: (configId: string, value: ConfigValue) => void;
+  disabled: boolean;
+}
+
 /** One agent's details, apart from every other agent's. Sections are added stage by stage. */
 export function AgentConfigDialog({
   agent,
@@ -19,6 +35,7 @@ export function AgentConfigDialog({
   folder,
   onFolderApply,
   onFolderCheckingChange,
+  modelConfig,
   onClose,
 }: {
   /** The agent being configured; the dialog is closed when null */
@@ -30,6 +47,7 @@ export function AgentConfigDialog({
   folder: string;
   onFolderApply: (agentId: string, path: string) => void;
   onFolderCheckingChange?: (checking: boolean) => void;
+  modelConfig: AgentModelConfig;
   onClose: () => void;
 }) {
   return (
@@ -76,6 +94,26 @@ export function AgentConfigDialog({
                 onApply={(path) => onFolderApply(agent.id, path)}
                 onCheckingChange={onFolderCheckingChange}
               />
+            </section>
+
+            <section className="space-y-2" aria-label="Model and effort">
+              <h3 className="text-sm font-medium">Model and effort</h3>
+              {modelConfig.options ? (
+                <>
+                  <ModelSettings
+                    configOptions={modelConfig.options}
+                    onChange={modelConfig.onChange}
+                    disabled={modelConfig.disabled}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {modelConfig.live
+                      ? "Applies to the open session, and to this agent's next new sessions."
+                      : "Applied when this agent's next new session starts."}
+                  </p>
+                </>
+              ) : (
+                <ModelSettingsPlaceholder />
+              )}
             </section>
           </>
         )}

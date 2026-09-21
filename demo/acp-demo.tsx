@@ -8,6 +8,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
+import type { AgentModelConfig } from "@/components/agent-config-dialog";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AuthDialog } from "@/components/auth-dialog";
 import { ChatComposer } from "@/components/chat-composer";
@@ -18,6 +19,14 @@ import { TeammatesPanel } from "@/components/teammates-panel";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
+import {
+  configChangesToApply,
+  readSavedConfigs,
+  readSeenOptions,
+  storeSavedConfigs,
+  storeSeenOptions,
+  withSavedValues,
+} from "@/lib/agent-config";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
@@ -134,6 +143,22 @@ function AcpDemo() {
   const cwdByAgentRef = useRef(cwdByAgent);
   // A typed folder is verified before it applies; a session started meanwhile would use the old one
   const [folderChecking, setFolderChecking] = useState(false);
+  // What each agent last offered for model and effort, and what the user picked for it. Both are
+  // per agent: the options only exist inside a session, so the picks are applied to its next one.
+  const [seenOptions, setSeenOptions] = useState(() => readSeenOptions());
+  const [savedConfigs, setSavedConfigs] = useState(() => readSavedConfigs());
+  useEffect(() => storeSeenOptions(seenOptions), [seenOptions]);
+  useEffect(() => storeSavedConfigs(savedConfigs), [savedConfigs]);
+  const setSavedConfigFor = useCallback(
+    (agentId: string, configId: string, value: string | boolean) => {
+      setSavedConfigs((prev) => ({ ...prev, [agentId]: { ...prev[agentId], [configId]: value } }));
+    },
+    [],
+  );
+  // Sessions this page created, which get the agent's saved choices; resumed ones keep their own
+  const createdSessionsRef = useRef(new Set<string>());
+  const appliedSavedRef = useRef(new Set<string>());
+
   // Every agent's folder, for its card
   const folderByAgent = useMemo(
     () =>
@@ -359,6 +384,7 @@ function AcpDemo() {
           createdAt: new Date(),
           lastActiveAt: new Date(),
         };
+        createdSessionsRef.current.add(response.sessionId);
         setSessions((prev) => [...prev, newSession]);
         markSessionLive(selectedAgentId, response.sessionId);
         setActiveSessionId(response.sessionId as SessionId);
@@ -539,6 +565,58 @@ function AcpDemo() {
       if (response) toast.info(`Model switched to ${target}`);
     });
   }, [blockedModel, allowedModels, activeSessionId, executeSetConfigOption]);
+
+  // The agent the open session belongs to. State rather than a ref, so the effects below run again
+  // once the session has been added: it can be opened a moment before it is in the list.
+  const activeSessionAgentId = sessions.find((s) => s.id === activeSessionId)?.agentId;
+
+  // Remember what the selected agent offers, so its choices can be shown with no session open
+  useEffect(() => {
+    if (!activeSessionId || !sessionConfigOptions || sessionConfigOptions.length === 0) return;
+    // Only a session of the selected agent: during a switch the two can briefly disagree
+    if (activeSessionAgentId !== selectedAgentId) return;
+    const options = restrictModelOptions(sessionConfigOptions, allowedModels);
+    setSeenOptions((prev) =>
+      JSON.stringify(prev[selectedAgentId]) === JSON.stringify(options)
+        ? prev
+        : { ...prev, [selectedAgentId]: options },
+    );
+  }, [activeSessionId, activeSessionAgentId, sessionConfigOptions, selectedAgentId, allowedModels]);
+
+  // A session this page just created starts with the agent's saved choices. Once per session, and
+  // never for a resumed one, which keeps the model it was using.
+  useEffect(() => {
+    if (!activeSessionId || !sessionConfigOptions || isSettingConfig || blockedModel) return;
+    if (!createdSessionsRef.current.has(activeSessionId)) return;
+    if (appliedSavedRef.current.has(activeSessionId)) return;
+    if (activeSessionAgentId !== selectedAgentId) return;
+    appliedSavedRef.current.add(activeSessionId);
+    const changes = configChangesToApply(
+      restrictModelOptions(sessionConfigOptions, allowedModels),
+      savedConfigs[selectedAgentId],
+    );
+    if (changes.length === 0) return;
+    void (async () => {
+      for (const change of changes) {
+        try {
+          await executeSetConfigOption(change.configId, change.value);
+        } catch (error) {
+          console.error("Applying the saved setting failed:", error);
+          return;
+        }
+      }
+    })();
+  }, [
+    activeSessionId,
+    activeSessionAgentId,
+    sessionConfigOptions,
+    isSettingConfig,
+    blockedModel,
+    allowedModels,
+    savedConfigs,
+    selectedAgentId,
+    executeSetConfigOption,
+  ]);
 
   const handleConnect = async () => {
     try {
@@ -748,6 +826,38 @@ function AcpDemo() {
         ? resolveModelEffortChange(allowedConfigOptions, configId, value)
         : { configId, value };
     void executeSetConfigOption(change.configId, change.value);
+    // The choice carries over to this agent's next new session
+    setSavedConfigFor(selectedAgentId, change.configId, change.value);
+  };
+
+  // What the config modal shows for an agent: the open session's options for the selected agent,
+  // otherwise the options it last offered with its saved choices in place
+  const modelConfigFor = (agentId: string): AgentModelConfig => {
+    if (agentId === selectedAgentId && isConnected && modelSettingsOptions) {
+      return {
+        options: modelSettingsOptions,
+        live: true,
+        onChange: handleModelSettingChange,
+        disabled: isSettingConfig,
+      };
+    }
+    const agent = AGENT_CONFIGS.find((a) => a.id === agentId);
+    const seen = seenOptions[agentId];
+    if (!agent || !seen || seen.length === 0) {
+      return { options: null, live: false, onChange: () => {}, disabled: true };
+    }
+    const shown = withSavedValues(seen, savedConfigs[agentId]);
+    return {
+      options: agent.effortInModelId ? splitModelEffort(shown) : shown,
+      live: false,
+      onChange: (configId, value) => {
+        const change = agent.effortInModelId
+          ? resolveModelEffortChange(shown, configId, value)
+          : { configId, value };
+        setSavedConfigFor(agentId, change.configId, change.value);
+      },
+      disabled: false,
+    };
   };
 
   return (
@@ -798,15 +908,7 @@ function AcpDemo() {
               }
             : null
         }
-        modelSettings={
-          isConnected
-            ? {
-                configOptions: modelSettingsOptions,
-                onChange: handleModelSettingChange,
-                isUpdating: isSettingConfig,
-              }
-            : null
-        }
+        modelConfigFor={modelConfigFor}
       />
 
       <SidebarInset className="min-w-0 overflow-hidden">

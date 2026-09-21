@@ -1,4 +1,3 @@
-import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import {
   BarChart3,
   ChevronRight,
@@ -13,9 +12,8 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 import { AgentCard, type AgentStatus } from "@/components/agent-card";
-import { AgentConfigDialog } from "@/components/agent-config-dialog";
+import { AgentConfigDialog, type AgentModelConfig } from "@/components/agent-config-dialog";
 import { ModeToggle } from "@/components/mode-toggle";
-import { type ConfigValue, ModelSettings } from "@/components/model-settings";
 import { TeamSelector } from "@/components/team-selector";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -55,6 +53,7 @@ import {
   SidebarSeparator,
 } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
+import { currentModelName } from "@/lib/agent-config";
 import type { AgentConfig, Session } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { useAcpStore } from "../../src/state/atoms.js";
@@ -85,13 +84,6 @@ export interface SessionsProps {
   pendingPermissionSessionId?: string | null;
 }
 
-export interface ModelSettingsProps {
-  // null while connected without an active session
-  configOptions: SessionConfigOption[] | null;
-  onChange: (configId: string, value: ConfigValue) => void;
-  isUpdating: boolean;
-}
-
 export function AppSidebar({
   agents,
   selectedAgent,
@@ -106,7 +98,7 @@ export function AppSidebar({
   activeView,
   onViewChange,
   sessions,
-  modelSettings,
+  modelConfigFor,
   pendingPermissionUrls = [],
   allSessions = [],
   cwd,
@@ -135,8 +127,8 @@ export function AppSidebar({
   onViewChange: (view: "chat" | "observability") => void;
   // Only present while connected
   sessions: SessionsProps | null;
-  // Only present while connected
-  modelSettings: ModelSettingsProps | null;
+  /** Each agent's model and effort as the modal edits them */
+  modelConfigFor: (agentId: string) => AgentModelConfig;
   pendingPermissionUrls?: string[];
   allSessions?: Session[];
   cwd: string;
@@ -225,6 +217,7 @@ export function AppSidebar({
                     selected={selected}
                     status={status}
                     folder={folderByAgent[agent.id] ?? cwd}
+                    modelLabel={currentModelName(modelConfigFor(agent.id).options)}
                     onSelect={() => onAgentChange(agent.id)}
                     onConfigure={() => setConfigAgentId(agent.id)}
                     onDisconnect={
@@ -234,23 +227,6 @@ export function AppSidebar({
                 );
               })}
             </div>
-
-            {modelSettings && (
-              <>
-                <SidebarSeparator className="mx-0" />
-                {modelSettings.configOptions ? (
-                  <ModelSettings
-                    configOptions={modelSettings.configOptions}
-                    onChange={modelSettings.onChange}
-                    disabled={modelSettings.isUpdating}
-                  />
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Start a session to choose the model and effort.
-                  </p>
-                )}
-              </>
-            )}
           </SidebarGroupContent>
         </SidebarGroup>
 
@@ -319,6 +295,7 @@ export function AppSidebar({
         folder={configAgent ? (folderByAgent[configAgent.id] ?? cwd) : cwd}
         onFolderApply={onCwdChange}
         onFolderCheckingChange={onCwdCheckingChange}
+        modelConfig={modelConfigFor(configAgent?.id ?? selectedAgent.id)}
         onClose={() => setConfigAgentId(null)}
       />
     </Sidebar>

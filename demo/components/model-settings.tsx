@@ -221,3 +221,36 @@ function FastModeSwitch({
     </div>
   );
 }
+
+/**
+ * What the controls will look like once an agent has reported its options, shown disabled until it
+ * has: an agent only offers model and effort inside a session, so there is nothing to choose from
+ * before one has been opened with it.
+ */
+export function ModelSettingsPlaceholder() {
+  return (
+    <div className="space-y-4" aria-disabled="true">
+      <div className="space-y-1.5">
+        <Label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Cpu className="size-3.5" aria-hidden="true" />
+          Model
+        </Label>
+        <Select disabled>
+          <SelectTrigger className="w-full bg-background" aria-label="Model">
+            <SelectValue placeholder="Not available yet" />
+          </SelectTrigger>
+        </Select>
+      </div>
+      <div className="space-y-2.5">
+        <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Brain className="size-3.5" aria-hidden="true" />
+          Effort
+        </span>
+        <Slider min={0} max={2} step={1} value={[1]} disabled aria-label="Effort" />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Start a session with this agent once to choose its model and effort.
+      </p>
+    </div>
+  );
+}
