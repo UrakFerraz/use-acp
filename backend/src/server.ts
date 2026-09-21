@@ -1,9 +1,21 @@
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
+import { migrate } from "./db/migrate.ts";
 import { createDb } from "./db.ts";
 
 const config = loadConfig();
 const db = createDb(config.databaseUrl);
+
+// Fail at startup, with the reason, rather than serve requests the schema cannot answer
+try {
+  const applied = await migrate(db);
+  if (applied.length) console.log(`[db] applied migrations: ${applied.join(", ")}`);
+} catch (error) {
+  console.error(`[db] ${(error as Error).message}`);
+  await db.end().catch(() => {});
+  process.exit(1);
+}
+
 const server = createApp(db).listen(config.port, config.host, () => {
   console.log(`[api] listening on http://${config.host}:${config.port}`);
 });

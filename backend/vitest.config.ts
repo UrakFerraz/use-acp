@@ -1,4 +1,11 @@
+import path from "node:path";
 import { defineConfig } from "vitest/config";
+
+// The database tests are gated on OBSERVABILITY_DATABASE_URL; pick it up from the repo's local
+// env file the way `pnpm dev` does, and skip quietly when there is none.
+try {
+  process.loadEnvFile(path.resolve(import.meta.dirname, "../.env.local"));
+} catch {}
 
 export default defineConfig({
   test: {

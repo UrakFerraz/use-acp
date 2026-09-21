@@ -5,10 +5,10 @@ export interface Queryable {
   query(text: string, values?: unknown[]): Promise<{ rows: unknown[]; rowCount: number | null }>;
 }
 
-export type Db = Queryable & { end(): Promise<void> };
+export type Db = pg.Pool;
 
-export function createDb(connectionString: string): Db {
-  const pool = new pg.Pool({ connectionString, max: 10 });
+export function createDb(connectionString: string, options: pg.PoolConfig = {}): Db {
+  const pool = new pg.Pool({ connectionString, max: 10, ...options });
   // An idle client dropping (the database restarting) must not take the process down
   pool.on("error", (error) => {
     console.error("[db] idle client error:", error.message);

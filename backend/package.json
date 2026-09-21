@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../.env.local src/server.ts",
     "start": "node --env-file-if-exists=../.env.local src/server.ts",
+    "db:migrate": "node --env-file-if-exists=../.env.local src/db/migrate-cli.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
