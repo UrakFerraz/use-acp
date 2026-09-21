@@ -46,6 +46,7 @@ export function WorkspaceFolder({
   value,
   onApply,
   onCheckingChange,
+  label = "Workspace Folder",
   client = getFsClient(),
 }: {
   value: string;
@@ -55,6 +56,8 @@ export function WorkspaceFolder({
    * the old folder, so the caller should hold off starting one.
    */
   onCheckingChange?: (checking: boolean) => void;
+  /** What the field is called, so it can say whose folder it is */
+  label?: string;
   client?: FsClient;
 }) {
   const [draft, setDraft] = useState(value);
@@ -73,6 +76,17 @@ export function WorkspaceFolder({
   useEffect(() => {
     onCheckingChange?.(checking);
   }, [checking, onCheckingChange]);
+
+  // Leaving (the field is remounted per agent) must not leave a check running or the caller waiting on
+  // it: a late answer would apply a folder nobody is looking at, and New session would stay held.
+  const onCheckingChangeRef = useRef(onCheckingChange);
+  onCheckingChangeRef.current = onCheckingChange;
+  useEffect(() => {
+    return () => {
+      attempt.current += 1;
+      onCheckingChangeRef.current?.(false);
+    };
+  }, []);
 
   const accept = (path: string, unchecked: boolean) => {
     attempt.current += 1;
@@ -133,7 +147,7 @@ export function WorkspaceFolder({
   return (
     <div className="space-y-1.5 pt-1">
       <Label htmlFor="cwd" className="text-xs">
-        Workspace Folder
+        {label}
       </Label>
       <div className="flex gap-1.5">
         <Input

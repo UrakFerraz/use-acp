@@ -345,6 +345,9 @@ export function AppSidebar({
             )}
 
             <WorkspaceFolder
+              // Remounted per agent, so a draft, an error or a check in flight never carries over
+              key={selectedAgent.id}
+              label={`Workspace Folder · ${selectedAgent.name}`}
               value={cwd}
               onApply={onCwdChange}
               onCheckingChange={onCwdCheckingChange}
