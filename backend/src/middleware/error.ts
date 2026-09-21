@@ -21,7 +21,8 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   // body-parser tags malformed or oversized bodies with a 4xx status
   const status = (error as { status?: number }).status;
   if (typeof status === "number" && status >= 400 && status < 500) {
-    res.status(status).json({ error: "bad_request", message: (error as Error).message });
+    const code = status === 403 ? "forbidden" : status === 404 ? "not_found" : "bad_request";
+    res.status(status).json({ error: code, message: (error as Error).message });
     return;
   }
 

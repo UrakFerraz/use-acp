@@ -2,6 +2,7 @@ import express from "express";
 import type { Queryable } from "./db.ts";
 import { errorHandler, notFound } from "./middleware/error.ts";
 import { eventsRouter } from "./routes/events.ts";
+import { fsRouter } from "./routes/fs.ts";
 import { healthRouter } from "./routes/health.ts";
 import { observabilityRouter } from "./routes/observability.ts";
 
@@ -15,6 +16,7 @@ export function createApp(db: Queryable): express.Express {
   api.use(healthRouter(db));
   api.use(eventsRouter(db));
   api.use(observabilityRouter(db));
+  api.use(fsRouter());
   app.use("/api", api);
 
   app.use(notFound);
