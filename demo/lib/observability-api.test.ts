@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createObservabilityReporter } from "./observability-api.js";
+import {
+  createObservabilityClient,
+  createObservabilityReporter,
+  ObservabilityApiError,
+} from "./observability-api.js";
 import type { ObservabilityEventRow } from "./observability-events.js";
 
 function row(id: string): ObservabilityEventRow {
@@ -182,5 +186,116 @@ describe("createObservabilityReporter", () => {
     window.dispatchEvent(new Event("pagehide"));
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("reporter pending snapshot", () => {
+  test("pending() is the same array until the queue changes", () => {
+    const reporter = createObservabilityReporter({
+      fetchImpl: vi.fn<typeof fetch>(async () => ok()),
+    });
+    const empty = reporter.pending();
+    expect(reporter.pending()).toBe(empty);
+
+    reporter.push([row("a")]);
+    const one = reporter.pending();
+    expect(one).not.toBe(empty);
+    expect(reporter.pending()).toBe(one);
+    reporter.dispose();
+  });
+
+  test("subscribePending fires when rows arrive, and again when they are saved", async () => {
+    const reporter = createObservabilityReporter({
+      fetchImpl: vi.fn<typeof fetch>(async () => ok()),
+    });
+    const changed = vi.fn();
+    const unsubscribe = reporter.subscribePending(changed);
+
+    reporter.push([row("a")]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(reporter.pending()).toHaveLength(1);
+
+    await reporter.flush();
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(reporter.pending()).toEqual([]);
+
+    unsubscribe();
+    reporter.push([row("b")]);
+    expect(changed).toHaveBeenCalledTimes(2);
+    reporter.dispose();
+  });
+
+  test("a failed send leaves pending untouched and silent", async () => {
+    const reporter = createObservabilityReporter({
+      fetchImpl: vi.fn<typeof fetch>().mockRejectedValue(new TypeError("down")),
+    });
+    reporter.push([row("a")]);
+    const changed = vi.fn();
+    reporter.subscribePending(changed);
+    await reporter.flush();
+
+    expect(changed).not.toHaveBeenCalled();
+    expect(reporter.pending().map((r) => r.id)).toEqual(["a"]);
+    reporter.dispose();
+  });
+});
+
+describe("createObservabilityClient", () => {
+  function json(body: unknown, status = 200) {
+    return new Response(JSON.stringify(body), { status });
+  }
+
+  test("sends filters as a query string and leaves empty ones out", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ groupBy: "model", groups: [] }));
+    const client = createObservabilityClient({ fetchImpl: fetchMock });
+    await client.summary("model", {
+      agentId: "claude",
+      model: "",
+      from: undefined,
+      sessionId: "s 1",
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/observability/summary?agentId=claude&sessionId=s+1&groupBy=model",
+    );
+  });
+
+  test("passes the abort signal through", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ sessions: [] }));
+    const controller = new AbortController();
+    await createObservabilityClient({ fetchImpl: fetchMock }).sessions({}, controller.signal);
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal).toBe(controller.signal);
+  });
+
+  test("reads sessions, turns and filters from their endpoints", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({}));
+    const client = createObservabilityClient({ fetchImpl: fetchMock });
+    await client.sessions({ agentId: "claude" });
+    await client.turns({ sessionId: "s1", limit: 50, before: "abc" });
+    await client.filters();
+
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      "/api/observability/sessions?agentId=claude",
+      "/api/observability/turns?sessionId=s1&limit=50&before=abc",
+      "/api/observability/filters",
+    ]);
+  });
+
+  test("a non-2xx response rejects with its status", async () => {
+    const client = createObservabilityClient({
+      fetchImpl: vi.fn<typeof fetch>(async () => json({ error: "internal_error" }, 500)),
+    });
+    await expect(client.filters()).rejects.toMatchObject({
+      name: "ObservabilityApiError",
+      status: 500,
+    });
+    await expect(client.filters()).rejects.toBeInstanceOf(ObservabilityApiError);
+  });
+
+  test("a network failure rejects with the fetch's own error", async () => {
+    const client = createObservabilityClient({
+      fetchImpl: vi.fn<typeof fetch>().mockRejectedValue(new TypeError("Failed to fetch")),
+    });
+    await expect(client.sessions()).rejects.toThrow("Failed to fetch");
   });
 });
