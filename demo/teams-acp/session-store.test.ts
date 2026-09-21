@@ -100,6 +100,60 @@ describe("SessionStore", () => {
   });
 });
 
+describe("sessions and the folders they work in", () => {
+  const titled = (stateRoot: string, id: string, folder?: string) => {
+    const store = SessionStore.create(stateRoot, id, "pair", folder);
+    store.saveRecord({ title: id });
+    return store;
+  };
+
+  it("records the folder a session works in, separately from where it is stored", () => {
+    const project = join(workspace, "project");
+    const store = titled(workspace, "s1", project);
+    expect(store.record.workspace).toBe(project);
+    // The files are under the state root, not inside the project
+    expect(store.dir).toBe(join(workspace, ".teams", "s1"));
+    expect(SessionStore.open(workspace, "s1")?.record.workspace).toBe(project);
+  });
+
+  it("without a folder, a session works where it is stored, as before", () => {
+    expect(titled(workspace, "s1").record.workspace).toBe(workspace);
+  });
+
+  it("lists only the sessions that worked in the requested folder", () => {
+    titled(workspace, "in-a", "/projects/a");
+    titled(workspace, "in-b", "/projects/b");
+    titled(workspace, "also-a", "/projects/a");
+
+    expect(
+      listSessionRecords(workspace, "/projects/a")
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual(["also-a", "in-a"]);
+    expect(listSessionRecords(workspace, "/projects/b").map((r) => r.id)).toEqual(["in-b"]);
+    expect(listSessionRecords(workspace, "/projects/none")).toEqual([]);
+  });
+
+  it("lists everything when no folder is asked for", () => {
+    titled(workspace, "in-a", "/projects/a");
+    titled(workspace, "in-b", "/projects/b");
+    expect(listSessionRecords(workspace)).toHaveLength(2);
+  });
+
+  it("compares folders as normalised paths, so a trailing slash or dots do not hide a session", () => {
+    titled(workspace, "s1", "/projects/a");
+    expect(listSessionRecords(workspace, "/projects/a/")).toHaveLength(1);
+    expect(listSessionRecords(workspace, "/projects/x/../a")).toHaveLength(1);
+  });
+
+  it("a record from before the split lists under the workspace it was created in", () => {
+    // It has always stored workspace = the launch workspace, which is where it worked
+    titled(workspace, "old");
+    expect(listSessionRecords(workspace, workspace).map((r) => r.id)).toEqual(["old"]);
+    expect(listSessionRecords(workspace, "/somewhere/else")).toEqual([]);
+  });
+});
+
 describe("sessionInfo", () => {
   it("describes a stored session for the client's list", () => {
     const store = SessionStore.create(workspace, "s1", "pair");

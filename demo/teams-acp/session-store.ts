@@ -6,7 +6,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { SessionInfo, SessionUpdate } from "@agentclientprotocol/sdk";
 import {
   type BaseMessage,
@@ -27,6 +27,11 @@ import { TIMING_META_KEY } from "../lib/timing-meta.ts";
 export interface SessionRecord {
   id: string;
   teamId: string;
+  /**
+   * The folder the team works in, which is the `cwd` the client picked. The session's own files
+   * live under the launch workspace's `.teams/`, so this need not be where they are stored. A
+   * record from before that split has the launch workspace here, which is where it worked.
+   */
   workspace: string;
   createdAt: string;
   updatedAt: string;
@@ -92,14 +97,18 @@ export class SessionStore {
     this.record = record;
   }
 
-  static create(workspace: string, id: string, teamId: string): SessionStore {
-    const dir = sessionDir(workspace, id);
+  /**
+   * `stateRoot` is where the session's files live; `folder` is where its team works, and defaults
+   * to the same place.
+   */
+  static create(stateRoot: string, id: string, teamId: string, folder = stateRoot): SessionStore {
+    const dir = sessionDir(stateRoot, id);
     mkdirSync(dir, { recursive: true });
     const now = new Date().toISOString();
     const store = new SessionStore(dir, {
       id,
       teamId,
-      workspace,
+      workspace: folder,
       createdAt: now,
       updatedAt: now,
     });
@@ -171,12 +180,16 @@ function readRecord(dir: string): SessionRecord | undefined {
   }
 }
 
-/** Every stored session for this workspace, most recently used first. */
-export function listSessionRecords(workspace: string): SessionRecord[] {
-  const root = sessionsDir(workspace);
+/**
+ * Every stored session under `stateRoot`, most recently used first. With `folder`, only those that
+ * worked in that folder: each folder sees its own sessions, not the whole store.
+ */
+export function listSessionRecords(stateRoot: string, folder?: string): SessionRecord[] {
+  const root = sessionsDir(stateRoot);
   if (!existsSync(root)) return [];
   const records = readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .flatMap((entry) => readRecord(join(root, entry.name)) ?? []);
+    .flatMap((entry) => readRecord(join(root, entry.name)) ?? [])
+    .filter((record) => folder === undefined || resolve(record.workspace) === resolve(folder));
   return records.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
 }

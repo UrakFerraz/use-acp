@@ -8,7 +8,7 @@
  * reports it when the turn ends. In "ask" mode the bridge then asks the client, and if the
  * user allows it, retries the turn once with permissions skipped.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -32,6 +32,7 @@ import {
   type SetSessionConfigOptionResponse,
   type ToolKind,
 } from "@agentclientprotocol/sdk";
+import { sessionFolder } from "../lib/workspace-path.ts";
 import { AgyProcess, listModels } from "./agy-process.ts";
 import { listConversations, readTranscript, transcriptToSessionUpdates } from "./history.ts";
 import {
@@ -139,7 +140,9 @@ class AgyAgent implements Agent {
   }
 
   async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
-    return { sessions: await listConversations(this.#workspaceFor(params.cwd ?? process.cwd())) };
+    // Listing only filters, so a folder that has gone away just has no sessions rather than failing
+    const folder = params.cwd ? resolve(params.cwd) : resolve(this.#workspace ?? process.cwd());
+    return { sessions: await listConversations(folder) };
   }
 
   async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
@@ -241,8 +244,16 @@ class AgyAgent implements Agent {
     session?.turn?.cancel();
   }
 
+  /**
+   * Where a session runs: the `cwd` the client sent, which must be an existing folder. The
+   * `--workspace` flag is only the default for a client that sends none.
+   */
   #workspaceFor(cwd: string): string {
-    return resolve(this.#workspace && existsSync(this.#workspace) ? this.#workspace : cwd);
+    try {
+      return sessionFolder(cwd, this.#workspace);
+    } catch (error) {
+      throw RequestError.invalidParams({ cwd }, (error as Error).message);
+    }
   }
 
   #createSession(cwd: string, conversationId: string | undefined): Session {

@@ -38,6 +38,7 @@ import {
 import { type BaseMessage, HumanMessage } from "@langchain/core/messages";
 import { TEAMMATE_META_KEY } from "../lib/teammates.ts";
 import { TIMING_META_KEY } from "../lib/timing-meta.ts";
+import { sessionFolder } from "../lib/workspace-path.ts";
 import { Team } from "./agent.ts";
 import { supervisorModelName } from "./config.ts";
 import {
@@ -156,39 +157,48 @@ class TeamsAgent implements Agent {
 
   async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
     const workspace = this.#workspaceFor(params.cwd);
+    const stateRoot = this.#stateRoot(workspace);
     const id = randomUUID();
     const session: Session = {
       id,
       workspace,
-      notesDir: sessionDir(workspace, id),
+      notesDir: sessionDir(stateRoot, id),
       team: TEAMS[0],
       // Built here so a missing supervisor model is reported now, not mid-turn
-      runner: this.#createRunner(id, TEAMS[0], workspace, sessionDir(workspace, id)),
+      runner: this.#createRunner(id, TEAMS[0], workspace, sessionDir(stateRoot, id)),
       messages: [],
       abort: undefined,
       spend: undefined,
-      store: SessionStore.create(workspace, id, TEAMS[0].id),
+      store: SessionStore.create(stateRoot, id, TEAMS[0].id, workspace),
     };
     this.#sessions.set(id, session);
     return { sessionId: id, configOptions: teamConfigOptions(session.team.id) };
   }
 
   async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
-    const workspace = this.#workspaceFor(params.cwd ?? process.cwd());
+    // Listing only filters, so a folder that has gone away just has no sessions rather than failing.
+    // Without a cwd there is nothing to filter by, and every stored session is listed.
+    const folder = params.cwd ? resolve(params.cwd) : undefined;
+    const stateRoot = this.#stateRoot(folder ?? process.cwd());
     // A session nobody wrote in is noise in the client's list
-    const sessions = listSessionRecords(workspace)
+    const sessions = listSessionRecords(stateRoot, folder)
       .filter((record) => record.title)
-      .map((record) => sessionInfo(record, workspace));
+      .map((record) => sessionInfo(record, record.workspace));
     return { sessions };
   }
 
   async loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
-    const workspace = this.#workspaceFor(params.cwd);
-    const store = SessionStore.open(workspace, params.sessionId);
+    const stateRoot = this.#stateRoot(resolve(params.cwd));
+    const store = SessionStore.open(stateRoot, params.sessionId);
     if (!store) throw RequestError.resourceNotFound(params.sessionId);
 
+    // The session works where it was created. The request's cwd should match, but the record is
+    // the authority: a client that sent another folder must not move a session's team somewhere
+    // else. If that folder has since gone, the client's cwd is the fallback.
+    const recorded = store.record.workspace;
+    const workspace = existsSync(recorded) ? resolve(recorded) : this.#workspaceFor(params.cwd);
     const team = teamById(store.record.teamId) ?? TEAMS[0];
-    const notesDir = sessionDir(workspace, params.sessionId);
+    const notesDir = sessionDir(stateRoot, params.sessionId);
     this.#sessions.get(params.sessionId)?.runner.close();
     const session: Session = {
       id: params.sessionId,
@@ -524,8 +534,25 @@ class TeamsAgent implements Agent {
     return this.#connection.sessionUpdate({ sessionId, update }).catch(() => {});
   }
 
+  /**
+   * The folder the team works in: the `cwd` the client sent, which must be an existing folder.
+   * `--workspace` is only the default for a client that sends none.
+   */
   #workspaceFor(cwd: string): string {
-    return resolve(this.#workspace && existsSync(this.#workspace) ? this.#workspace : cwd);
+    try {
+      return sessionFolder(cwd, this.#workspace);
+    } catch (error) {
+      throw RequestError.invalidParams({ cwd }, (error as Error).message);
+    }
+  }
+
+  /**
+   * Where sessions are stored (`<root>/.teams/<id>`). It is the launch workspace, not the folder
+   * being worked in, so picking a project folder does not scatter `.teams/` through it. Without
+   * the flag it falls back to the folder itself, as it always did.
+   */
+  #stateRoot(folder: string): string {
+    return resolve(this.#workspace && existsSync(this.#workspace) ? this.#workspace : folder);
   }
 
   shutdown() {

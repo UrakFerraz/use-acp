@@ -148,7 +148,7 @@ npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007
 
 The `agy` CLI has no ACP mode, so `demo/agy-acp` bridges ACP to its headless stream-json mode (`agy -p= --input-format stream-json --output-format stream-json`). It uses the login you already have in `agy`, so there's no Google Cloud project or API key to set up; run `agy` once in a terminal first if you haven't signed in. It needs Node 22.18 or later, which runs the `.ts` files directly.
 
-- **Workspace:** agy runs its tools in `--workspace` (passed to agy as `--add-dir`). Without that flag it works in the `cwd` the client sends.
+- **Workspace:** agy works in the `cwd` the client sends, which must be an absolute path to an existing folder (the demo's Workspace Folder field). `--workspace` is only the default for a client that sends none. Sessions are listed per folder.
 - **Models:** the bridge lists `agy models`. They encode effort in the model id (`gemini-3.1-pro-high`), and the demo shows them as a model select plus an effort slider.
 - **Permissions:** headless agy can't prompt. It skips any action its rules don't allow and reports it when the turn ends. In the default Ask mode, the bridge then shows a permission request, and if you allow it, retries the turn once with permissions skipped. So you approve per turn, not per tool call. The Accept edits and Bypass permissions modes avoid the round trip, and Plan mode never edits.
 - **Cancel:** stream-json has no cancel message, so cancel stops the agy process. The next prompt resumes the same conversation.
@@ -184,6 +184,9 @@ so a new team continues the work.
 - **Supervisor model:** the OpenAI-compatible gateway opencode is configured with, read from
   `~/.config/opencode/opencode.jsonc`. `TEAMS_BASE_URL`, `TEAMS_API_KEY` and `TEAMS_MODEL`
   override it, so no cloud key is needed.
+- **Folders:** a team works in the `cwd` the client sends (absolute, existing), and its members run there
+  too. Its own session files stay under the launch workspace's `.teams/`, not inside your project, and
+  each session remembers its folder, so the session list shows only that folder's sessions.
 - **Without the demo:** `node demo/teams-acp/cli.ts --team pair "your prompt"` runs a team in
   the terminal.
 - **GEO Audit team:** five specialists (AI visibility, platform, technical, content, schema)
@@ -191,7 +194,7 @@ so a new team continues the work.
   [geo-seo-claude](https://github.com/zubair-trabzada/geo-seo-claude) skills and subagents
   installed in Claude Code, so all five members are Claude Code sessions. The composite score
   uses that toolkit's weights, computed by a tool rather than by the model, and the report is
-  saved as `GEO-AUDIT-REPORT.md` in the workspace. All five members run on **Sonnet at medium
+  saved as `GEO-AUDIT-REPORT.md` in the folder the session works in. All five members run on **Sonnet at medium
   effort** (`model` / `effort` on each member in `demo/teams-acp/teams.ts`), since a five-way
   fan-out on a larger model costs far more for little gain. Each member logs the model and
   effort it ended up on to stderr when it connects.
