@@ -223,3 +223,49 @@ tests. Both passed, which is why they were easy to leave.
 `/api/fs/*` lets the demo browse folder names on the machine. It is safe for a local demo because the
 backend binds to `127.0.0.1` and returns only folder names, but it should not be exposed beyond
 loopback without authentication.
+
+---
+
+## A folder per agent
+
+Changing the folder for one agent used to change it for all of them, because the page kept a single
+`cwd`. Each agent now keeps its own. Planned on Opus 5, executed on Sonnet 5 at medium effort, in
+three commits.
+
+### What changed
+
+- **Storage.** The selected folder is a map by agent id under `acp-demo:cwd-by-agent`
+  (`readStoredFolders`, `storeFolders`, `folderFor` in `demo/lib/workspace-folder.ts`). An agent with
+  no entry falls back to the single folder saved under the old `acp-demo:cwd` key, so nothing is lost
+  on upgrade. Recent folders stay shared: a folder picked for one agent is a one-click chip for the others.
+- **Only the folder field writes the map.** Switching agents, reconnecting, reloading and resuming
+  only read it. `setCwdFor` is called from one place, the sidebar's `onCwdChange`, bound to the
+  selected agent at render time.
+- **Resume.** `resumeFolder` decides which folder a resume sends: the session's own, else the folder
+  picked for the agent that owns the session, never whichever agent is selected now.
+- **Session listing** uses the folder of the agent the connection belongs to, not the selected one,
+  for the same reason as problem #5 above: the connection lags the selection during a switch.
+- **The field is remounted per agent** and labelled with the agent's name. On unmount it drops a
+  check still in flight and reports `checking = false`, so New session is not left held.
+
+### Verified live (headless Chrome, Claude Code and OpenCode running)
+
+- Claude Code at `demo/` and OpenCode at `src/`: switching back and forth shows each agent's own
+  folder, and both survive a reload. A new agent starts at the legacy folder, not another agent's.
+- Visiting OpenCode, and resuming a Claude session from the sidebar, left both stored folders unchanged.
+- After a reload, a stored Claude session is listed, resumes with the header naming `demo/`, and the
+  agent answers that its working directory is `/home/urak/dev/use-acp/demo`.
+- With only the old `acp-demo:cwd` key, both agents show that folder.
+- A half-typed path does not follow to the next agent, the label names the agent, and New session is
+  not held after switching.
+
+### Not verified
+
+- Resuming from the Observability dashboard: it calls the same `handleResumeSession`, but was not clicked.
+- The unmount cleanup with a check genuinely in flight: the backend answered before the switch, so the
+  path was applied to the agent it was typed for. The cleanup is reasoned, not exercised.
+- OpenCode answering its working directory: its header showed `src/`, but the answer check matched the
+  header text too, so it proves the header, not the agent.
+- The keep-alive reconnect path, and Gemini, Codex, agy, Teams and Custom.
+- After switching agents, "the last session is restored automatically" did not happen in the run
+  (the header read "No active session"). Not checked whether it did before this change.
