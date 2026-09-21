@@ -1,0 +1,23 @@
+name: use-acp
+services:
+  observability-db:
+    image: postgres:17-alpine
+    container_name: use-acp-observability-db
+    environment:
+      POSTGRES_USER: ${OBSERVABILITY_DB_USER:-acp}
+      POSTGRES_PASSWORD: ${OBSERVABILITY_DB_PASSWORD:-acp}
+      POSTGRES_DB: ${OBSERVABILITY_DB_NAME:-acp_observability}
+    ports:
+      # Loopback only, not the LAN. 5432, 5433 and 54320 are taken by other local stacks.
+      - "127.0.0.1:${OBSERVABILITY_DB_PORT:-5434}:5432"
+    volumes:
+      - observability-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  observability-db-data:
