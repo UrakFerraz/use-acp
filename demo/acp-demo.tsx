@@ -27,7 +27,14 @@ import { mergeSessionView } from "@/lib/observability-merge";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
-import { readStoredFolder, sameFolder, storeFolder } from "@/lib/workspace-folder";
+import {
+  folderFor,
+  readStoredFolder,
+  readStoredFolders,
+  resumeFolder,
+  sameFolder,
+  storeFolders,
+} from "@/lib/workspace-folder";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
 import { openTurnIndex } from "../src/state/timing.js";
 import type { SessionId } from "../src/state/types.js";
@@ -116,18 +123,26 @@ function AcpDemo() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authPendingMethodId, setAuthPendingMethodId] = useState<string | null>(null);
 
-  // Where agents work. Only ever set to a folder the picker has checked.
-  const [cwd, setCwd] = useState(() => readStoredFolder());
+  // Where each agent works, by agent id. Only ever set to a folder the picker has checked, and only
+  // by an explicit pick in that agent's field: switching, reconnecting and resuming just read it.
+  const [cwdByAgent, setCwdByAgent] = useState(() => readStoredFolders());
+  // What an agent with no folder of its own uses: the single folder saved before there was one each
+  const [legacyFolder] = useState(() => readStoredFolder());
+  const setCwdFor = useCallback((agentId: string, path: string) => {
+    setCwdByAgent((prev) => ({ ...prev, [agentId]: path }));
+  }, []);
+  const cwdByAgentRef = useRef(cwdByAgent);
   // A typed folder is verified before it applies; a session started meanwhile would use the old one
   const [folderChecking, setFolderChecking] = useState(false);
+  // Get current agent config
+  const selectedAgent = AGENT_CONFIGS.find((a) => a.id === selectedAgentId) || AGENT_CONFIGS[0];
+  const cwd = folderFor(cwdByAgent, selectedAgentId, legacyFolder);
   const cwdRef = useRef(cwd);
   useEffect(() => {
     cwdRef.current = cwd;
-    storeFolder(cwd);
-  }, [cwd]);
-
-  // Get current agent config
-  const selectedAgent = AGENT_CONFIGS.find((a) => a.id === selectedAgentId) || AGENT_CONFIGS[0];
+    cwdByAgentRef.current = cwdByAgent;
+    storeFolders(cwdByAgent);
+  }, [cwd, cwdByAgent]);
   const wsUrl = selectedAgent?.id === "custom" ? customWsUrl : selectedAgent?.wsUrl;
 
   const liveSessionIds = liveSessionIdsByAgent[selectedAgentId] ?? EMPTY_SESSION_SET;
@@ -237,7 +252,8 @@ function AcpDemo() {
     if (!owner || !liveCapabilitiesByAgent[owner.id]?.sessionCapabilities?.list) return;
 
     let cancelled = false;
-    const folder = cwd;
+    // The folder of the agent this connection belongs to, which lags the selected agent in a switch
+    const folder = folderFor(cwdByAgent, owner.id, legacyFolder);
     const sync = async () => {
       const stored: SessionInfo[] = [];
       let cursor: string | null | undefined;
@@ -273,7 +289,7 @@ function AcpDemo() {
     return () => {
       cancelled = true;
     };
-  }, [acp, cwd, liveCapabilitiesByAgent]);
+  }, [acp, cwdByAgent, legacyFolder, liveCapabilitiesByAgent]);
 
   const markSessionLive = useCallback((agentId: string, sessionId: string) => {
     setLiveSessionIdsByAgent((prev) => {
@@ -300,12 +316,23 @@ function AcpDemo() {
       }
       // The agent replays the whole conversation while loading, so drop the stale copy first (timeline only)
       clearTimeline(sessionId as SessionId);
-      // The folder the session was created in, not the one selected now
-      const folder = sessionsRef.current.find((s) => s.id === sessionId)?.cwd ?? cwdRef.current;
+      // The folder the session was created in, not the one selected now. Reads only.
+      const session = sessionsRef.current.find((s) => s.id === sessionId);
+      const folder = session
+        ? resumeFolder(session, cwdByAgentRef.current, legacyFolder)
+        : folderFor(cwdByAgentRef.current, selectedAgentId, legacyFolder);
       await acp.loadSession({ sessionId, cwd: folder, mcpServers: [] });
       markSessionLive(selectedAgentId, sessionId);
     },
-    [acp, liveSessionIds, liveCapabilities, clearTimeline, markSessionLive, selectedAgentId],
+    [
+      acp,
+      liveSessionIds,
+      liveCapabilities,
+      clearTimeline,
+      markSessionLive,
+      selectedAgentId,
+      legacyFolder,
+    ],
   );
 
   const [executeNewSession, isCreatingSession, newSessionError] = useAsync(
@@ -733,7 +760,7 @@ function AcpDemo() {
         customWsUrl={customWsUrl}
         onCustomWsUrlChange={setCustomWsUrl}
         cwd={cwd}
-        onCwdChange={setCwd}
+        onCwdChange={(path) => setCwdFor(selectedAgentId, path)}
         onCwdCheckingChange={setFolderChecking}
         wsUrl={wsUrl}
         connectionState={connectionState}
