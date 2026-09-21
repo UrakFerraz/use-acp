@@ -4,9 +4,11 @@ import {
   type AgyStep,
   addUsage,
   buildArgs,
+  busyMessage,
   configOptions,
   finishedWithoutOutput,
   isAuthError,
+  isBusyError,
   parseEvent,
   parseModels,
   stepTiming,
@@ -173,6 +175,39 @@ describe("isAuthError", () => {
   it("matches sign-in failures", () => {
     expect(isAuthError("Print mode: not authenticated")).toBe(true);
     expect(isAuthError("model quota exceeded")).toBe(false);
+  });
+});
+
+describe("isBusyError", () => {
+  const logged =
+    "Our servers are experiencing high traffic right now, please try again in a minute. (UNAVAILABLE (code 503): No capacity available for model gpt-oss-120b-medium on the server)";
+
+  it("matches a model with no capacity, as agy reports it", () => {
+    expect(isBusyError(logged)).toBe(true);
+    expect(isBusyError("503 Service Unavailable")).toBe(true);
+    expect(isBusyError("UNAVAILABLE")).toBe(true);
+    expect(isBusyError("The model is overloaded")).toBe(true);
+  });
+
+  it("leaves sign-in and ordinary failures alone", () => {
+    expect(isBusyError("Print mode: not authenticated")).toBe(false);
+    expect(isBusyError("agy exited with code 1 mid-turn")).toBe(false);
+    expect(isBusyError(undefined)).toBe(false);
+  });
+
+  it("is checked first: a busy text that mentions tokens is not a sign-in failure", () => {
+    const busy = "UNAVAILABLE (code 503): no capacity for 120000 tokens per minute";
+    expect(isAuthError(busy)).toBe(true);
+    expect(isBusyError(busy)).toBe(true);
+  });
+});
+
+describe("busyMessage", () => {
+  it("names the model, or says the model when unknown", () => {
+    expect(busyMessage("GPT-OSS 120B (Medium)")).toBe(
+      "Antigravity: GPT-OSS 120B (Medium) is busy right now. Try again in a minute, or pick another model.",
+    );
+    expect(busyMessage(undefined)).toContain("Antigravity: the model is busy");
   });
 });
 

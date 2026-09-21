@@ -346,6 +346,23 @@ export function approvalMessage(denied: AgyDeniedAction[]): string {
   return `${APPROVAL_MESSAGE_PREFIX} (${names}). Retry them and continue the task.`;
 }
 
+// Google's side had no room for the model just then: agy's own text for it reads
+// "Our servers are experiencing high traffic… (UNAVAILABLE (code 503): No capacity available…)"
+const BUSY_ERROR = /\b503\b|UNAVAILABLE|no capacity|high traffic|overloaded/i;
+
+/**
+ * Whether a failed turn failed because the model was busy, not because anything is wrong. Check
+ * it before {@link isAuthError}, whose pattern matches "token" and so takes quota texts for it.
+ */
+export function isBusyError(message: string | undefined): boolean {
+  return message !== undefined && BUSY_ERROR.test(message);
+}
+
+/** What to tell the user when the model is busy: nothing to fix, only to wait or switch. */
+export function busyMessage(modelName: string | undefined): string {
+  return `Antigravity: ${modelName ?? "the model"} is busy right now. Try again in a minute, or pick another model.`;
+}
+
 const AUTH_ERROR = /auth|sign.?in|log.?in|credential|token/i;
 
 export function isAuthError(message: string | undefined): boolean {

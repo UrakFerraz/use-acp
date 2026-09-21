@@ -41,9 +41,11 @@ import {
   type AgyResult,
   addUsage,
   approvalMessage,
+  busyMessage,
   configOptions,
   finishedWithoutOutput,
   isAuthError,
+  isBusyError,
   isMode,
   MODE_CONFIG_ID,
   MODEL_CONFIG_ID,
@@ -216,13 +218,19 @@ class AgyAgent implements Agent {
     if (result === "cancelled") return { stopReason: "cancelled" };
     if (result.status !== "SUCCESS") {
       const message = result.error || `agy ended the turn with status ${result.status}`;
+      console.error(`[agy-acp] turn failed: ${message}`);
+      // The reason is the error's message, not its data: the page shows the message as the toast
+      // and records it as the turn's error, where a generic "Internal error" says nothing
+      if (isBusyError(message)) {
+        throw new RequestError(-32603, busyMessage(await this.#modelName(session)));
+      }
       if (isAuthError(message)) {
         throw RequestError.authRequired(
           { message },
           "Sign in to Antigravity by running `agy` in a terminal",
         );
       }
-      throw RequestError.internalError({ message });
+      throw new RequestError(-32603, message);
     }
     return {
       stopReason: "end_turn",
@@ -276,10 +284,21 @@ class AgyAgent implements Agent {
     return session;
   }
 
+  // The model the session runs on: the one picked, else the process's, else agy's own setting
+  #modelId(session: Session, models: AgyModel[]): string | undefined {
+    return session.model ?? session.process?.model ?? settingsModelId(models);
+  }
+
   async #configOptions(session: Session) {
     const models = await this.#models;
-    const model = session.model ?? session.process?.model ?? settingsModelId(models);
-    return configOptions(session.mode, models, model);
+    return configOptions(session.mode, models, this.#modelId(session, models));
+  }
+
+  /** The session's model as agy names it, e.g. "GPT-OSS 120B (Medium)" */
+  async #modelName(session: Session): Promise<string | undefined> {
+    const models = await this.#models;
+    const id = this.#modelId(session, models);
+    return models.find((m) => m.id === id)?.name ?? id;
   }
 
   #notify(session: Session, update: Parameters<AgentSideConnection["sessionUpdate"]>[0]["update"]) {
@@ -370,9 +389,7 @@ class AgyAgent implements Agent {
           }
         };
         void child.exited.then((code) =>
-          rejectResult(
-            RequestError.internalError({ message: `agy exited with code ${code} mid-turn` }),
-          ),
+          rejectResult(new RequestError(-32603, `agy exited with code ${code} mid-turn`)),
         );
       });
       // After a cancel nothing awaits it, and agy's exit would reject it unhandled
