@@ -23,6 +23,7 @@ import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowl
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
 import { getObservabilityReporter } from "@/lib/observability-api";
 import { agentForUrl, toObservabilityEvents } from "@/lib/observability-events";
+import { mergeSessionView } from "@/lib/observability-merge";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
@@ -31,6 +32,7 @@ import { openTurnIndex } from "../src/state/timing.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
 import { NotificationTimeline } from "./components/timeline-components.js";
+import { useSessionHistory } from "./hooks/use-session-history.js";
 import { TEAM_CONFIG_ID, TEAMS } from "./teams-acp/teams.ts";
 
 // ACP's auth_required error code
@@ -619,6 +621,14 @@ function AcpDemo() {
     if (actionError) toast.error(prettyError(actionError));
   }, [actionError]);
 
+  // The sheet shows this session's saved history joined, by turn id, to what this tab holds, so a
+  // reload keeps the turns that came before it
+  const { history: savedHistory } = useSessionHistory(activeSessionId);
+  const observed = useMemo(
+    () => mergeSessionView(savedHistory, { sessionUsage, turnUsages, turnTimings }),
+    [savedHistory, sessionUsage, turnUsages, turnTimings],
+  );
+
   const isConnected = connectionState.status === "connected" && !!acp;
   // The hook already narrows turnTimings to the active session
   const isAgentWorking = activeSessionId ? openTurnIndex(turnTimings) !== -1 : false;
@@ -745,10 +755,10 @@ function AcpDemo() {
                 activeSessionId && clearNotifications(activeSessionId as SessionId)
               }
               canClearChat={!!activeSessionId}
-              hasActivity={notifications.length > 0}
-              sessionUsage={sessionUsage}
-              turnUsages={turnUsages}
-              turnTimings={turnTimings}
+              hasActivity={notifications.length > 0 || observed.turnTimings.length > 0}
+              sessionUsage={observed.sessionUsage}
+              turnUsages={observed.turnUsages}
+              turnTimings={observed.turnTimings}
               sessionId={activeSessionId}
               onOpenDashboard={() => setActiveView("observability")}
             />
