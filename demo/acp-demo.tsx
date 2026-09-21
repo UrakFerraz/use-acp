@@ -134,6 +134,15 @@ function AcpDemo() {
   const cwdByAgentRef = useRef(cwdByAgent);
   // A typed folder is verified before it applies; a session started meanwhile would use the old one
   const [folderChecking, setFolderChecking] = useState(false);
+  // Every agent's folder, for its card
+  const folderByAgent = useMemo(
+    () =>
+      Object.fromEntries(
+        AGENT_CONFIGS.map((a) => [a.id, folderFor(cwdByAgent, a.id, legacyFolder)]),
+      ),
+    [cwdByAgent, legacyFolder],
+  );
+
   // Get current agent config
   const selectedAgent = AGENT_CONFIGS.find((a) => a.id === selectedAgentId) || AGENT_CONFIGS[0];
   const cwd = folderFor(cwdByAgent, selectedAgentId, legacyFolder);
@@ -760,6 +769,7 @@ function AcpDemo() {
         customWsUrl={customWsUrl}
         onCustomWsUrlChange={setCustomWsUrl}
         cwd={cwd}
+        folderByAgent={folderByAgent}
         onCwdChange={(path) => setCwdFor(selectedAgentId, path)}
         onCwdCheckingChange={setFolderChecking}
         wsUrl={wsUrl}

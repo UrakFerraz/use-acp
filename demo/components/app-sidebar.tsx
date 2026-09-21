@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useAcpStore } from "use-acp";
+import { AgentCard, type AgentStatus } from "@/components/agent-card";
+import { AgentConfigDialog } from "@/components/agent-config-dialog";
 import { ModeToggle } from "@/components/mode-toggle";
 import { type ConfigValue, ModelSettings } from "@/components/model-settings";
 import { TeamSelector } from "@/components/team-selector";
@@ -36,15 +37,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Sidebar,
   SidebarContent,
@@ -66,6 +58,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { WorkspaceFolder } from "@/components/workspace-folder";
 import type { AgentConfig, Session } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { useAcpStore } from "../../src/state/atoms.js";
 import { openTurnIndex } from "../../src/state/timing.js";
 import type { ConnectionState, SessionId } from "../../src/state/types.js";
 import type { TeamSpec } from "../teams-acp/teams.ts";
@@ -100,34 +93,6 @@ export interface ModelSettingsProps {
   isUpdating: boolean;
 }
 
-function AgentStatusDot({
-  isLive,
-  isWaiting,
-  hasOpenTurn,
-}: {
-  isLive: boolean;
-  isWaiting: boolean;
-  hasOpenTurn: boolean;
-}) {
-  if (isWaiting) {
-    return (
-      <span
-        className="size-2 shrink-0 rounded-full bg-amber-500 animate-pulse"
-        title="Waiting for permission"
-      />
-    );
-  }
-  if (hasOpenTurn) {
-    return <Spinner className="size-2.5 shrink-0 text-primary" />;
-  }
-  if (isLive) {
-    return <span className="size-2 shrink-0 rounded-full bg-emerald-500" title="Connected" />;
-  }
-  return (
-    <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" title="Not connected" />
-  );
-}
-
 export function AppSidebar({
   agents,
   selectedAgent,
@@ -146,6 +111,7 @@ export function AppSidebar({
   pendingPermissionUrls = [],
   allSessions = [],
   cwd,
+  folderByAgent,
   onCwdChange,
   onCwdCheckingChange,
 }: {
@@ -175,6 +141,8 @@ export function AppSidebar({
   pendingPermissionUrls?: string[];
   allSessions?: Session[];
   cwd: string;
+  /** Each agent's workspace folder, for its card */
+  folderByAgent: Record<string, string>;
   onCwdChange: (cwd: string) => void;
   onCwdCheckingChange?: (checking: boolean) => void;
 }) {
@@ -183,10 +151,16 @@ export function AppSidebar({
   const connections = useAcpStore((s) => s.connections);
   const turnTimings = useAcpStore((s) => s.turnTimings);
 
-  const backgroundLiveAgents = agents.filter((agent) => {
-    if (agent.id === selectedAgent.id) return false;
-    const agentUrl = agent.id === "custom" ? customWsUrl : agent.wsUrl;
-    return connections[agentUrl]?.state.status === "connected";
+  const [configAgentId, setConfigAgentId] = useState<string | null>(null);
+  const configAgent = agents.find((agent) => agent.id === configAgentId) ?? null;
+
+  const urlOf = (agent: AgentConfig) => (agent.id === "custom" ? customWsUrl : agent.wsUrl);
+  const statusOf = (agent: AgentConfig): AgentStatus => ({
+    isLive: connections[urlOf(agent)]?.state.status === "connected",
+    isWaiting: pendingPermissionUrls.includes(urlOf(agent)),
+    hasOpenTurn: allSessions.some(
+      (s) => s.agentId === agent.id && openTurnIndex(turnTimings[s.id as SessionId] ?? []) !== -1,
+    ),
   });
 
   return (
@@ -241,108 +215,26 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupLabel>Agent</SidebarGroupLabel>
           <SidebarGroupContent className="space-y-3 px-2">
-            <Select value={selectedAgent.id} onValueChange={onAgentChange}>
-              <SelectTrigger id="agentSelect" className="w-full bg-background" aria-label="Agent">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {agents.map((agent) => {
-                  const agentWs = agent.id === "custom" ? customWsUrl : agent.wsUrl;
-                  const isLive = connections[agentWs]?.state.status === "connected";
-                  const isWaiting = pendingPermissionUrls.includes(agentWs);
-                  const hasOpenTurn = allSessions.some(
-                    (s) =>
-                      s.agentId === agent.id &&
-                      openTurnIndex(turnTimings[s.id as SessionId] ?? []) !== -1,
-                  );
-                  return (
-                    <SelectItem key={agent.id} value={agent.id}>
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 truncate">
-                          <AgentStatusDot
-                            isLive={isLive}
-                            isWaiting={isWaiting}
-                            hasOpenTurn={hasOpenTurn}
-                          />
-                          <span className="truncate">{agent.name}</span>
-                        </span>
-                        {isLive && agent.id !== selectedAgent.id && (
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="ghost"
-                            className="ml-auto h-5 px-1 text-[11px] text-muted-foreground hover:text-destructive"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              e.preventDefault();
-                              onDisconnect(agentWs);
-                            }}
-                          >
-                            Disconnect
-                          </Button>
-                        )}
-                      </div>
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-
-            {backgroundLiveAgents.length > 0 && (
-              <div className="space-y-1 pt-1">
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  Background connections
-                </p>
-                {backgroundLiveAgents.map((agent) => {
-                  const agentWs = agent.id === "custom" ? customWsUrl : agent.wsUrl;
-                  const isWaiting = pendingPermissionUrls.includes(agentWs);
-                  const hasOpenTurn = allSessions.some(
-                    (s) =>
-                      s.agentId === agent.id &&
-                      openTurnIndex(turnTimings[s.id as SessionId] ?? []) !== -1,
-                  );
-                  return (
-                    <div
-                      key={agent.id}
-                      className="flex items-center justify-between rounded px-1 py-0.5 text-xs"
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5 truncate">
-                        <AgentStatusDot
-                          isLive={true}
-                          isWaiting={isWaiting}
-                          hasOpenTurn={hasOpenTurn}
-                        />
-                        <span className="truncate text-muted-foreground">{agent.name}</span>
-                      </span>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
-                        onClick={() => onDisconnect(agentWs)}
-                      >
-                        Disconnect
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {selectedAgent.id === "custom" && (
-              <div className="space-y-1.5">
-                <Label htmlFor="wsUrl" className="text-xs">
-                  WebSocket URL
-                </Label>
-                <Input
-                  id="wsUrl"
-                  value={customWsUrl}
-                  onChange={(e) => onCustomWsUrlChange(e.target.value)}
-                  placeholder="ws://localhost:8000/message"
-                  className="bg-background font-mono text-xs"
-                />
-              </div>
-            )}
+            <div className="space-y-1.5">
+              {agents.map((agent) => {
+                const status = statusOf(agent);
+                const selected = agent.id === selectedAgent.id;
+                return (
+                  <AgentCard
+                    key={agent.id}
+                    agent={agent}
+                    selected={selected}
+                    status={status}
+                    folder={folderByAgent[agent.id] ?? cwd}
+                    onSelect={() => onAgentChange(agent.id)}
+                    onConfigure={() => setConfigAgentId(agent.id)}
+                    onDisconnect={
+                      status.isLive && !selected ? () => onDisconnect(urlOf(agent)) : undefined
+                    }
+                  />
+                );
+              })}
+            </div>
 
             <WorkspaceFolder
               // Remounted per agent, so a draft, an error or a check in flight never carries over
@@ -352,10 +244,6 @@ export function AppSidebar({
               onApply={onCwdChange}
               onCheckingChange={onCwdCheckingChange}
             />
-
-            <p className="truncate font-mono text-xs text-muted-foreground" title={wsUrl}>
-              {wsUrl}
-            </p>
 
             {modelSettings && (
               <>
@@ -433,6 +321,13 @@ export function AppSidebar({
         <RunCommand agent={selectedAgent} />
       </SidebarFooter>
       <SidebarRail />
+      <AgentConfigDialog
+        agent={configAgent}
+        wsUrl={configAgent ? urlOf(configAgent) : wsUrl}
+        customWsUrl={customWsUrl}
+        onCustomWsUrlChange={onCustomWsUrlChange}
+        onClose={() => setConfigAgentId(null)}
+      />
     </Sidebar>
   );
 }
