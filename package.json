@@ -25,7 +25,8 @@
     "pre-commit": "lint-staged",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
-    "db:psql": "docker compose exec observability-db psql -U acp -d acp_observability"
+    "db:psql": "docker compose exec observability-db psql -U acp -d acp_observability",
+    "backend:dev": "pnpm --filter use-acp-backend dev"
   },
   "keywords": [
     "acp",

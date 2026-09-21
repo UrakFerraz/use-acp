@@ -1,6 +1,6 @@
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   root: process.env.VITEST ? "." : "demo",
@@ -20,7 +20,13 @@ export default defineConfig({
       reportOnFailure: true,
       reporter: ["text", "html", "json-summary", "json"],
     },
+    // The backend is its own package with its own node-environment config
+    exclude: [...configDefaults.exclude, "backend/**"],
     watch: false,
   },
   base: "/use-acp/",
+  server: {
+    // The observability backend; the browser only ever talks to the dev server's origin
+    proxy: { "/api": "http://127.0.0.1:3010" },
+  },
 });

@@ -4,6 +4,7 @@ minimumReleaseAgeExclude:
   - "@marimo-team/*"
 packages:
   - .
+  - backend
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
 onlyBuiltDependencies: []

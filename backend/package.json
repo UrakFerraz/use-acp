@@ -1,0 +1,25 @@
+{
+  "name": "use-acp-backend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bridge between the observability database and the use-acp frontend",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../.env.local src/server.ts",
+    "start": "node --env-file-if-exists=../.env.local src/server.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "pg": "^8.23.0",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "24.12.0",
+    "@types/pg": "^8.23.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}
