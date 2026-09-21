@@ -9,6 +9,7 @@ export const DEFAULT_FOLDER = "/tmp";
 export const MAX_RECENT_FOLDERS = 5;
 
 const FOLDER_KEY = "acp-demo:cwd";
+const FOLDERS_KEY = "acp-demo:cwd-by-agent";
 const RECENT_KEY = "acp-demo:recent-cwds";
 
 // ---------------------------------------------------------------------------
@@ -125,6 +126,53 @@ export function storeFolder(path: string, store: Store | null = defaultStore()):
   try {
     store?.setItem(FOLDER_KEY, path);
   } catch {}
+}
+
+/** Each agent's own folder, by agent id. Anything not an absolute path is dropped. */
+export function readStoredFolders(store: Store | null = defaultStore()): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(store?.getItem(FOLDERS_KEY) ?? "{}");
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const folders: Record<string, string> = {};
+    for (const [agentId, path] of Object.entries(parsed)) {
+      if (typeof path === "string" && path.startsWith("/"))
+        folders[agentId] = normalizeFolder(path);
+    }
+    return folders;
+  } catch {
+    return {};
+  }
+}
+
+export function storeFolders(
+  folders: Record<string, string>,
+  store: Store | null = defaultStore(),
+): void {
+  try {
+    store?.setItem(FOLDERS_KEY, JSON.stringify(folders));
+  } catch {}
+}
+
+/** The folder picked for an agent; the fallback for one that has none yet. */
+export function folderFor(
+  folders: Record<string, string>,
+  agentId: string,
+  fallback: string,
+): string {
+  return folders[agentId] ?? fallback;
+}
+
+/**
+ * The folder a resume sends: the session's own, since the spec says a loaded session's cwd must
+ * match its creation cwd, else the one picked for the agent that owns it. Reads only, so
+ * resuming never changes any agent's selected folder.
+ */
+export function resumeFolder(
+  session: { cwd?: string; agentId: string },
+  folders: Record<string, string>,
+  fallback: string,
+): string {
+  return session.cwd ?? folderFor(folders, session.agentId, fallback);
 }
 
 export function readRecent(store: Store | null = defaultStore()): string[] {

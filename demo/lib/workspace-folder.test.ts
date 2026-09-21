@@ -5,13 +5,17 @@ import {
   checkResolved,
   DEFAULT_FOLDER,
   displayFolder,
+  folderFor,
   folderName,
   MAX_RECENT_FOLDERS,
   normalizeFolder,
   readRecent,
   readStoredFolder,
+  readStoredFolders,
+  resumeFolder,
   sameFolder,
   storeFolder,
+  storeFolders,
   storeRecent,
   unverifiedFolder,
 } from "./workspace-folder.js";
@@ -192,5 +196,55 @@ describe("storage", () => {
     expect(() => storeRecent(["/x"], throwingStore)).not.toThrow();
     expect(readStoredFolder(null)).toBe(DEFAULT_FOLDER);
     expect(() => storeFolder("/x", null)).not.toThrow();
+  });
+});
+
+describe("a folder per agent", () => {
+  it("round-trips the map", () => {
+    const store = memoryStore();
+    storeFolders({ claude: "/home/u/app", opencode: "/tmp" }, store);
+    expect(readStoredFolders(store)).toEqual({ claude: "/home/u/app", opencode: "/tmp" });
+  });
+
+  it("drops entries that are not absolute paths, and survives bad JSON", () => {
+    const key = "acp-demo:cwd-by-agent";
+    expect(
+      readStoredFolders(memoryStore({ [key]: JSON.stringify({ a: "/ok/", b: "rel", c: 3 }) })),
+    ).toEqual({ a: "/ok" });
+    expect(readStoredFolders(memoryStore({ [key]: "{oops" }))).toEqual({});
+    expect(readStoredFolders(memoryStore({ [key]: "[]" }))).toEqual({});
+    expect(readStoredFolders(memoryStore())).toEqual({});
+  });
+
+  it("never throws when storage is blocked or missing", () => {
+    expect(readStoredFolders(throwingStore)).toEqual({});
+    expect(() => storeFolders({ a: "/x" }, throwingStore)).not.toThrow();
+    expect(() => storeFolders({ a: "/x" }, null)).not.toThrow();
+  });
+
+  it("folderFor falls back for an agent with no folder", () => {
+    expect(folderFor({ a: "/x" }, "a", "/tmp")).toBe("/x");
+    expect(folderFor({ a: "/x" }, "b", "/tmp")).toBe("/tmp");
+  });
+
+  describe("resumeFolder", () => {
+    const folders = { claude: "/work/claude", opencode: "/work/opencode" };
+
+    it("prefers the session's own folder", () => {
+      expect(resumeFolder({ cwd: "/made/here", agentId: "claude" }, folders, "/tmp")).toBe(
+        "/made/here",
+      );
+    });
+
+    it("without one, uses the owning agent's folder, not another's", () => {
+      expect(resumeFolder({ agentId: "claude" }, folders, "/tmp")).toBe("/work/claude");
+      expect(resumeFolder({ agentId: "gemini" }, folders, "/tmp")).toBe("/tmp");
+    });
+
+    it("leaves the map unchanged", () => {
+      const before = structuredClone(folders);
+      resumeFolder({ agentId: "claude" }, folders, "/tmp");
+      expect(folders).toEqual(before);
+    });
   });
 });
