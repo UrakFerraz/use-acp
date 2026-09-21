@@ -112,3 +112,42 @@ Copy this file to `demo/AGENT-CARDS-PLAN.md` and commit it, so the plan lives in
 - The apply-on-new-session effect must run once per created session, and never on a resumed or restored one.
 - A saved model that a later session no longer offers is skipped by `configChangesToApply`, not sent.
 - Agents that report no options (`This agent doesn't offer model settings.`) keep that message in the modal.
+
+---
+
+# Outcome
+
+Built in five local commits on `feat/stay-alive-sessions-persistence` (none pushed), executed on Sonnet 5 at medium effort.
+
+## What was built
+
+- `demo/lib/agent-config.ts`: the pure logic (`withSavedValues`, `configChangesToApply`, `currentModelName`) and storage that never throws, with tests.
+- `AgentCard` and `AgentConfigDialog` replace the dropdown, the Background connections list and the inline folder, WebSocket and model controls. A gear opens the modal without selecting the agent, and a live agent that is not selected shows Disconnect on its card.
+- The modal has three sections: connection (URL editable for Custom, launch command), workspace folder (any agent), and model and effort.
+- Model and effort: for the selected agent with an open session the modal edits that session; for any other case it edits what the agent last offered with the user's picks in place, and those picks are applied right after the agent's next **new** session. A resumed session keeps its own model. An agent that has never opened a session shows the controls disabled with a hint.
+
+## Problems and solutions
+
+1. **The sidebar's status dots were always grey, and had been before this work.** It imported `useAcpStore` from the built `use-acp` package, while the hook writes to the copy under `src/`, so it read a second, empty store. That also made the old Background connections list and the sessions' running spinners dead. Fixed by importing the store from `../../src/state/atoms.js`, as the dashboard already does. Found while checking that Disconnect showed on a live card.
+2. **The first time an agent opened a session, its options were never recorded.** The effect guarded on a ref to the session list and could run a moment before the new session was in the list, with nothing to re-trigger it. Fixed by making the session's owning agent a dependency (state, not a ref), for both the recording and the apply effect. The live check caught it as the placeholder still showing for an agent that had just been used.
+3. **Focus was lost when the modal closed.** With no trigger element Radix has nowhere to return it. It now goes back to that agent's gear.
+4. **A separator overflowed the sidebar by 8px**, giving it a horizontal scrollbar. The sessions separator now has `mx-0`.
+5. **Test-script traps:** clicking by coordinates misses a row that has scrolled out of view (use the element's own click); a session with no messages cannot be reloaded by Claude Code (send one message first); an id prefix shared by two sessions clicked the wrong row.
+
+## Verified live (headless Chrome, Claude Code and OpenCode running)
+
+- A card per agent; clicking selects and highlights; the gear opens that agent's modal without changing the selection; Esc closes it; Custom's URL is editable in its modal; Disconnect shows on a live, non-selected card.
+- A folder set from a non-selected agent's modal changes only that agent's card, is used by its next session's header, survives a reload, and a half-typed path applies nothing when the modal closes.
+- An agent never used shows the disabled placeholder and hint; after a session its options appear.
+- Changing the model live updates the card and is saved for the agent. Picking a model from the modal of a non-selected agent is saved, and that agent's next **new** session starts with it. Resuming an earlier session keeps the model it had.
+- Keyboard: Tab reaches the card and then its gear, Enter opens the modal, Esc closes it with focus back on the gear, Space selects a card.
+- The folder-preservation checks from the previous work, against the cards: switching away and back, disconnecting and reconnecting, and resuming a session leave every agent's folder unchanged, and the resumed session's header names its own folder.
+
+## Not verified
+
+- **The effort slider and fast mode:** the two agents that were running (Claude Code, OpenCode) show only a model select here. The effort-in-model-id path (agy) goes through `splitModelEffort` and `resolveModelEffortChange` as the sidebar did, but agy was not started.
+- **Gemini, Codex, agy, Custom** were only opened as cards and modals, not connected.
+- **The saved choice for a boolean (fast mode)** is covered by unit tests only.
+- **A very narrow sidebar:** overflow was checked at the default width; truncation is by CSS.
+- The Observability dashboard's resume was not clicked; it uses the same `handleResumeSession` as the sidebar.
+- An earlier run of the resume check timed out once (the new-session step, then a stuck "Reopening…" on an empty session) and passed on a rerun; the cause of the one-off was not found.

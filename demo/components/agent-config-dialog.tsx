@@ -1,4 +1,5 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import { useRef } from "react";
 import {
   type ConfigValue,
   ModelSettings,
@@ -50,9 +51,22 @@ export function AgentConfigDialog({
   modelConfig: AgentModelConfig;
   onClose: () => void;
 }) {
+  // The agent is null by the time focus is restored, so remember whose gear opened the dialog
+  const lastAgent = useRef<AgentConfig | null>(null);
+  if (agent) lastAgent.current = agent;
+
   return (
     <Dialog open={agent !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-lg"
+        // Opened from a gear rather than a trigger, so put focus back on that gear
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          document
+            .querySelector<HTMLElement>(`[aria-label="Configure ${lastAgent.current?.name}"]`)
+            ?.focus();
+        }}
+      >
         {agent && (
           <>
             <DialogHeader>

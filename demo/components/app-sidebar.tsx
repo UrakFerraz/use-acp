@@ -277,7 +277,7 @@ export function AppSidebar({
 
         {sessions && (
           <>
-            <SidebarSeparator />
+            <SidebarSeparator className="mx-0" />
             <SessionsGroup agentName={selectedAgent.name} {...sessions} />
           </>
         )}
