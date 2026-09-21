@@ -7,6 +7,10 @@ export interface AgentConfig {
   allowedModels?: string[];
   // Effort levels are sent as model id suffixes (model-low/-medium/-high)
   effortInModelId?: boolean;
+  // Shown in place of the model and effort controls, for an agent with none of its own to pick
+  modelSettingsNote?: string;
+  // Shown under the folder field, when the folder means more than where the agent works
+  workspaceNote?: string;
 }
 
 export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
@@ -49,6 +53,12 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     wsUrl: "ws://localhost:3008/message",
     // A LangChain deep agent that delegates to the agents above; run from the repo root
     command: 'npx -y stdio-to-ws "node demo/teams-acp/index.ts --workspace $PWD" --port 3008',
+    // It reports only which team runs; its models are set elsewhere (demo/teams-acp/config.ts)
+    modelSettingsNote:
+      "A team has no model to pick here. The supervisor's is set where the team is launched (TEAMS_MODEL), and each member runs on its own agent.",
+    // --workspace is where its state lives (demo/teams-acp, #stateRoot), not where it works
+    workspaceNote:
+      "Where the team and its members work. Its notes and session history stay in the folder it was launched from.",
   },
   {
     id: "custom",

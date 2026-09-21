@@ -55,6 +55,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { currentModelName } from "@/lib/agent-config";
 import type { AgentConfig, Session } from "@/lib/agents";
+import { isTeamAgent, singleAgents } from "@/lib/team-selection";
 import { cn } from "@/lib/utils";
 import { useAcpStore } from "../../src/state/atoms.js";
 import { openTurnIndex } from "../../src/state/timing.js";
@@ -154,6 +155,27 @@ export function AppSidebar({
     ),
   });
 
+  // The team agent has its card with the team picker, apart from the single agents
+  const singles = singleAgents(agents);
+  const teamAgent = agents.find(isTeamAgent);
+  const renderCard = (agent: AgentConfig) => {
+    const status = statusOf(agent);
+    const selected = agent.id === selectedAgent.id;
+    return (
+      <AgentCard
+        key={agent.id}
+        agent={agent}
+        selected={selected}
+        status={status}
+        folder={folderByAgent[agent.id] ?? cwd}
+        modelLabel={currentModelName(modelConfigFor(agent.id).options)}
+        onSelect={() => onAgentChange(agent.id)}
+        onConfigure={() => setConfigAgentId(agent.id)}
+        onDisconnect={status.isLive && !selected ? () => onDisconnect(urlOf(agent)) : undefined}
+      />
+    );
+  };
+
   return (
     <Sidebar>
       <SidebarHeader className="border-b">
@@ -206,33 +228,14 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupLabel>Agent</SidebarGroupLabel>
           <SidebarGroupContent className="space-y-3 px-2">
-            <div className="space-y-1.5">
-              {agents.map((agent) => {
-                const status = statusOf(agent);
-                const selected = agent.id === selectedAgent.id;
-                return (
-                  <AgentCard
-                    key={agent.id}
-                    agent={agent}
-                    selected={selected}
-                    status={status}
-                    folder={folderByAgent[agent.id] ?? cwd}
-                    modelLabel={currentModelName(modelConfigFor(agent.id).options)}
-                    onSelect={() => onAgentChange(agent.id)}
-                    onConfigure={() => setConfigAgentId(agent.id)}
-                    onDisconnect={
-                      status.isLive && !selected ? () => onDisconnect(urlOf(agent)) : undefined
-                    }
-                  />
-                );
-              })}
-            </div>
+            <div className="space-y-1.5">{singles.map(renderCard)}</div>
           </SidebarGroupContent>
         </SidebarGroup>
 
         <SidebarGroup>
           <SidebarGroupLabel>Agents Teams</SidebarGroupLabel>
-          <SidebarGroupContent className="px-2">
+          <SidebarGroupContent className="space-y-3 px-2">
+            {teamAgent && renderCard(teamAgent)}
             <TeamSelector {...teamPicker} />
           </SidebarGroupContent>
         </SidebarGroup>

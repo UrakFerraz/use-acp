@@ -108,11 +108,16 @@ export function AgentConfigDialog({
                 onApply={(path) => onFolderApply(agent.id, path)}
                 onCheckingChange={onFolderCheckingChange}
               />
+              {agent.workspaceNote && (
+                <p className="text-xs text-muted-foreground">{agent.workspaceNote}</p>
+              )}
             </section>
 
             <section className="space-y-2" aria-label="Model and effort">
               <h3 className="text-sm font-medium">Model and effort</h3>
-              {modelConfig.options ? (
+              {agent.modelSettingsNote ? (
+                <p className="text-xs text-muted-foreground">{agent.modelSettingsNote}</p>
+              ) : modelConfig.options ? (
                 <>
                   <ModelSettings
                     configOptions={modelConfig.options}

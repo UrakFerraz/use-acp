@@ -52,7 +52,7 @@ export function TeamSelector({
       <p className="text-xs text-muted-foreground">
         {active
           ? (selected?.description ?? "The team answering your prompts.")
-          : "Pick a team to switch from the agent above to the team."}
+          : "Picking a team switches to Agents Teams."}
       </p>
     </div>
   );

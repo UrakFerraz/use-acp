@@ -34,7 +34,7 @@ import { getObservabilityReporter } from "@/lib/observability-api";
 import { agentForUrl, toObservabilityEvents } from "@/lib/observability-events";
 import { mergeSessionView } from "@/lib/observability-merge";
 import { modeFromConfigOptions } from "@/lib/session-mode";
-import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
+import { TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
 import {
   folderFor,
@@ -866,7 +866,7 @@ function AcpDemo() {
       style={{ "--sidebar-width": "20rem" } as React.CSSProperties}
     >
       <AppSidebar
-        agents={singleAgents(AGENT_CONFIGS)}
+        agents={AGENT_CONFIGS}
         selectedAgent={selectedAgent}
         onAgentChange={handleAgentChange}
         teamPicker={{

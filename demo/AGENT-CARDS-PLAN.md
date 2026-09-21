@@ -151,3 +151,23 @@ Built in five local commits on `feat/stay-alive-sessions-persistence` (none push
 - **A very narrow sidebar:** overflow was checked at the default width; truncation is by CSS.
 - The Observability dashboard's resume was not clicked; it uses the same `handleResumeSession` as the sidebar.
 - An earlier run of the resume check timed out once (the new-session step, then a stuck "Reopening…" on an empty session) and passed on a rerun; the cause of the one-off was not found.
+
+## Agents Teams (follow-up)
+
+**Problem:** Agents Teams lost its workspace folder selector. The sidebar was given `singleAgents(AGENT_CONFIGS)`, which removes the team agent because teams are picked in their own group. Before the cards, the folder field followed whichever agent was selected, the team agent included. Once it moved into a per-agent modal, the team agent had no card and so no gear to open one. Its folder data already worked (`folderByAgent` covers every agent, and the teams bridge honours the session's `cwd`); only the way in was missing.
+
+**Fix:** the sidebar now gets every agent and splits them itself (`singleAgents`, `isTeamAgent`). The team agent has a card at the top of the Agents Teams group, above the Team select, using the same `renderCard` as the other agents. Its gear opens the same modal, and the existing lookup finds the team agent without changes. Two optional `AgentConfig` fields keep the dialog generic:
+- `modelSettingsNote` replaces the model and effort controls for the team agent. It reports only which team runs, so the placeholder "Start a session… to choose its model" could never come true. The note says where the team's models are set instead.
+- `workspaceNote` explains that the picked folder is where the team and its members work, while its notes and session history stay in the launch folder (`--workspace`, `#stateRoot`). Otherwise the flag in the launch command looks as if it overrides the picker.
+
+The Team select's hint, "switch from the agent above", now reads "Picking a team switches to Agents Teams", since the card right above it is the team agent itself.
+
+**Verified live** (headless Chrome, with Agents Teams, Claude Code and OpenCode running):
+- **Placement:** the team card is in the Agents Teams group above the Team select, and the Agent group still has only the 6 single agents.
+- **Modal:** it shows both notes and no model controls, placeholder or "Applies to" line.
+- **Folder:** setting the team's folder from the modal, without selecting the team, changed only `teams` in `acp-demo:cwd-by-agent` and only the team card. The selection stayed on Claude Code, and the folder survived a reload.
+- **Keyboard:** Tab goes from the last single agent's gear to the team card, then to its gear.
+- **Team select:** picking a team switched to the team agent and highlighted its card.
+- **Sessions:** a new team session's header named the picked folder, and the picked team ("Pair") was applied to it. Moving the team to `/tmp` hid that session from the list, and moving back showed it again. The other agents' folders were unchanged throughout.
+
+**Not verified:** a full team turn working in the picked folder. Only session creation and the team switch were driven.
