@@ -25,6 +25,7 @@ import { modeFromConfigOptions } from "@/lib/session-mode";
 import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
+import { openTurnIndex } from "../src/state/timing.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
 import { NotificationTimeline } from "./components/timeline-components.js";
@@ -84,6 +85,8 @@ function useAsync<T extends unknown[], R>(
   return [execute, loading, error];
 }
 
+const EMPTY_SESSION_SET = new Set<string>();
+
 function AcpDemo() {
   // Multi-agent state
   const [selectedAgentId, setSelectedAgentId] = useState<string>(AGENT_CONFIGS[0].id);
@@ -94,10 +97,16 @@ function AcpDemo() {
   const [promptText, setPromptText] = useState("");
   const [activeView, setActiveView] = useState<"chat" | "observability">("chat");
   // Sessions only live inside the agent process behind the current connection
-  // (stdio-to-ws spawns a fresh process per WebSocket), so track which ones it knows.
-  const [liveSessionIds, setLiveSessionIds] = useState<Set<string>>(() => new Set());
-  const [liveCapabilities, setLiveCapabilities] = useState<AgentCapabilities | null>(null);
-  const [liveAuthMethods, setLiveAuthMethods] = useState<AuthMethod[]>([]);
+  // (stdio-to-ws spawns a fresh process per WebSocket), so track which ones each knows.
+  const [liveSessionIdsByAgent, setLiveSessionIdsByAgent] = useState<Record<string, Set<string>>>(
+    {},
+  );
+  const [liveCapabilitiesByAgent, setLiveCapabilitiesByAgent] = useState<
+    Record<string, AgentCapabilities | null>
+  >({});
+  const [liveAuthMethodsByAgent, setLiveAuthMethodsByAgent] = useState<
+    Record<string, AuthMethod[]>
+  >({});
   // Shown when the agent answers session/new with auth_required
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authPendingMethodId, setAuthPendingMethodId] = useState<string | null>(null);
@@ -106,12 +115,18 @@ function AcpDemo() {
   const selectedAgent = AGENT_CONFIGS.find((a) => a.id === selectedAgentId) || AGENT_CONFIGS[0];
   const wsUrl = selectedAgent?.id === "custom" ? customWsUrl : selectedAgent?.wsUrl;
 
+  const liveSessionIds = liveSessionIdsByAgent[selectedAgentId] ?? EMPTY_SESSION_SET;
+  const liveCapabilities = liveCapabilitiesByAgent[selectedAgentId] ?? null;
+  const liveAuthMethods = liveAuthMethodsByAgent[selectedAgentId] ?? [];
+
   const {
     connect,
     disconnect,
     connectionState,
     notifications,
     clearNotifications,
+    clearTimeline,
+    pendingPermissionUrls,
     pendingPermission,
     resolvePermission,
     agent: acp,
@@ -125,6 +140,7 @@ function AcpDemo() {
     turnTimings,
   } = useAcpClient({
     wsUrl,
+    keepAlive: true,
     reconnectAttempts: 3,
     reconnectDelay: 2000,
     sessionParams: {
@@ -146,17 +162,19 @@ function AcpDemo() {
   // Session that was open when the user switched away from each agent, reopened on return
   const lastSessionByAgentRef = useRef<Record<string, string>>({});
   const pendingRestoreRef = useRef<string | null>(null);
+  const seenAgentsRef = useRef(new WeakSet<object>());
 
-  // Every new connection is a new agent process: forget its predecessor's sessions,
-  // ask the agent what it supports (loadSession decides whether resume can work) and,
-  // when it can list sessions, pull its stored ones so they survive a page reload.
+  // Every new connection is a new agent process: ask the agent what it supports
+  // (loadSession decides whether resume can work) and, when it can list sessions,
+  // pull its stored ones so they survive a page reload. Only run once per agent instance.
   useEffect(() => {
-    setLiveSessionIds(new Set());
-    setLiveCapabilities(null);
-    setLiveAuthMethods([]);
-    setIsAuthOpen(false);
-    pendingRestoreRef.current = null;
-    if (!acp) return;
+    if (!acp) {
+      setIsAuthOpen(false);
+      return;
+    }
+    if (seenAgentsRef.current.has(acp)) return;
+    seenAgentsRef.current.add(acp);
+
     let cancelled = false;
     const { id: agentId, name } = selectedAgentRef.current;
     pendingRestoreRef.current = lastSessionByAgentRef.current[agentId] ?? null;
@@ -171,8 +189,14 @@ function AcpDemo() {
         },
       });
       if (cancelled) return;
-      setLiveCapabilities(agentCapabilities ?? null);
-      setLiveAuthMethods(authMethods ?? []);
+      setLiveCapabilitiesByAgent((prev) => ({
+        ...prev,
+        [agentId]: agentCapabilities ?? null,
+      }));
+      setLiveAuthMethodsByAgent((prev) => ({
+        ...prev,
+        [agentId]: authMethods ?? [],
+      }));
       if (!agentCapabilities?.sessionCapabilities?.list || !acp.listSessions) return;
 
       const stored: SessionInfo[] = [];
@@ -209,8 +233,13 @@ function AcpDemo() {
     };
   }, [acp]);
 
-  const markSessionLive = useCallback((sessionId: string) => {
-    setLiveSessionIds((prev) => new Set(prev).add(sessionId));
+  const markSessionLive = useCallback((agentId: string, sessionId: string) => {
+    setLiveSessionIdsByAgent((prev) => {
+      const current = prev[agentId] ?? new Set<string>();
+      const next = new Set(current);
+      next.add(sessionId);
+      return { ...prev, [agentId]: next };
+    });
   }, []);
 
   // Make sure the current agent process knows this session, reloading it if needed.
@@ -227,12 +256,12 @@ function AcpDemo() {
           "This session ended when the connection to the agent closed, and the agent cannot reload sessions. Start a new session.",
         );
       }
-      // The agent replays the whole conversation while loading, so drop the stale copy first
-      clearNotifications(sessionId as SessionId);
+      // The agent replays the whole conversation while loading, so drop the stale copy first (timeline only)
+      clearTimeline(sessionId as SessionId);
       await acp.loadSession({ sessionId, cwd: "/tmp", mcpServers: [] });
-      markSessionLive(sessionId);
+      markSessionLive(selectedAgentId, sessionId);
     },
-    [acp, liveSessionIds, liveCapabilities, clearNotifications, markSessionLive],
+    [acp, liveSessionIds, liveCapabilities, clearTimeline, markSessionLive, selectedAgentId],
   );
 
   const [executeNewSession, isCreatingSession, newSessionError] = useAsync(
@@ -252,7 +281,7 @@ function AcpDemo() {
           lastActiveAt: new Date(),
         };
         setSessions((prev) => [...prev, newSession]);
-        markSessionLive(response.sessionId);
+        markSessionLive(selectedAgentId, response.sessionId);
         setActiveSessionId(response.sessionId as SessionId);
         return response;
       } catch (error) {
@@ -332,10 +361,12 @@ function AcpDemo() {
           }
 
           setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-          setLiveSessionIds((prev) => {
-            const next = new Set(prev);
+          setLiveSessionIdsByAgent((prev) => {
+            const current = prev[selectedAgentId];
+            if (!current) return prev;
+            const next = new Set(current);
             next.delete(sessionId);
-            return next;
+            return { ...prev, [selectedAgentId]: next };
           });
           clearNotifications(sessionId as SessionId);
           if (activeSessionId === sessionId) setActiveSessionId(null);
@@ -352,11 +383,12 @@ function AcpDemo() {
         activeSessionId,
         clearNotifications,
         setActiveSessionId,
+        selectedAgentId,
       ],
     ),
   );
 
-  const [executePrompt, isPrompting, promptError] = useAsync(
+  const [executePrompt, _isPrompting, promptError] = useAsync(
     useCallback(
       async (text: string) => {
         if (!acp || !activeSessionId) throw new Error("ACP not connected or no active session");
@@ -500,7 +532,8 @@ function AcpDemo() {
       lastSessionByAgentRef.current[selectedAgentId] = activeSessionId;
     }
     setSelectedAgentId(agentId);
-    // Switching agents closes the current connection, so no session stays active
+    // The hook will restore the agent's session if it has a live connection,
+    // but clear immediately to avoid a frame of stale data.
     setActiveSessionId(null);
   };
 
@@ -578,6 +611,38 @@ function AcpDemo() {
   }, [actionError]);
 
   const isConnected = connectionState.status === "connected" && !!acp;
+  const isAgentWorking = activeSessionId
+    ? openTurnIndex(turnTimings[activeSessionId as SessionId] ?? []) !== -1
+    : false;
+
+  const handleDisconnect = useCallback(
+    (url?: string) => {
+      const targetUrl = url ?? wsUrl;
+      if (!targetUrl) return;
+      disconnect(targetUrl);
+      const targetAgent = AGENT_CONFIGS.find(
+        (a) => (a.id === "custom" ? customWsUrl : a.wsUrl) === targetUrl,
+      );
+      if (targetAgent) {
+        setLiveSessionIdsByAgent((prev) => {
+          const next = { ...prev };
+          delete next[targetAgent.id];
+          return next;
+        });
+        setLiveCapabilitiesByAgent((prev) => {
+          const next = { ...prev };
+          delete next[targetAgent.id];
+          return next;
+        });
+        setLiveAuthMethodsByAgent((prev) => {
+          const next = { ...prev };
+          delete next[targetAgent.id];
+          return next;
+        });
+      }
+    },
+    [disconnect, wsUrl, customWsUrl],
+  );
 
   // A team's members report their work separately from the supervisor's own conversation
   const teammates = useMemo(() => teammateStates(notifications), [notifications]);
@@ -619,9 +684,11 @@ function AcpDemo() {
         wsUrl={wsUrl}
         connectionState={connectionState}
         onConnect={handleConnect}
-        onDisconnect={disconnect}
+        onDisconnect={handleDisconnect}
         activeView={activeView}
         onViewChange={setActiveView}
+        pendingPermissionUrls={pendingPermissionUrls}
+        allSessions={sessions}
         sessions={
           isConnected
             ? {
@@ -636,6 +703,7 @@ function AcpDemo() {
                 onDelete: handleDeleteSession,
                 onClearAll: handleClearAllSessions,
                 isDeleting,
+                pendingPermissionSessionId: pendingPermission?.sessionId ?? null,
               }
             : null
         }
@@ -682,7 +750,7 @@ function AcpDemo() {
                 <NotificationTimeline
                   notifications={notifications}
                   maxItems={200}
-                  isAgentWorking={isPrompting}
+                  isAgentWorking={isAgentWorking}
                   reopeningLabel={reopeningSessionId ? (reopeningLabel ?? "session") : null}
                   resetKey={`${selectedAgentId}:${activeSessionId ?? ""}`}
                   scrollRequest={scrollRequest}
@@ -717,7 +785,7 @@ function AcpDemo() {
                         onChange={setPromptText}
                         onSend={handlePrompt}
                         onCancel={handleCancel}
-                        isPrompting={isPrompting}
+                        isPrompting={isAgentWorking}
                         isCancelling={isCancelling}
                         availableCommands={availableCommands}
                         onInsertCommand={handleSlashCommand}

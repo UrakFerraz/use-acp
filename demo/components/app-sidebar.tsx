@@ -1,4 +1,4 @@
-import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import type { SessionConfigOption, SessionId } from "@agentclientprotocol/sdk";
 import {
   BarChart3,
   ChevronRight,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useAcpStore } from "use-acp";
 import { ModeToggle } from "@/components/mode-toggle";
 import { type ConfigValue, ModelSettings } from "@/components/model-settings";
 import { TeamSelector } from "@/components/team-selector";
@@ -64,6 +65,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import type { AgentConfig, Session } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { openTurnIndex } from "../../src/state/timing.js";
 import type { ConnectionState } from "../../src/state/types.js";
 import type { TeamSpec } from "../teams-acp/teams.ts";
 
@@ -87,6 +89,7 @@ export interface SessionsProps {
   onDelete: (sessionId: string) => void;
   onClearAll: () => void;
   isDeleting: boolean;
+  pendingPermissionSessionId?: string | null;
 }
 
 export interface ModelSettingsProps {
@@ -94,6 +97,34 @@ export interface ModelSettingsProps {
   configOptions: SessionConfigOption[] | null;
   onChange: (configId: string, value: ConfigValue) => void;
   isUpdating: boolean;
+}
+
+function AgentStatusDot({
+  isLive,
+  isWaiting,
+  hasOpenTurn,
+}: {
+  isLive: boolean;
+  isWaiting: boolean;
+  hasOpenTurn: boolean;
+}) {
+  if (isWaiting) {
+    return (
+      <span
+        className="size-2 shrink-0 rounded-full bg-amber-500 animate-pulse"
+        title="Waiting for permission"
+      />
+    );
+  }
+  if (hasOpenTurn) {
+    return <Spinner className="size-2.5 shrink-0 text-primary" />;
+  }
+  if (isLive) {
+    return <span className="size-2 shrink-0 rounded-full bg-emerald-500" title="Connected" />;
+  }
+  return (
+    <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" title="Not connected" />
+  );
 }
 
 export function AppSidebar({
@@ -111,6 +142,8 @@ export function AppSidebar({
   onViewChange,
   sessions,
   modelSettings,
+  pendingPermissionUrls = [],
+  allSessions = [],
 }: {
   agents: AgentConfig[];
   selectedAgent: AgentConfig;
@@ -127,7 +160,7 @@ export function AppSidebar({
   wsUrl: string;
   connectionState: ConnectionState;
   onConnect: () => void;
-  onDisconnect: () => void;
+  onDisconnect: (url?: string) => void;
   // View mode
   activeView: "chat" | "observability";
   onViewChange: (view: "chat" | "observability") => void;
@@ -135,9 +168,19 @@ export function AppSidebar({
   sessions: SessionsProps | null;
   // Only present while connected
   modelSettings: ModelSettingsProps | null;
+  pendingPermissionUrls?: string[];
+  allSessions?: Session[];
 }) {
   const { status, error } = connectionState;
   const badge = STATUS_BADGE[status];
+  const connections = useAcpStore((s) => s.connections);
+  const turnTimings = useAcpStore((s) => s.turnTimings);
+
+  const backgroundLiveAgents = agents.filter((agent) => {
+    if (agent.id === selectedAgent.id) return false;
+    const agentUrl = agent.id === "custom" ? customWsUrl : agent.wsUrl;
+    return connections[agentUrl]?.status === "connected";
+  });
 
   return (
     <Sidebar>
@@ -196,13 +239,88 @@ export function AppSidebar({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {agents.map((agent) => (
-                  <SelectItem key={agent.id} value={agent.id}>
-                    {agent.name}
-                  </SelectItem>
-                ))}
+                {agents.map((agent) => {
+                  const agentWs = agent.id === "custom" ? customWsUrl : agent.wsUrl;
+                  const isLive = connections[agentWs]?.status === "connected";
+                  const isWaiting = pendingPermissionUrls.includes(agentWs);
+                  const hasOpenTurn = allSessions.some(
+                    (s) =>
+                      s.agentId === agent.id &&
+                      openTurnIndex(turnTimings[s.id as SessionId] ?? []) !== -1,
+                  );
+                  return (
+                    <SelectItem key={agent.id} value={agent.id}>
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 truncate">
+                          <AgentStatusDot
+                            isLive={isLive}
+                            isWaiting={isWaiting}
+                            hasOpenTurn={hasOpenTurn}
+                          />
+                          <span className="truncate">{agent.name}</span>
+                        </span>
+                        {isLive && agent.id !== selectedAgent.id && (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            className="ml-auto h-5 px-1 text-[11px] text-muted-foreground hover:text-destructive"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              onDisconnect(agentWs);
+                            }}
+                          >
+                            Disconnect
+                          </Button>
+                        )}
+                      </div>
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
+
+            {backgroundLiveAgents.length > 0 && (
+              <div className="space-y-1 pt-1">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  Background connections
+                </p>
+                {backgroundLiveAgents.map((agent) => {
+                  const agentWs = agent.id === "custom" ? customWsUrl : agent.wsUrl;
+                  const isWaiting = pendingPermissionUrls.includes(agentWs);
+                  const hasOpenTurn = allSessions.some(
+                    (s) =>
+                      s.agentId === agent.id &&
+                      openTurnIndex(turnTimings[s.id as SessionId] ?? []) !== -1,
+                  );
+                  return (
+                    <div
+                      key={agent.id}
+                      className="flex items-center justify-between rounded px-1 py-0.5 text-xs"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 truncate">
+                        <AgentStatusDot
+                          isLive={true}
+                          isWaiting={isWaiting}
+                          hasOpenTurn={hasOpenTurn}
+                        />
+                        <span className="truncate text-muted-foreground">{agent.name}</span>
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-destructive"
+                        onClick={() => onDisconnect(agentWs)}
+                      >
+                        Disconnect
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {selectedAgent.id === "custom" && (
               <div className="space-y-1.5">
@@ -316,9 +434,11 @@ function SessionsGroup({
   onDelete,
   onClearAll,
   isDeleting,
+  pendingPermissionSessionId,
 }: SessionsProps & { agentName: string }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const count = sessions.length;
+  const turnTimings = useAcpStore((s) => s.turnTimings);
 
   return (
     <SidebarGroup className="min-h-0 flex-1">
@@ -369,6 +489,8 @@ function SessionsGroup({
           )}
           {sessions.map((session) => {
             const isActive = session.id === activeSessionId;
+            const isWaiting = pendingPermissionSessionId === session.id;
+            const hasTurn = openTurnIndex(turnTimings[session.id as SessionId] ?? []) !== -1;
             const hint = isActive
               ? null
               : liveSessionIds.has(session.id)
@@ -395,6 +517,14 @@ function SessionsGroup({
                     <span className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
                       {session.lastActiveAt.toLocaleTimeString()}
                       {isActive && <span className="size-1.5 rounded-full bg-success" />}
+                      {isWaiting ? (
+                        <span
+                          className="size-1.5 rounded-full bg-amber-500 animate-pulse"
+                          title="Waiting for permission"
+                        />
+                      ) : hasTurn ? (
+                        <Spinner className="size-2.5" />
+                      ) : null}
                       {hint && (
                         <Badge variant="outline" className="px-1 py-0 text-[10px]">
                           {hint}
