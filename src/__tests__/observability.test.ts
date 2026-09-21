@@ -58,7 +58,7 @@ describe("isModelOption", () => {
 
 describe("contextKey", () => {
   test("is equal for the same numbers and differs when any of them changes", () => {
-    const base = { sessionUpdate: "usage_update" as const, used: 10, size: 100 };
+    const base = { used: 10, size: 100 };
     expect(contextKey(base)).toBe(contextKey({ ...base }));
     expect(contextKey(base)).not.toBe(contextKey({ ...base, used: 11 }));
     expect(contextKey(base)).not.toBe(contextKey({ ...base, size: 200 }));

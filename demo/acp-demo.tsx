@@ -21,6 +21,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
+import { getObservabilityReporter } from "@/lib/observability-api";
+import { agentForUrl, toObservabilityEvents } from "@/lib/observability-events";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { singleAgents, TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
@@ -143,6 +145,13 @@ function AcpDemo() {
     keepAlive: true,
     reconnectAttempts: 3,
     reconnectDelay: 2000,
+    // Every finished turn and context change goes to the observability database, in the
+    // background: the reporter queues and retries, so a backend that is down costs nothing here
+    onObservabilityRecord: (record) => {
+      getObservabilityReporter().push(
+        toObservabilityEvents(record, agentForUrl(record.connectionUrl, customWsUrl)),
+      );
+    },
     sessionParams: {
       cwd: "/tmp",
       mcpServers: [],
