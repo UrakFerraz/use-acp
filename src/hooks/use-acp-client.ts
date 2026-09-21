@@ -3,8 +3,10 @@ import {
   type AgentCapabilities,
   type AvailableCommand,
   ClientSideConnection,
+  type Implementation,
   type McpServer,
   ndJsonStream,
+  type PromptResponse,
   type RequestPermissionResponse,
   type SessionConfigOption,
   type SessionModeState,
@@ -19,7 +21,9 @@ import {
   ListeningAgent,
 } from "../client/acp-client.js";
 import { MultiWebSocketManager } from "../connection/websocket-manager.js";
+import { contextKey, currentModel, type ObservabilityRecord } from "../observability.js";
 import { useAcpStore } from "../state/atoms.js";
+import { openTurnIndex, type TurnOutcome } from "../state/timing.js";
 import type {
   ConnectionState,
   ConnectionUrl,
@@ -49,6 +53,13 @@ export interface UseAcpClientOptions {
 
   // Client options
   clientOptions?: Partial<AcpClientOptions>;
+
+  /**
+   * Called with one record per finished prompt turn, and one whenever a session's context window
+   * or cost changes. The library keeps nothing itself: send these wherever they should live.
+   * A throw here is logged and swallowed, so it can never break a turn.
+   */
+  onObservabilityRecord?: (record: ObservabilityRecord) => void;
 
   // Session management
   initialSessionId?: string | null;
@@ -107,7 +118,12 @@ interface LiveConnection {
   availableCommands: AvailableCommand[];
   lastSessionId: SessionId | null; // restored when the user switches back
   promptingSessions: Set<SessionId>; // turns in flight on this connection
+  agentInfo: Implementation | null; // from `initialize`
+  turnModels: Map<SessionId, string | null>; // the model each open turn started on
+  contextKeys: Map<SessionId, string>; // last usage_update recorded, to skip repeats
 }
+
+type TurnRecordUsage = Extract<ObservabilityRecord, { kind: "turn" }>["usage"];
 
 export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
   const {
@@ -174,6 +190,72 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     setPendingPermissionUrls(urls);
   });
 
+  const emitRecord = useEventCallback((record: ObservabilityRecord) => {
+    try {
+      options.onObservabilityRecord?.(record);
+    } catch (error) {
+      console.error("[acp] onObservabilityRecord threw", error);
+    }
+  });
+
+  // Emit the finished turn `turnId`, if the store still holds it
+  const emitTurnRecord = useEventCallback(
+    (
+      entry: LiveConnection,
+      url: ConnectionUrl,
+      sessionId: SessionId,
+      turnId: string,
+      usage: TurnRecordUsage,
+      meta: PromptResponse["_meta"],
+    ) => {
+      const timing = useAcpStore.getState().turnTimings[sessionId]?.find((t) => t.id === turnId);
+      if (!timing) return;
+      emitRecord({
+        kind: "turn",
+        id: timing.id,
+        sessionId,
+        connectionUrl: url,
+        occurredAt: timing.endedAt ?? timing.startedAt,
+        model: entry.turnModels.get(sessionId) ?? null,
+        agentInfo: entry.agentInfo,
+        timing,
+        usage,
+        meta: meta ?? null,
+      });
+    },
+  );
+
+  // End the open turn on `sessionId`, keep its usage under the same id, and record it
+  const finishTurn = useEventCallback(
+    (
+      entry: LiveConnection,
+      url: ConnectionUrl,
+      sessionId: SessionId,
+      outcome: TurnOutcome,
+      response?: PromptResponse,
+    ) => {
+      const timings = useAcpStore.getState().turnTimings[sessionId] ?? [];
+      const open = openTurnIndex(timings);
+      const turnId = open === -1 ? undefined : timings[open]?.id;
+
+      entry.promptingSessions.delete(sessionId);
+      endTurnTiming(sessionId, outcome);
+      // Nothing validates a prompt response on the client path, and `usage` is an
+      // experimental field, so it is checked here rather than trusted from its type.
+      const usage = sanitizeUsage(response?.usage);
+      if (usage) {
+        addTurnUsage(sessionId, {
+          id: turnId,
+          timestamp: Date.now(),
+          usage,
+          stopReason: response?.stopReason,
+        });
+      }
+      if (turnId) emitTurnRecord(entry, url, sessionId, turnId, usage, response?._meta);
+      entry.turnModels.delete(sessionId);
+    },
+  );
+
   const dropConnectionEntry = useEventCallback((targetUrl: ConnectionUrl, reason?: string) => {
     const entry = connectionsRef.current.get(targetUrl);
     if (!entry) return;
@@ -187,8 +269,10 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       );
     }
 
-    for (const sessionId of entry.promptingSessions) {
-      endTurnTiming(sessionId, { error: reason ?? "Connection to the agent closed" });
+    for (const sessionId of Array.from(entry.promptingSessions)) {
+      finishTurn(entry, targetUrl, sessionId, {
+        error: reason ?? "Connection to the agent closed",
+      });
     }
     entry.promptingSessions.clear();
 
@@ -264,7 +348,25 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
 
       // Track context window and cost updates
       if (notification.update.sessionUpdate === "usage_update") {
-        setSessionUsage(notification.sessionId as SessionId, notification.update);
+        const sessionId = notification.sessionId as SessionId;
+        setSessionUsage(sessionId, notification.update);
+
+        // Record what the store now holds (cost is carried forward through updates that omit
+        // it), and only when it differs from the last one recorded for this session
+        const merged = useAcpStore.getState().sessionUsage[sessionId];
+        if (entry && merged && entry.contextKeys.get(sessionId) !== contextKey(merged)) {
+          entry.contextKeys.set(sessionId, contextKey(merged));
+          emitRecord({
+            kind: "context",
+            id: crypto.randomUUID(),
+            sessionId,
+            connectionUrl: targetUrl,
+            occurredAt: Date.now(),
+            model: currentModel(useAcpStore.getState().sessionConfigOptions[sessionId]),
+            agentInfo: entry.agentInfo,
+            usage: merged,
+          });
+        }
       }
 
       // Time the turn from what every agent sends, whether or not it reports any tokens
@@ -341,6 +443,9 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       availableCommands: [],
       lastSessionId: null,
       promptingSessions: new Set<SessionId>(),
+      agentInfo: null,
+      turnModels: new Map<SessionId, string | null>(),
+      contextKeys: new Map<SessionId, string>(),
     };
 
     const agent = new ClientSideConnection(
@@ -372,6 +477,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
 
     const listeningAgent = new ListeningAgent(agent, {
       on_initialize_response: (response) => {
+        entry.agentInfo = response.agentInfo ?? null;
         const capabilities = response.agentCapabilities;
         console.log("[acp] Agent capabilities", capabilities);
         const connectionState = getConnection(targetUrl);
@@ -400,8 +506,22 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       on_prompt_start: (params) => {
         const sessionId = params.sessionId as SessionId;
         entry.lastSessionId = sessionId;
+
+        // A turn that never returned is closed as interrupted by startTurnTiming. Take its id
+        // first, so it is recorded too, and under the model it actually ran on.
+        const timings = useAcpStore.getState().turnTimings[sessionId] ?? [];
+        const interruptedIndex = openTurnIndex(timings);
+        const interruptedId = interruptedIndex === -1 ? undefined : timings[interruptedIndex]?.id;
+
         entry.promptingSessions.add(sessionId);
         startTurnTiming(sessionId);
+        if (interruptedId) emitTurnRecord(entry, targetUrl, sessionId, interruptedId, null, null);
+
+        // Read now, so switching model mid-turn does not relabel the turn
+        entry.turnModels.set(
+          sessionId,
+          currentModel(useAcpStore.getState().sessionConfigOptions[sessionId]),
+        );
         for (const prompt of params.prompt) {
           addNotification({
             type: "session_notification",
@@ -425,17 +545,8 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       },
       on_prompt_response: (response, params) => {
         const sessionId = params.sessionId as SessionId;
-        entry.promptingSessions.delete(sessionId);
         entry.lastSessionId = sessionId;
-        endTurnTiming(sessionId, { stopReason: response.stopReason });
-        const usage = sanitizeUsage(response.usage);
-        if (usage) {
-          addTurnUsage(sessionId, {
-            timestamp: Date.now(),
-            usage,
-            stopReason: response.stopReason,
-          });
-        }
+        finishTurn(entry, targetUrl, sessionId, { stopReason: response.stopReason }, response);
       },
       on_deleteSession_response: (_response, params) => {
         clearUsageData(params.sessionId as SessionId);
@@ -445,9 +556,11 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       },
       on_rpc_error: (error, context) => {
         if (context.sessionId) {
-          entry.promptingSessions.delete(context.sessionId);
           entry.lastSessionId = context.sessionId;
-          endTurnTiming(context.sessionId, { error: error.message });
+          // Only a failed prompt ends the turn: a failed setSessionMode, say, leaves it running
+          if (context.method === "prompt") {
+            finishTurn(entry, targetUrl, context.sessionId, { error: error.message });
+          }
         }
         handleError(error, targetUrl);
       },

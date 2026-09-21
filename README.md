@@ -82,6 +82,7 @@ function App() {
 - `reconnectAttempts?: number`: Number of reconnection attempts before failing (default: `3`).
 - `reconnectDelay?: number`: Delay between reconnection attempts in ms (default: `2000`).
 - `clientOptions?: AcpClientOptions`: Custom client callbacks and configuration.
+- `onObservabilityRecord?: (record: ObservabilityRecord) => void`: Called with one `turn` record per finished prompt turn (timing for every agent, tokens for those that report them, and the prompt response's `_meta`), and one `context` record whenever a session's context window or cost changes. The library stores and sends nothing itself, so route these wherever they should live. Each record carries the connection URL, the agent's `initialize` info, the session and the model the turn started on (`null` when the agent exposes no model option). A throw from the callback is logged and never breaks a turn.
 - `sessionParams?: { cwd?: string; mcpServers?: McpServer[] }`: Default parameters for new sessions.
 
 #### Return Value

@@ -2,6 +2,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useAcpClient } from "../hooks/use-acp-client.js";
+import type { ObservabilityRecord } from "../observability.js";
 import { useAcpStore } from "../state/atoms.js";
 import type { SessionId } from "../state/types.js";
 
@@ -524,5 +525,300 @@ describe("useAcpClient keepAlive", () => {
     await unmount();
 
     expect(ws2?.readyState).toBe(FakeWebSocket.CLOSED);
+  });
+});
+
+describe("useAcpClient onObservabilityRecord", () => {
+  const URL = "ws://localhost:3003";
+  const SESSION = "sess-obs" as SessionId;
+
+  async function connect(onObservabilityRecord?: (record: ObservabilityRecord) => void) {
+    const records: ObservabilityRecord[] = [];
+    const hook = renderHook(
+      () =>
+        useAcpClient({
+          wsUrl: URL,
+          keepAlive: true,
+          onObservabilityRecord: onObservabilityRecord ?? ((r) => records.push(r)),
+        }),
+      {},
+    );
+    const ws = FakeWebSocket.instances[0] as FakeWebSocket;
+    await act(async () => {
+      ws.open();
+    });
+    await flush();
+    return { ...hook, ws, records };
+  }
+
+  function lastRequestId(ws: FakeWebSocket): number {
+    return JSON.parse(ws.sent[ws.sent.length - 1] as string).id;
+  }
+
+  async function sendPrompt(
+    result: { current: ReturnType<typeof useAcpClient> },
+    ws: FakeWebSocket,
+    sessionId: SessionId = SESSION,
+  ) {
+    const promise = result.current.agent?.prompt({
+      sessionId,
+      prompt: [{ type: "text", text: "hi" }],
+    }) as Promise<unknown>;
+    promise.catch(() => {});
+    await flush();
+    return { promise, id: lastRequestId(ws) };
+  }
+
+  async function respond(
+    ws: FakeWebSocket,
+    id: number,
+    payload: { result: unknown } | { error: unknown },
+  ) {
+    await act(async () => {
+      ws.receiveMessage({ jsonrpc: "2.0", id, ...payload });
+    });
+    await flush();
+  }
+
+  function modelOption(currentValue: string): SessionConfigOption {
+    return {
+      type: "select",
+      id: "model",
+      name: "Model",
+      category: "model",
+      currentValue,
+      options: [
+        { value: "model-a", name: "A" },
+        { value: "model-b", name: "B" },
+      ],
+    } as SessionConfigOption;
+  }
+
+  test("a finished turn yields one record whose id is shared by its timing and usage", async () => {
+    const { result, ws, records, unmount } = await connect();
+    const { id } = await sendPrompt(result, ws);
+    await respond(ws, id, {
+      result: {
+        stopReason: "end_turn",
+        usage: { totalTokens: 30, inputTokens: 10, outputTokens: 20 },
+        _meta: { note: "hello" },
+      },
+    });
+
+    expect(records).toHaveLength(1);
+    const record = records[0] as Extract<ObservabilityRecord, { kind: "turn" }>;
+    expect(record.kind).toBe("turn");
+    expect(record.sessionId).toBe(SESSION);
+    expect(record.connectionUrl).toBe(URL);
+    expect(record.timing.stopReason).toBe("end_turn");
+    expect(record.timing.endedAt).toBeDefined();
+    expect(record.usage).toEqual({ totalTokens: 30, inputTokens: 10, outputTokens: 20 });
+    expect(record.meta).toEqual({ note: "hello" });
+
+    const state = useAcpStore.getState();
+    expect(state.turnTimings[SESSION]?.[0]?.id).toBe(record.id);
+    expect(state.turnUsages[SESSION]?.[0]?.id).toBe(record.id);
+    await unmount();
+  });
+
+  test("a turn from an agent that reports no usage is still recorded, with null usage", async () => {
+    const { result, ws, records, unmount } = await connect();
+    const { id } = await sendPrompt(result, ws);
+    await respond(ws, id, { result: { stopReason: "end_turn" } });
+
+    expect(records).toHaveLength(1);
+    expect((records[0] as { usage: unknown }).usage).toBeNull();
+    expect((records[0] as { meta: unknown }).meta).toBeNull();
+    expect(useAcpStore.getState().turnUsages[SESSION]).toBeUndefined();
+    await unmount();
+  });
+
+  test("a usage block that fails validation is dropped rather than recorded", async () => {
+    const { result, ws, records, unmount } = await connect();
+    const { id } = await sendPrompt(result, ws);
+    await respond(ws, id, {
+      result: {
+        stopReason: "end_turn",
+        usage: { totalTokens: "lots", inputTokens: 1, outputTokens: 1 },
+      },
+    });
+    expect((records[0] as { usage: unknown }).usage).toBeNull();
+    await unmount();
+  });
+
+  test("a failed prompt is recorded with its error", async () => {
+    const { result, ws, records, unmount } = await connect();
+    const { id } = await sendPrompt(result, ws);
+    await respond(ws, id, { error: { code: -32603, message: "Prompt failed" } });
+
+    expect(records).toHaveLength(1);
+    const timing = (records[0] as Extract<ObservabilityRecord, { kind: "turn" }>).timing;
+    expect(timing.error).toBe("Prompt failed");
+    expect(timing.stopReason).toBeUndefined();
+    await unmount();
+  });
+
+  test("a failed request other than the prompt does not end the turn", async () => {
+    const { result, ws, records, unmount } = await connect();
+    const prompt = await sendPrompt(result, ws);
+
+    const modeCall = result.current.agent?.setSessionMode?.({ sessionId: SESSION, modeId: "plan" });
+    modeCall?.catch(() => {});
+    await flush();
+    await respond(ws, lastRequestId(ws), { error: { code: -32603, message: "no such mode" } });
+
+    expect(records).toHaveLength(0);
+    expect(useAcpStore.getState().turnTimings[SESSION]?.[0]?.endedAt).toBeUndefined();
+
+    await respond(ws, prompt.id, { result: { stopReason: "end_turn" } });
+    expect(records).toHaveLength(1);
+    expect(
+      (records[0] as Extract<ObservabilityRecord, { kind: "turn" }>).timing.error,
+    ).toBeUndefined();
+    await unmount();
+  });
+
+  test("a dropped socket records the open turn once, as an error", async () => {
+    const { result, ws, records, unmount } = await connect();
+    await sendPrompt(result, ws);
+
+    await act(async () => {
+      ws.fail();
+    });
+    await flush();
+
+    expect(records).toHaveLength(1);
+    expect((records[0] as Extract<ObservabilityRecord, { kind: "turn" }>).timing.error).toMatch(
+      /closed/i,
+    );
+    await unmount();
+  });
+
+  test("a turn still open when the next prompt is sent is recorded as interrupted", async () => {
+    const { result, ws, records, unmount } = await connect();
+    await sendPrompt(result, ws);
+    const second = await sendPrompt(result, ws);
+
+    expect(records).toHaveLength(1);
+    const first = (records[0] as Extract<ObservabilityRecord, { kind: "turn" }>).timing;
+    expect(first.interrupted).toBe(true);
+
+    await respond(ws, second.id, { result: { stopReason: "end_turn" } });
+    expect(records).toHaveLength(2);
+    expect(records[0]?.id).not.toBe(records[1]?.id);
+    await unmount();
+  });
+
+  test("the model is the one the turn started on, not the one it ended on", async () => {
+    const { result, ws, records, unmount } = await connect();
+    useAcpStore.getState().setConfigOptions(SESSION, [modelOption("model-a")]);
+
+    const { id } = await sendPrompt(result, ws);
+    useAcpStore.getState().setConfigOptions(SESSION, [modelOption("model-b")]);
+    await respond(ws, id, { result: { stopReason: "end_turn" } });
+
+    expect((records[0] as { model: string | null }).model).toBe("model-a");
+    await unmount();
+  });
+
+  test("the model is null when the agent has no model option", async () => {
+    const { result, ws, records, unmount } = await connect();
+    const { id } = await sendPrompt(result, ws);
+    await respond(ws, id, { result: { stopReason: "end_turn" } });
+    expect((records[0] as { model: string | null }).model).toBeNull();
+    await unmount();
+  });
+
+  test("agentInfo from initialize is carried onto records", async () => {
+    const { result, ws, records, unmount } = await connect();
+    const init = result.current.agent?.initialize({ protocolVersion: 1, clientCapabilities: {} });
+    init?.catch(() => {});
+    await flush();
+    await respond(ws, lastRequestId(ws), {
+      result: {
+        protocolVersion: 1,
+        agentCapabilities: {},
+        agentInfo: { name: "claude-agent-acp", version: "0.79.0" },
+      },
+    });
+
+    const { id } = await sendPrompt(result, ws);
+    await respond(ws, id, { result: { stopReason: "end_turn" } });
+    expect((records[0] as { agentInfo: unknown }).agentInfo).toEqual({
+      name: "claude-agent-acp",
+      version: "0.79.0",
+    });
+    await unmount();
+  });
+
+  test("a throwing callback is logged and never breaks the turn", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result, ws, unmount } = await connect(() => {
+      throw new Error("sink is down");
+    });
+    const { promise, id } = await sendPrompt(result, ws);
+    await respond(ws, id, {
+      result: {
+        stopReason: "end_turn",
+        usage: { totalTokens: 3, inputTokens: 1, outputTokens: 2 },
+      },
+    });
+
+    await expect(promise).resolves.toMatchObject({ stopReason: "end_turn" });
+    const state = useAcpStore.getState();
+    expect(state.turnTimings[SESSION]?.[0]?.endedAt).toBeDefined();
+    expect(state.turnUsages[SESSION]).toHaveLength(1);
+    expect(error).toHaveBeenCalledWith("[acp] onObservabilityRecord threw", expect.any(Error));
+    error.mockRestore();
+    await unmount();
+  });
+
+  describe("context records", () => {
+    async function usageUpdate(
+      ws: FakeWebSocket,
+      update: { used: number; size: number; cost?: { amount: number; currency: string } },
+    ) {
+      await act(async () => {
+        ws.receiveMessage({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: { sessionId: SESSION, update: { sessionUpdate: "usage_update", ...update } },
+        });
+      });
+      await flush();
+    }
+
+    test("a repeated usage_update is recorded once", async () => {
+      const { result, ws, records, unmount } = await connect();
+      // The hook attributes a session to a connection once it has seen it
+      await sendPrompt(result, ws);
+      await usageUpdate(ws, { used: 10, size: 100 });
+      await usageUpdate(ws, { used: 10, size: 100 });
+
+      const contexts = records.filter((r) => r.kind === "context");
+      expect(contexts).toHaveLength(1);
+      expect(contexts[0]).toMatchObject({ sessionId: SESSION, connectionUrl: URL });
+      await unmount();
+    });
+
+    test("cost is carried through an update that omits it, without creating a repeat", async () => {
+      const { result, ws, records, unmount } = await connect();
+      await sendPrompt(result, ws);
+      await usageUpdate(ws, { used: 10, size: 100, cost: { amount: 0.5, currency: "USD" } });
+      // Same numbers, cost omitted: the store keeps the cost, so nothing has changed
+      await usageUpdate(ws, { used: 10, size: 100 });
+      // New occupancy, cost still omitted: recorded, with the carried cost
+      await usageUpdate(ws, { used: 20, size: 100 });
+
+      const contexts = records.filter((r) => r.kind === "context") as Array<
+        Extract<ObservabilityRecord, { kind: "context" }>
+      >;
+      expect(contexts).toHaveLength(2);
+      expect(contexts[1]?.usage).toMatchObject({
+        used: 20,
+        cost: { amount: 0.5, currency: "USD" },
+      });
+      await unmount();
+    });
   });
 });

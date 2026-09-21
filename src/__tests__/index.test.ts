@@ -12,6 +12,7 @@ test("snapshot exports", () => {
         "METHOD_NOT_FOUND": -32601,
         "PARSE_ERROR": -32700,
       },
+      "currentModel": [Function],
       "groupNotifications": [Function],
       "mergeToolCalls": [Function],
       "useAcpClient": [Function],

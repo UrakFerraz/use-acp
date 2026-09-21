@@ -3,6 +3,7 @@ import type {
   SessionConfigSelectGroup,
   SessionConfigSelectOption,
 } from "@agentclientprotocol/sdk";
+import { isModelOption } from "../../src/observability.js";
 
 // "provider/model" also allows its variants, sent as "provider/model/<variant>"
 export function isAllowedModel(value: string, allowed: string[] | undefined): boolean {
@@ -10,9 +11,8 @@ export function isAllowedModel(value: string, allowed: string[] | undefined): bo
   return allowed.some((id) => value === id || value.startsWith(`${id}/`));
 }
 
-export function isModelOption(option: SessionConfigOption): boolean {
-  return option.category === "model" || (!option.category && option.id === "model");
-}
+// The rule for "which option picks the model" lives in the library, which needs it to label records
+export { isModelOption };
 
 /** Drops the model choices an agent is not allowed to use; other options pass through. */
 export function restrictModelOptions(

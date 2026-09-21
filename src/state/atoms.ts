@@ -69,7 +69,8 @@ interface AcpState {
 
   // Observability methods
   setSessionUsage: (sessionId: SessionId, usage: UsageUpdate) => void;
-  addTurnUsage: (sessionId: SessionId, turnUsage: Omit<TurnUsage, "id">) => void;
+  /** `id` should be the turn's timing id, so one turn is one id across usage and timing */
+  addTurnUsage: (sessionId: SessionId, turnUsage: Omit<TurnUsage, "id"> & { id?: string }) => void;
   startTurnTiming: (sessionId: SessionId) => void;
   noteTurnActivity: (sessionId: SessionId, kind: TurnActivity) => void;
   endTurnTiming: (sessionId: SessionId, outcome: TurnOutcome) => void;
@@ -263,7 +264,10 @@ export const useAcpStore = create<AcpState>((set, get) => ({
 
   addTurnUsage: (sessionId, turnUsage) => {
     // Two turns can be recorded in the same millisecond, so the timestamp is not identity.
-    const withId: TurnUsage = { ...turnUsage, id: `${Date.now()}-${Math.random()}` };
+    const withId: TurnUsage = {
+      ...turnUsage,
+      id: turnUsage.id ?? `${Date.now()}-${Math.random()}`,
+    };
     set((prev) => ({
       turnUsages: {
         ...prev.turnUsages,
@@ -278,7 +282,9 @@ export const useAcpStore = create<AcpState>((set, get) => ({
         ...prev.turnTimings,
         [sessionId]: startTurn(
           prev.turnTimings[sessionId] || [],
-          `${Date.now()}-${Math.random()}`,
+          // This id becomes a database key shared by every tab, so it has to be unique
+          // across them, which a timestamp and Math.random() only usually is
+          crypto.randomUUID(),
           Date.now(),
         ),
       },
