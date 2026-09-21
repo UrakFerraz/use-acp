@@ -264,3 +264,59 @@ describe("the usage_update notification path", () => {
     });
   });
 });
+
+describe("clearTimeline vs clearNotifications", () => {
+  test("clearTimeline removes notifications but preserves usage and turn timings", () => {
+    const { addNotification, setSessionUsage, startTurnTiming, clearTimeline } =
+      useAcpStore.getState();
+
+    const sessionId = sid("s1");
+    addNotification({
+      type: "session_notification",
+      data: {
+        sessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "hi" },
+        },
+      },
+    });
+    setSessionUsage(sessionId, window(50, 1000));
+    startTurnTiming(sessionId);
+
+    expect(useAcpStore.getState().notifications[sessionId]).toHaveLength(1);
+    expect(useAcpStore.getState().sessionUsage[sessionId]).toBeDefined();
+    expect(useAcpStore.getState().turnTimings[sessionId]).toHaveLength(1);
+
+    clearTimeline(sessionId);
+
+    expect(useAcpStore.getState().notifications[sessionId]).toBeUndefined();
+    expect(useAcpStore.getState().sessionUsage[sessionId]).toBeDefined();
+    expect(useAcpStore.getState().turnTimings[sessionId]).toHaveLength(1);
+  });
+
+  test("clearNotifications clears notifications, usage, and turn timings", () => {
+    const { addNotification, setSessionUsage, startTurnTiming, clearNotifications } =
+      useAcpStore.getState();
+
+    const sessionId = sid("s1");
+    addNotification({
+      type: "session_notification",
+      data: {
+        sessionId,
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "hi" },
+        },
+      },
+    });
+    setSessionUsage(sessionId, window(50, 1000));
+    startTurnTiming(sessionId);
+
+    clearNotifications(sessionId);
+
+    expect(useAcpStore.getState().notifications[sessionId]).toBeUndefined();
+    expect(useAcpStore.getState().sessionUsage[sessionId]).toBeUndefined();
+    expect(useAcpStore.getState().turnTimings[sessionId]).toBeUndefined();
+  });
+});

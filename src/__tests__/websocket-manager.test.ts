@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createWebSocketReadableStream } from "../components/streams.js";
 import { MultiWebSocketManager, WebSocketManager } from "../connection/websocket-manager.js";
 
 // Minimal WebSocket stand-in: tests drive open/close/error by hand
@@ -15,25 +16,53 @@ class FakeWebSocket {
   onmessage: ((event: unknown) => void) | null = null;
   readyState = 0;
 
+  private listeners: Map<string, Set<(event: unknown) => void>> = new Map();
+
   constructor(public url: string) {
     FakeWebSocket.instances.push(this);
   }
 
+  addEventListener(type: string, listener: (event: unknown) => void) {
+    let set = this.listeners.get(type);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(type, set);
+    }
+    set.add(listener);
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void) {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  private dispatch(type: string, event: unknown) {
+    const handler = (this as unknown as Record<string, unknown>)[`on${type}`];
+    if (typeof handler === "function") {
+      handler(event);
+    }
+    const set = this.listeners.get(type);
+    if (set) {
+      for (const listener of Array.from(set)) {
+        listener(event);
+      }
+    }
+  }
+
   open() {
     this.readyState = FakeWebSocket.OPEN;
-    this.onopen?.();
+    this.dispatch("open", { type: "open" });
   }
 
   // Like the browser, closing fires the close event asynchronously
   close() {
     this.readyState = FakeWebSocket.CLOSED;
-    queueMicrotask(() => this.onclose?.());
+    queueMicrotask(() => this.dispatch("close", { type: "close" }));
   }
 
   fail() {
-    this.onerror?.({});
+    this.dispatch("error", { type: "error" });
     this.readyState = FakeWebSocket.CLOSED;
-    this.onclose?.();
+    this.dispatch("close", { type: "close" });
   }
 
   send() {}
@@ -233,4 +262,43 @@ test("MultiWebSocketManager disconnects a single URL without affecting others", 
 
   multi.disconnect();
   expect(multi.getActiveConnections()).toEqual([]);
+});
+
+test("an established socket that drops reports disconnected with an error and does not reconnect", async () => {
+  const states: { status: string; error?: string }[] = [];
+  const manager = new WebSocketManager({
+    url: "ws://localhost:3003/message",
+    onConnectionStateChange: (state) => states.push({ status: state.status, error: state.error }),
+    onError: () => {},
+    reconnectAttempts: 3,
+    reconnectDelay: 100,
+  });
+
+  const connecting = manager.connect();
+  FakeWebSocket.instances[0]?.open();
+  await connecting;
+
+  FakeWebSocket.instances[0]?.close();
+  await vi.runAllTimersAsync();
+
+  expect(states).toContainEqual({
+    status: "disconnected",
+    error: "Connection to the agent closed",
+  });
+  expect(FakeWebSocket.instances).toHaveLength(1);
+  expect(manager.getConnectionState()).toBe("disconnected");
+  expect(manager.getStreams()).toBeNull();
+});
+
+test("createWebSocketReadableStream uses addEventListener and does not replace existing handlers", () => {
+  const ws = new FakeWebSocket("ws://localhost:3003/message");
+  const onclose = () => {};
+  const onerror = () => {};
+  ws.onclose = onclose;
+  ws.onerror = onerror;
+
+  createWebSocketReadableStream(ws as unknown as WebSocket);
+
+  expect(ws.onclose).toBe(onclose);
+  expect(ws.onerror).toBe(onerror);
 });
