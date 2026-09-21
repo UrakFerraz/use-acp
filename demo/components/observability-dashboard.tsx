@@ -196,7 +196,7 @@ export function ObservabilityDashboard({
       </header>
 
       {/* Main Content Area */}
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
           {/* Top KPI Cards */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
