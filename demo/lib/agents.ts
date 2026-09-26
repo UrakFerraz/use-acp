@@ -16,7 +16,7 @@ export interface AgentConfig {
 export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
   {
     id: "claude",
-    name: "Claude Code ACP",
+    name: "Claude Code",
     wsUrl: "ws://localhost:3003/message",
     command: 'npx -y stdio-to-ws "npx @agentclientprotocol/claude-agent-acp" --port 3003',
   },
@@ -28,20 +28,20 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
   },
   {
     id: "codex",
-    name: "Codex ACP",
+    name: "Codex",
     wsUrl: "ws://localhost:3005/message",
     command: 'npx -y stdio-to-ws "npx @zed-industries/codex-acp" --port 3005',
   },
   {
     id: "opencode",
-    name: "OpenCode ACP",
+    name: "OpenCode",
     wsUrl: "ws://localhost:3006/message",
     command: 'npx -y stdio-to-ws "opencode acp" --port 3006',
     allowedModels: ["omniroute/omini-unlimited", "9router/9router-unlimited"],
   },
   {
     id: "agy",
-    name: "Antigravity (agy CLI)",
+    name: "Antigravity",
     wsUrl: "ws://localhost:3007/message",
     // Run from the repo root; agy works in --workspace (see demo/agy-acp)
     command: 'npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007',
@@ -62,7 +62,7 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
   },
   {
     id: "custom",
-    name: "Custom Agent",
+    name: "Custom Harness",
     wsUrl: "ws://localhost:8000/message",
     command: "Your custom agent command here",
   },

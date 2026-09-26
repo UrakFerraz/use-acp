@@ -4,7 +4,7 @@ import type { TurnTiming } from "../../src/state/types.js";
 import type { MemberSpec } from "../teams-acp/teams.ts";
 import { agentForUrl, toObservabilityEvents } from "./observability-events.js";
 
-const CLAUDE = { id: "claude", name: "Claude Code ACP" };
+const CLAUDE = { id: "claude", name: "Claude Code" };
 
 function turn(overrides: Partial<Extract<ObservabilityRecord, { kind: "turn" }>> = {}) {
   const timing: TurnTiming = {
@@ -62,7 +62,7 @@ describe("toObservabilityEvents: turns", () => {
       occurred_at: "2026-09-20T10:00:02.500Z",
       parent_id: null,
       agent_id: "claude",
-      agent_name: "Claude Code ACP",
+      agent_name: "Claude Code",
       model: "sonnet",
       session_id: "sess-1",
       connection_url: "ws://localhost:3003/message",

@@ -124,7 +124,7 @@ class AgyAgent implements Agent {
         promptCapabilities: { image: false, audio: false, embeddedContext: true },
         sessionCapabilities: { list: {} },
       },
-      agentInfo: { name: "agy-acp", title: "Antigravity (agy CLI)", version: "0.1.0" },
+      agentInfo: { name: "agy-acp", title: "Antigravity", version: "0.1.0" },
       authMethods: [],
     };
   }
