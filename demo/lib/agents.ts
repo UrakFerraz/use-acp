@@ -20,17 +20,17 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     wsUrl: "ws://localhost:3003/message",
     command: 'npx -y stdio-to-ws "npx @agentclientprotocol/claude-agent-acp" --port 3003',
   },
-  {
-    id: "gemini",
-    name: "Gemini CLI ACP",
-    wsUrl: "ws://localhost:3004/message",
-    command: 'npx -y stdio-to-ws "npx @google/gemini-cli --experimental-acp" --port 3004',
-  },
+  // {
+  //   id: "gemini",
+  //   name: "Gemini CLI ACP",
+  //   wsUrl: "ws://localhost:3004/message",
+  //   command: 'npx -y stdio-to-ws "npx @google/gemini-cli --experimental-acp" --port 3004',
+  // },
   {
     id: "codex",
     name: "Codex",
     wsUrl: "ws://localhost:3005/message",
-    command: 'npx -y stdio-to-ws "npx @zed-industries/codex-acp" --port 3005',
+    command: 'npx -y stdio-to-ws "npx @agentclientprotocol/codex-acp@1.13.0" --port 3005',
   },
   {
     id: "opencode",
