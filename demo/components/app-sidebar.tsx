@@ -54,6 +54,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { currentModelName } from "@/lib/agent-config";
+import type { AgentStatus } from "@/lib/agent-status";
 import type { AgentConfig, Session } from "@/lib/agents";
 import { isTeamAgent, singleAgents } from "@/lib/team-selection";
 import { cn } from "@/lib/utils";
@@ -147,13 +148,25 @@ export function AppSidebar({
   const configAgent = agents.find((agent) => agent.id === configAgentId) ?? null;
 
   const urlOf = (agent: AgentConfig) => (agent.id === "custom" ? customWsUrl : agent.wsUrl);
-  const statusOf = (agent: AgentConfig): AgentStatus => ({
-    isLive: connections[urlOf(agent)]?.state.status === "connected",
-    isWaiting: pendingPermissionUrls.includes(urlOf(agent)),
-    hasOpenTurn: allSessions.some(
-      (s) => s.agentId === agent.id && openTurnIndex(turnTimings[s.id as SessionId] ?? []) !== -1,
-    ),
-  });
+  const statusOf = (agent: AgentConfig): AgentStatus => {
+    const url = urlOf(agent);
+    const conn = connections[url];
+    const agentSessions = allSessions.filter((s) => s.agentId === agent.id);
+    const hasConnectionError = conn?.state.status === "error";
+    const hasLastTurnError = agentSessions.some((s) => {
+      const timings = turnTimings[s.id as SessionId] ?? [];
+      const last = [...timings].reverse().find((t) => t.endedAt !== undefined);
+      return last?.error !== undefined;
+    });
+    return {
+      isLive: conn?.state.status === "connected",
+      isWaiting: pendingPermissionUrls.includes(url),
+      hasOpenTurn: agentSessions.some(
+        (s) => openTurnIndex(turnTimings[s.id as SessionId] ?? []) !== -1,
+      ),
+      hasError: hasConnectionError || hasLastTurnError,
+    };
+  };
 
   // The team agent has its card with the team picker, apart from the single agents
   const singles = singleAgents(agents);

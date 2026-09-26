@@ -1,43 +1,11 @@
 import { Settings } from "lucide-react";
+import { AgentAvatarIcon } from "@/components/agent-avatars";
+import { Avatar, AvatarBadge, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { type AgentStatus, agentStatusTone } from "@/lib/agent-status";
 import type { AgentConfig } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { displayFolder } from "@/lib/workspace-folder";
-
-export function AgentStatusDot({
-  isLive,
-  isWaiting,
-  hasOpenTurn,
-}: {
-  isLive: boolean;
-  isWaiting: boolean;
-  hasOpenTurn: boolean;
-}) {
-  if (isWaiting) {
-    return (
-      <span
-        className="size-2 shrink-0 rounded-full bg-amber-500 animate-pulse"
-        title="Waiting for permission"
-      />
-    );
-  }
-  if (hasOpenTurn) {
-    return <Spinner className="size-2.5 shrink-0 text-primary" />;
-  }
-  if (isLive) {
-    return <span className="size-2 shrink-0 rounded-full bg-emerald-500" title="Connected" />;
-  }
-  return (
-    <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" title="Not connected" />
-  );
-}
-
-export interface AgentStatus {
-  isLive: boolean;
-  isWaiting: boolean;
-  hasOpenTurn: boolean;
-}
 
 /**
  * One agent at a glance: its state, where it works and, when known, its model. The card selects
@@ -64,6 +32,7 @@ export function AgentCard({
   /** Offered only for a live agent that is not the selected one */
   onDisconnect?: () => void;
 }) {
+  const tone = agentStatusTone(status);
   return (
     <div
       className={cn(
@@ -78,7 +47,12 @@ export function AgentCard({
         onClick={onSelect}
         className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <AgentStatusDot {...status} />
+        <Avatar className="rounded-md">
+          <AvatarFallback className="rounded-md [&>svg]:size-4">
+            <AgentAvatarIcon id={agent.id} />
+          </AvatarFallback>
+          <AvatarBadge className={tone.className} title={tone.label} aria-label={tone.label} />
+        </Avatar>
         <span className="grid min-w-0 flex-1 leading-tight">
           <span className="truncate text-xs font-medium">{agent.name}</span>
           <span className="truncate font-mono text-[11px] text-muted-foreground" title={folder}>
