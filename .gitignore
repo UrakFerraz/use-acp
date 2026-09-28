@@ -8,6 +8,7 @@ dist
 .claude/settings.local.json
 .envrc
 .teams
+.factory
 GEO-AUDIT-REPORT*.md
 .env.local
 .env
