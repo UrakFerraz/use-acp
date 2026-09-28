@@ -3,6 +3,8 @@ import {
   PROTOCOL_VERSION,
   type PromptResponse,
   type SessionConfigOption,
+  type SessionUpdate,
+  type Stream,
   type Usage,
 } from "@agentclientprotocol/sdk";
 import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
@@ -25,6 +27,14 @@ export interface MemberReply {
   durationMs: number;
 }
 
+/** Options that customize one AcpMember instance's logging and raw update visibility. */
+export interface AcpMemberOptions {
+  /** Replaces the hardcoded "[teams-acp]" prefix on this member's console diagnostics. */
+  logTag?: string;
+  /** Called with every raw session update the member's agent sends, in addition to ask()'s own hooks. */
+  onUpdate?: (update: SessionUpdate) => void;
+}
+
 /**
  * An ACP client for one running agent (opencode, claude, agy), which LangChain has no
  * equivalent of: deepagents-acp only serves ACP, it never connects to it.
@@ -37,21 +47,43 @@ export class AcpMember {
   readonly wsUrl: string;
   readonly workspace: string;
   readonly preferences: MemberPreferences;
+  #logTag: string;
+  #onUpdate: ((update: SessionUpdate) => void) | undefined;
   #connection: ClientSideConnection | undefined;
+  #stream: Stream | undefined;
   #sessionId: string | undefined;
   #reply: MemberReply | undefined;
   #onText: ((text: string) => void) | undefined;
   #onToolCall: ((title: string) => void) | undefined;
+  #lastContext: { used: number; size: number } | undefined;
+  #inFlight = false;
 
-  constructor(id: string, wsUrl: string, workspace: string, preferences: MemberPreferences = {}) {
+  constructor(
+    id: string,
+    wsUrl: string,
+    workspace: string,
+    preferences: MemberPreferences = {},
+    options: AcpMemberOptions = {},
+  ) {
     this.id = id;
     this.wsUrl = wsUrl;
     this.workspace = workspace;
     this.preferences = preferences;
+    this.#logTag = options.logTag ?? "acp-member";
+    this.#onUpdate = options.onUpdate;
   }
 
   get connected(): boolean {
     return this.#sessionId !== undefined;
+  }
+
+  get sessionId(): string | undefined {
+    return this.#sessionId;
+  }
+
+  /** The last context-window occupancy this member's agent reported, if it ever sent one. */
+  get lastContext(): { used: number; size: number } | undefined {
+    return this.#lastContext;
   }
 
   async #connect(): Promise<{ connection: ClientSideConnection; sessionId: string }> {
@@ -68,7 +100,10 @@ export class AcpMember {
           } else if (update.sessionUpdate === "tool_call" && update.title) {
             this.#reply?.toolCalls.push(update.title);
             this.#onToolCall?.(update.title);
+          } else if (update.sessionUpdate === "usage_update") {
+            this.#lastContext = { used: update.used, size: update.size };
           }
+          this.#onUpdate?.(update);
         },
         // A member runs unattended: the team, not the member, is what the user approves
         requestPermission: async ({ options }) => {
@@ -91,6 +126,7 @@ export class AcpMember {
     const { sessionId } = session;
     await this.#applyPreferences(connection, sessionId, session.configOptions);
     this.#connection = connection;
+    this.#stream = stream;
     this.#sessionId = sessionId;
     return { connection, sessionId };
   }
@@ -125,7 +161,7 @@ export class AcpMember {
       await apply(effortChange(options, effort));
       const now = currentValues(options);
       console.error(
-        `[teams-acp] ${this.id}: model=${now.model ?? "default"} effort=${now.effort ?? "default"}`,
+        `[${this.#logTag}] ${this.id}: model=${now.model ?? "default"} effort=${now.effort ?? "default"}`,
       );
       for (const [name, want, got] of [
         ["model", model, now.model],
@@ -133,14 +169,14 @@ export class AcpMember {
       ] as const) {
         if (want && !got?.toLowerCase().includes(want.toLowerCase())) {
           console.error(
-            `[teams-acp] ${this.id}: wanted ${name} "${want}", agent stayed on "${got ?? "default"}"`,
+            `[${this.#logTag}] ${this.id}: wanted ${name} "${want}", agent stayed on "${got ?? "default"}"`,
           );
         }
       }
     } catch (error) {
       // A member that can't be configured still runs, on its agent's defaults
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`[teams-acp] ${this.id}: could not set model/effort (${message})`);
+      console.error(`[${this.#logTag}] ${this.id}: could not set model/effort (${message})`);
     }
   }
 
@@ -150,6 +186,10 @@ export class AcpMember {
     onText?: (text: string) => void,
     onToolCall?: (title: string) => void,
   ): Promise<MemberReply> {
+    if (this.#inFlight) {
+      throw new Error(`AcpMember ${this.id}: ask() called while a previous call is still running`);
+    }
+    this.#inFlight = true;
     const { connection, sessionId } = await this.#connect();
     const reply: MemberReply = { text: "", toolCalls: [], stopReason: "end_turn", durationMs: 0 };
     this.#reply = reply;
@@ -170,6 +210,7 @@ export class AcpMember {
       this.#reply = undefined;
       this.#onText = undefined;
       this.#onToolCall = undefined;
+      this.#inFlight = false;
     }
   }
 
@@ -179,7 +220,23 @@ export class AcpMember {
     }
   }
 
+  /**
+   * Actually closes the underlying stream, so the stdio-to-ws bridge process backing this
+   * member's agent exits instead of lingering as an orphan. Dropping the ClientSideConnection
+   * reference alone (the old behavior) left the websocket open with nothing reading it.
+   */
   close(): void {
+    try {
+      this.#stream?.writable.close().catch(() => {});
+    } catch {
+      // Already closed/errored; nothing more to do
+    }
+    try {
+      void this.#stream?.readable.cancel().catch(() => {});
+    } catch {
+      // Already closed/errored; nothing more to do
+    }
+    this.#stream = undefined;
     this.#connection = undefined;
     this.#sessionId = undefined;
   }

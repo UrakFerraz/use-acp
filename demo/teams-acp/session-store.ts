@@ -1,12 +1,5 @@
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { SessionInfo, SessionUpdate } from "@agentclientprotocol/sdk";
 import {
   type BaseMessage,
@@ -14,7 +7,19 @@ import {
   mapStoredMessagesToChatMessages,
   type StoredMessage,
 } from "@langchain/core/messages";
-import { TIMING_META_KEY } from "../lib/timing-meta.ts";
+import {
+  appendEventTo,
+  type BaseSessionRecord,
+  listRecordsIn,
+  parseEvents,
+  readEventsFrom,
+  readRecordFrom,
+  sessionDirIn,
+  sessionsRoot,
+  sessionTitle,
+  sessionInfo as sharedSessionInfo,
+  writeRecordTo,
+} from "../lib/session-log.ts";
 
 /**
  * A team session on disk. stdio-to-ws starts a fresh process per WebSocket, so without this
@@ -22,53 +27,26 @@ import { TIMING_META_KEY } from "../lib/timing-meta.ts";
  *
  * Everything the server sends is appended to an event log, and replaying that log restores
  * both the supervisor's chat and the teammates panel, since both are built from those same
- * updates.
+ * updates. The event-log mechanics (jsonl append/read, record read/write, listing) live in
+ * ../lib/session-log.ts, shared with demo/software-factory-acp; only the langchain messages
+ * file below is specific to teams.
  */
-export interface SessionRecord {
-  id: string;
+export interface SessionRecord extends BaseSessionRecord {
   teamId: string;
-  /**
-   * The folder the team works in, which is the `cwd` the client picked. The session's own files
-   * live under the launch workspace's `.teams/`, so this need not be where they are stored. A
-   * record from before that split has the launch workspace here, which is where it worked.
-   */
-  workspace: string;
-  createdAt: string;
-  updatedAt: string;
-  title?: string;
 }
 
-const RECORD_FILE = "session.json";
-const EVENTS_FILE = "events.jsonl";
 const MESSAGES_FILE = "messages.json";
-const TITLE_LENGTH = 80;
+const SESSIONS_SUBDIR = ".teams";
 
 export function sessionsDir(workspace: string): string {
-  return join(workspace, ".teams");
+  return sessionsRoot(workspace, SESSIONS_SUBDIR);
 }
 
 export function sessionDir(workspace: string, sessionId: string): string {
-  return join(sessionsDir(workspace), sessionId);
+  return sessionDirIn(sessionsDir(workspace), sessionId);
 }
 
-/** A session's name in the client's list: the first thing the user asked for. */
-export function sessionTitle(text: string): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  if (!line) return "";
-  return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 3)}...` : line;
-}
-
-/** Tolerates a half-written last line, which is what a killed process leaves behind. */
-export function parseEvents(text: string): SessionUpdate[] {
-  return text.split("\n").flatMap((line) => {
-    if (!line.trim()) return [];
-    try {
-      return [JSON.parse(line) as SessionUpdate];
-    } catch {
-      return [];
-    }
-  });
-}
+export { parseEvents, sessionTitle };
 
 export function toStoredMessages(messages: BaseMessage[]): StoredMessage[] {
   return mapChatMessagesToStoredMessages(messages);
@@ -79,12 +57,7 @@ export function fromStoredMessages(stored: StoredMessage[]): BaseMessage[] {
 }
 
 export function sessionInfo(record: SessionRecord, cwd: string): SessionInfo {
-  return {
-    sessionId: record.id,
-    cwd,
-    title: record.title || "Untitled team session",
-    updatedAt: record.updatedAt,
-  };
+  return sharedSessionInfo(record, cwd, "Untitled team session");
 }
 
 /** Reads and writes one session's directory. */
@@ -103,7 +76,6 @@ export class SessionStore {
    */
   static create(stateRoot: string, id: string, teamId: string, folder = stateRoot): SessionStore {
     const dir = sessionDir(stateRoot, id);
-    mkdirSync(dir, { recursive: true });
     const now = new Date().toISOString();
     const store = new SessionStore(dir, {
       id,
@@ -118,38 +90,21 @@ export class SessionStore {
 
   static open(workspace: string, id: string): SessionStore | undefined {
     const dir = sessionDir(workspace, id);
-    const record = readRecord(dir);
+    const record = readRecordFrom<SessionRecord>(dir);
     return record ? new SessionStore(dir, record) : undefined;
   }
 
   saveRecord(changes: Partial<SessionRecord> = {}): void {
     this.record = { ...this.record, ...changes, updatedAt: new Date().toISOString() };
-    writeFileSync(join(this.dir, RECORD_FILE), `${JSON.stringify(this.record, null, 2)}\n`);
+    writeRecordTo(this.dir, this.record);
   }
 
-  /**
-   * Appends one update, with the time it was recorded.
-   *
-   * The stamp goes in `_meta` on a copy, not on the object being sent: a stored session had
-   * no timestamps at all, so it could never be replayed as a timeline. `_meta` keeps the line
-   * a valid SessionUpdate, so older files and newer ones parse the same way.
-   */
   appendEvent(update: SessionUpdate): void {
-    try {
-      const stamped = {
-        ...update,
-        _meta: { ...update._meta, [TIMING_META_KEY]: { at: Date.now() } },
-      };
-      appendFileSync(join(this.dir, EVENTS_FILE), `${JSON.stringify(stamped)}\n`);
-    } catch (error) {
-      // History is worth less than the session: never fail a turn over it
-      console.error(`[teams-acp] could not record an update: ${String(error)}`);
-    }
+    appendEventTo(this.dir, update);
   }
 
   events(): SessionUpdate[] {
-    const path = join(this.dir, EVENTS_FILE);
-    return existsSync(path) ? parseEvents(readFileSync(path, "utf8")) : [];
+    return readEventsFrom(this.dir);
   }
 
   saveMessages(messages: BaseMessage[]): void {
@@ -171,25 +126,10 @@ export class SessionStore {
   }
 }
 
-function readRecord(dir: string): SessionRecord | undefined {
-  try {
-    const record = JSON.parse(readFileSync(join(dir, RECORD_FILE), "utf8")) as SessionRecord;
-    return typeof record?.id === "string" ? record : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Every stored session under `stateRoot`, most recently used first. With `folder`, only those that
  * worked in that folder: each folder sees its own sessions, not the whole store.
  */
 export function listSessionRecords(stateRoot: string, folder?: string): SessionRecord[] {
-  const root = sessionsDir(stateRoot);
-  if (!existsSync(root)) return [];
-  const records = readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .flatMap((entry) => readRecord(join(root, entry.name)) ?? [])
-    .filter((record) => folder === undefined || resolve(record.workspace) === resolve(folder));
-  return records.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  return listRecordsIn<SessionRecord>(sessionsDir(stateRoot), folder);
 }

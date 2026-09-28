@@ -3,6 +3,7 @@ import {
   ChevronRight,
   CircleAlert,
   Copy,
+  Factory,
   MessageSquare,
   MoreHorizontal,
   Plus,
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 import { AgentCard } from "@/components/agent-card";
 import { AgentConfigDialog, type AgentModelConfig } from "@/components/agent-config-dialog";
 import { ModeToggle } from "@/components/mode-toggle";
+import { type PresetItem, PresetSelector } from "@/components/preset-selector";
 import { TeamSelector } from "@/components/team-selector";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -55,8 +57,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { currentModelName } from "@/lib/agent-config";
 import type { AgentStatus } from "@/lib/agent-status";
 import type { AgentConfig, Session } from "@/lib/agents";
+import { isFactoryAgent } from "@/lib/factory-selection";
 import { isTeamAgent, singleAgents } from "@/lib/team-selection";
 import { cn } from "@/lib/utils";
+import type { DemoView } from "@/lib/views";
 import { useAcpStore } from "../../src/state/atoms.js";
 import { openTurnIndex } from "../../src/state/timing.js";
 import type { ConnectionState, SessionId } from "../../src/state/types.js";
@@ -90,6 +94,7 @@ export function AppSidebar({
   selectedAgent,
   onAgentChange,
   teamPicker,
+  factoryPicker,
   customWsUrl,
   onCustomWsUrlChange,
   wsUrl,
@@ -117,6 +122,16 @@ export function AppSidebar({
     active: boolean;
     disabled: boolean;
   };
+  factoryPicker: {
+    adws: PresetItem[];
+    selectedAdwId: string;
+    onAdwChange: (adwId: string) => void;
+    rosters: PresetItem[];
+    selectedRosterId: string;
+    onRosterChange: (rosterId: string) => void;
+    active: boolean;
+    disabled: boolean;
+  };
   customWsUrl: string;
   onCustomWsUrlChange: (url: string) => void;
   wsUrl: string;
@@ -124,8 +139,8 @@ export function AppSidebar({
   onConnect: () => void;
   onDisconnect: (url?: string) => void;
   // View mode
-  activeView: "chat" | "observability";
-  onViewChange: (view: "chat" | "observability") => void;
+  activeView: DemoView;
+  onViewChange: (view: DemoView) => void;
   // Only present while connected
   sessions: SessionsProps | null;
   /** Each agent's model and effort as the modal edits them */
@@ -167,9 +182,11 @@ export function AppSidebar({
     };
   };
 
-  // The team agent has its card with the team picker, apart from the single agents
+  // The team agent and the factory agent each have their own card with their own picker(s),
+  // apart from the single agents
   const singles = singleAgents(agents);
   const teamAgent = agents.find(isTeamAgent);
+  const factoryAgent = agents.find(isFactoryAgent);
   const renderCard = (agent: AgentConfig) => {
     const status = statusOf(agent);
     const selected = agent.id === selectedAgent.id;
@@ -251,6 +268,15 @@ export function AppSidebar({
                 <span>Observability</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                isActive={activeView === "software-factory"}
+                onClick={() => onViewChange("software-factory")}
+              >
+                <Factory className="size-4" />
+                <span>Software Factory</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
 
@@ -266,6 +292,31 @@ export function AppSidebar({
           <SidebarGroupContent className="space-y-3 px-2">
             {teamAgent && renderCard(teamAgent)}
             <TeamSelector {...teamPicker} />
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Software Factory</SidebarGroupLabel>
+          <SidebarGroupContent className="space-y-3 px-2">
+            {factoryAgent && renderCard(factoryAgent)}
+            <PresetSelector
+              label="ADW"
+              items={factoryPicker.adws}
+              selectedId={factoryPicker.selectedAdwId}
+              onChange={factoryPicker.onAdwChange}
+              active={factoryPicker.active}
+              disabled={factoryPicker.disabled}
+              inactiveHint="Picking an ADW switches to Software Factory."
+            />
+            <PresetSelector
+              label="Roster"
+              items={factoryPicker.rosters}
+              selectedId={factoryPicker.selectedRosterId}
+              onChange={factoryPicker.onRosterChange}
+              active={factoryPicker.active}
+              disabled={factoryPicker.disabled}
+              inactiveHint="Which agent plays each role once Software Factory runs."
+            />
           </SidebarGroupContent>
         </SidebarGroup>
 

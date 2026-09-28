@@ -1,18 +1,11 @@
 import { Users } from "lucide-react";
-import { useId } from "react";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { PresetSelector } from "@/components/preset-selector";
 import type { TeamSpec } from "../teams-acp/teams.ts";
 
 /**
  * Picks an Agents Teams team, separately from the Agent picker. Choosing one switches to the
- * team agent (demo/teams-acp), which supervises the other agents.
+ * team agent (demo/teams-acp), which supervises the other agents. A thin wrapper over the
+ * generic PresetSelector, kept as its own component so callers don't need to know its shape.
  */
 export function TeamSelector({
   teams,
@@ -28,32 +21,16 @@ export function TeamSelector({
   active: boolean;
   disabled: boolean;
 }) {
-  const id = useId();
-  const selected = teams.find((team) => team.id === selectedTeamId);
-
   return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id} className="flex items-center gap-1.5 text-xs">
-        <Users className="size-3.5 text-muted-foreground" aria-hidden="true" />
-        Team
-      </Label>
-      <Select value={selectedTeamId} onValueChange={onTeamChange} disabled={disabled}>
-        <SelectTrigger id={id} className="w-full bg-background" aria-label="Team">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {teams.map((team) => (
-            <SelectItem key={team.id} value={team.id} title={team.description}>
-              {team.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <p className="text-xs text-muted-foreground">
-        {active
-          ? (selected?.description ?? "The team answering your prompts.")
-          : "Picking a team switches to Agents Teams."}
-      </p>
-    </div>
+    <PresetSelector
+      label="Team"
+      icon={Users}
+      items={teams}
+      selectedId={selectedTeamId}
+      onChange={onTeamChange}
+      active={active}
+      disabled={disabled}
+      inactiveHint="Picking a team switches to Agents Teams."
+    />
   );
 }

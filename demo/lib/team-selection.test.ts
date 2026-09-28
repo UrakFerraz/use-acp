@@ -24,11 +24,12 @@ function teamOption(currentValue: string): SessionConfigOption {
 }
 
 describe("singleAgents", () => {
-  it("leaves the team agent out of the plain agent picker", () => {
+  it("leaves the team agent and the factory agent out of the plain agent picker", () => {
     const ids = singleAgents(AGENT_CONFIGS).map((a) => a.id);
     expect(ids).not.toContain(TEAM_AGENT_ID);
+    expect(ids).not.toContain("software-factory");
     expect(ids).toContain("claude");
-    expect(ids).toHaveLength(AGENT_CONFIGS.length - 1);
+    expect(ids).toHaveLength(AGENT_CONFIGS.length - 2);
   });
 
   it("recognizes the team agent", () => {

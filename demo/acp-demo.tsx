@@ -2,6 +2,8 @@ import {
   type AgentCapabilities,
   type AuthMethod,
   PROTOCOL_VERSION,
+  type SessionConfigSelectGroup,
+  type SessionConfigSelectOption,
   type SessionInfo,
 } from "@agentclientprotocol/sdk";
 import type React from "react";
@@ -15,6 +17,7 @@ import { ChatComposer } from "@/components/chat-composer";
 import { ChatHeader } from "@/components/chat-header";
 import { ObservabilityDashboard } from "@/components/observability-dashboard";
 import { PermissionRequest } from "@/components/permission-request";
+import { SoftwareFactoryView } from "@/components/software-factory-view";
 import { TeammatesPanel } from "@/components/teammates-panel";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -28,6 +31,7 @@ import {
   withSavedValues,
 } from "@/lib/agent-config";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
+import { adwToApply, FACTORY_AGENT_ID, rosterToApply } from "@/lib/factory-selection";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
 import { getObservabilityReporter } from "@/lib/observability-api";
@@ -36,6 +40,7 @@ import { mergeSessionView } from "@/lib/observability-merge";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
+import type { DemoView } from "@/lib/views";
 import {
   folderFor,
   readStoredFolder,
@@ -50,7 +55,44 @@ import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
 import { NotificationTimeline } from "./components/timeline-components.js";
 import { useSessionHistory } from "./hooks/use-session-history.js";
+import {
+  ADW_CONFIG_ID,
+  ADWS,
+  factoryConfigOptions,
+  ROSTER_CONFIG_ID,
+} from "./software-factory-acp/adw-catalog.ts";
 import { TEAM_CONFIG_ID, TEAMS } from "./teams-acp/teams.ts";
+
+// The ADW and roster pickers show a fixed catalog, read off adw-catalog.ts's own exports so the
+// sidebar never needs a live session to know what is offered (mirrors TEAMS below).
+const FACTORY_ADWS = ADWS.map((adw) => ({
+  id: adw.id,
+  name: adw.name,
+  description: adw.description,
+}));
+const DEFAULT_ROSTER_ID = "claude-only";
+// adw-catalog.ts keeps its roster list private (roster.ts itself can't be imported into the
+// browser bundle: it pulls in node:fs to check prompt files exist on disk), so the picker's
+// roster items are read off the one place that already re-exports them for the ACP client.
+// factoryConfigOptions never actually groups its options, but the type it returns is shared with
+// every other select config option, so this flattens the same way agent-config.ts's flatten() does.
+function flattenSelectOptions(
+  entries: Array<SessionConfigSelectOption | SessionConfigSelectGroup>,
+): SessionConfigSelectOption[] {
+  return entries.flatMap((entry) => ("group" in entry ? entry.options : [entry]));
+}
+
+const FACTORY_ROSTERS = (() => {
+  const rosterOption = factoryConfigOptions(ADWS[0].id, DEFAULT_ROSTER_ID).find(
+    (o) => o.id === ROSTER_CONFIG_ID && o.type === "select",
+  );
+  if (rosterOption?.type !== "select") return [];
+  return flattenSelectOptions(rosterOption.options).map((o) => ({
+    id: o.value,
+    name: o.name,
+    description: o.description ?? undefined,
+  }));
+})();
 
 // ACP's auth_required error code
 const AUTH_REQUIRED_CODE = -32000;
@@ -113,10 +155,14 @@ function AcpDemo() {
   const [selectedAgentId, setSelectedAgentId] = useState<string>(AGENT_CONFIGS[0].id);
   // The Agents Teams picker is separate from the agent picker; it owns which team runs
   const [selectedTeamId, setSelectedTeamId] = useState<string>(TEAMS[0].id);
+  // The Software Factory pickers are separate from the agent picker too, and from each other:
+  // which ADW to run and which roster plays each role are independent session config options
+  const [selectedAdwId, setSelectedAdwId] = useState<string>(ADWS[0].id);
+  const [selectedRosterId, setSelectedRosterId] = useState<string>(DEFAULT_ROSTER_ID);
   const [customWsUrl, setCustomWsUrl] = useState("ws://localhost:8000/message");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [promptText, setPromptText] = useState("");
-  const [activeView, setActiveView] = useState<"chat" | "observability">("chat");
+  const [activeView, setActiveView] = useState<DemoView>("chat");
   // Sessions only live inside the agent process behind the current connection
   // (stdio-to-ws spawns a fresh process per WebSocket), so track which ones each knows.
   const [liveSessionIdsByAgent, setLiveSessionIdsByAgent] = useState<Record<string, Set<string>>>(
@@ -718,6 +764,47 @@ function AcpDemo() {
     executeSetConfigOption,
   ]);
 
+  // Picking an ADW or a roster switches to the factory agent, and applies the pick once a
+  // session exists; mirrors handleTeamChange, just for two independent config options
+  const handleAdwChange = (adwId: string) => {
+    setSelectedAdwId(adwId);
+    if (selectedAgentId !== FACTORY_AGENT_ID) {
+      handleAgentChange(FACTORY_AGENT_ID);
+    } else if (activeSessionId) {
+      void executeSetConfigOption(ADW_CONFIG_ID, adwId);
+    }
+  };
+
+  const handleRosterChange = (rosterId: string) => {
+    setSelectedRosterId(rosterId);
+    if (selectedAgentId !== FACTORY_AGENT_ID) {
+      handleAgentChange(FACTORY_AGENT_ID);
+    } else if (activeSessionId) {
+      void executeSetConfigOption(ROSTER_CONFIG_ID, rosterId);
+    }
+  };
+
+  // A new session (or a reconnect) starts on the agent's first ADW/roster; restore the picked
+  // ones. The two options are independent, so each is checked and applied on its own.
+  useEffect(() => {
+    if (selectedAgentId !== FACTORY_AGENT_ID || !activeSessionId || isSettingConfig) return;
+    const adw = adwToApply(sessionConfigOptions, selectedAdwId);
+    if (adw) {
+      void executeSetConfigOption(ADW_CONFIG_ID, adw);
+      return;
+    }
+    const roster = rosterToApply(sessionConfigOptions, selectedRosterId);
+    if (roster) void executeSetConfigOption(ROSTER_CONFIG_ID, roster);
+  }, [
+    selectedAgentId,
+    activeSessionId,
+    sessionConfigOptions,
+    selectedAdwId,
+    selectedRosterId,
+    isSettingConfig,
+    executeSetConfigOption,
+  ]);
+
   // Only the selected agent's sessions can be resumed over the current connection
   // Only the selected folder's sessions: "Clear all" below is then this folder's, not every folder's
   const agentSessions = sessions
@@ -876,6 +963,16 @@ function AcpDemo() {
           active: selectedAgentId === TEAM_AGENT_ID,
           disabled: isSettingConfig,
         }}
+        factoryPicker={{
+          adws: FACTORY_ADWS,
+          selectedAdwId,
+          onAdwChange: handleAdwChange,
+          rosters: FACTORY_ROSTERS,
+          selectedRosterId,
+          onRosterChange: handleRosterChange,
+          active: selectedAgentId === FACTORY_AGENT_ID,
+          disabled: isSettingConfig,
+        }}
         customWsUrl={customWsUrl}
         onCustomWsUrlChange={setCustomWsUrl}
         cwd={cwd}
@@ -917,6 +1014,11 @@ function AcpDemo() {
             sessions={sessions}
             activeSessionId={activeSessionId}
             onSelectSession={(id) => handleResumeSession(id)}
+            onBackToChat={() => setActiveView("chat")}
+          />
+        ) : activeView === "software-factory" ? (
+          <SoftwareFactoryView
+            activeSessionId={activeSessionId}
             onBackToChat={() => setActiveView("chat")}
           />
         ) : (

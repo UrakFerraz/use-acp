@@ -1,6 +1,7 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import { TEAM_CONFIG_ID } from "../teams-acp/teams.ts";
 import type { AgentConfig } from "./agents.ts";
+import { isFactoryAgent } from "./factory-selection.ts";
 
 /** The demo entry that runs demo/teams-acp, which the team selector switches to. */
 export const TEAM_AGENT_ID = "teams";
@@ -9,9 +10,10 @@ export function isTeamAgent(agent: AgentConfig | { id: string }): boolean {
   return agent.id === TEAM_AGENT_ID;
 }
 
-/** The agents the plain Agent picker offers: every one except the team agent. */
+/** The agents the plain Agent picker offers: every one except the team agent and the factory
+ * agent, which each get their own card and picker(s) instead. */
 export function singleAgents(agents: AgentConfig[]): AgentConfig[] {
-  return agents.filter((agent) => !isTeamAgent(agent));
+  return agents.filter((agent) => !isTeamAgent(agent) && !isFactoryAgent(agent));
 }
 
 /** The team the session is on, as the team agent reports it. */

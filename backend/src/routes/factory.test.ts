@@ -62,7 +62,10 @@ const gateRow = (overrides: Record<string, unknown> = {}) => ({
   adw_id: "adw-1",
   phase_id: "adw-1_00_scout",
   passed: true,
-  checks: [{ name: "artifactsExist", passed: true }],
+  // The real client (demo/software-factory-acp/execute.ts) always sends `message`, as a string
+  // or explicit null — never omitted — so the fixture matches that instead of a shape nothing
+  // actually sends.
+  checks: [{ name: "artifactsExist", passed: true, message: null }],
   ...overrides,
 });
 
