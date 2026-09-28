@@ -163,3 +163,262 @@ export interface FolderListing {
 export interface ListFolderResponse extends FolderListing {
   home: string;
 }
+
+// ---------------------------------------------------------------------------
+// Software factory (POST /api/factory/ingest, GET /api/factory/*)
+//
+// Reads are camelCase views; writes (POST /ingest) are snake_case rows in each table's own shape,
+// same convention as the observability events above.
+// ---------------------------------------------------------------------------
+
+export type FactoryRunStatus = "running" | "success" | "failed" | "cancelled";
+export type FactoryPhaseStatus = "pending" | "running" | "success" | "failed" | "skipped";
+export type FactoryPhaseKind =
+  | "scout"
+  | "plan"
+  | "build"
+  | "test"
+  | "review"
+  | "document"
+  | "verify"
+  | "changes"
+  | "commit";
+export type FactoryEventType =
+  | "run_start"
+  | "run_end"
+  | "phase_start"
+  | "phase_end"
+  | "agent_start"
+  | "agent_end"
+  | "tool_call"
+  | "fix_attempt"
+  | "gate"
+  | "commit"
+  | "log"
+  | "error";
+export type FactoryAgentSessionStatus = "active" | "closed" | "error";
+
+// --- write rows (POST /api/factory/ingest), snake_case, one shape per table -------------------
+
+export interface FactoryRunRow {
+  adw_id: string;
+  adw: string;
+  roster_id?: string | null;
+  status: FactoryRunStatus;
+  acp_session_id?: string | null;
+  workspace?: string | null;
+  started_at: string;
+  ended_at?: string | null;
+  reason?: string | null;
+  rev?: number | null;
+  attributes?: Record<string, unknown>;
+}
+
+export interface FactoryPhaseRow {
+  id: string;
+  adw_id: string;
+  seq: number;
+  name: string;
+  kind: FactoryPhaseKind;
+  status: FactoryPhaseStatus;
+  description?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  accepted?: boolean | null;
+  reason?: string | null;
+  rev?: number | null;
+  attributes?: Record<string, unknown>;
+}
+
+export interface FactoryEventRow {
+  id: string;
+  adw_id: string;
+  phase_id?: string | null;
+  type: FactoryEventType;
+  occurred_at: string;
+  role?: string | null;
+  message?: string | null;
+  payload?: Record<string, unknown>;
+}
+
+export interface FactoryEnvelopeRow {
+  id: string;
+  adw_id: string;
+  phase_id: string;
+  role: string;
+  attempt?: number | null;
+  valid: boolean;
+  raw?: string | null;
+  data?: Record<string, unknown>;
+  errors?: unknown[] | null;
+  rev?: number | null;
+}
+
+export interface FactoryGateRow {
+  id: string;
+  adw_id: string;
+  phase_id: string;
+  attempt?: number | null;
+  passed: boolean;
+  checks?: Array<{ name: string; passed: boolean; message?: string | null }>;
+  rev?: number | null;
+}
+
+export interface FactoryAgentSessionRow {
+  id: string;
+  adw_id: string;
+  role: string;
+  agent_id: string;
+  ws_url?: string | null;
+  model?: string | null;
+  effort?: string | null;
+  acp_session_id?: string | null;
+  status: FactoryAgentSessionStatus;
+  started_at?: string | null;
+  ended_at?: string | null;
+  rev?: number | null;
+  attributes?: Record<string, unknown>;
+}
+
+/** POST /api/factory/ingest body: any subset of the six arrays, at least one non-empty. */
+export interface FactoryIngestBody {
+  runs?: FactoryRunRow[];
+  phases?: FactoryPhaseRow[];
+  agents?: FactoryAgentSessionRow[];
+  events?: FactoryEventRow[];
+  envelopes?: FactoryEnvelopeRow[];
+  gates?: FactoryGateRow[];
+}
+
+// --- read views (GET /api/factory/*), camelCase -------------------------------------------------
+
+export interface FactoryRun {
+  adwId: string;
+  adw: string;
+  rosterId: string | null;
+  status: FactoryRunStatus;
+  acpSessionId: string | null;
+  workspace: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  reason: string | null;
+  rev: number;
+  archived: boolean;
+  updatedAt: string;
+  attributes: Record<string, unknown>;
+}
+
+export interface FactoryPhase {
+  id: string;
+  adwId: string;
+  seq: number;
+  name: string;
+  kind: FactoryPhaseKind;
+  status: FactoryPhaseStatus;
+  description: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  accepted: boolean | null;
+  reason: string | null;
+  rev: number;
+  archived: boolean;
+  updatedAt: string;
+  attributes: Record<string, unknown>;
+}
+
+export interface FactoryAgentSession {
+  id: string;
+  adwId: string;
+  role: string;
+  agentId: string;
+  wsUrl: string | null;
+  model: string | null;
+  effort: string | null;
+  acpSessionId: string | null;
+  status: FactoryAgentSessionStatus;
+  startedAt: string | null;
+  endedAt: string | null;
+  rev: number;
+  archived: boolean;
+  updatedAt: string;
+  attributes: Record<string, unknown>;
+}
+
+export interface FactoryEvent {
+  id: string;
+  cursor: number;
+  adwId: string;
+  phaseId: string | null;
+  type: FactoryEventType;
+  occurredAt: string;
+  receivedAt: string;
+  role: string | null;
+  message: string | null;
+  payload: Record<string, unknown>;
+}
+
+export interface FactoryEnvelope {
+  id: string;
+  adwId: string;
+  phaseId: string;
+  role: string;
+  attempt: number;
+  valid: boolean;
+  raw: string | null;
+  data: Record<string, unknown>;
+  errors: unknown[] | null;
+  rev: number;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FactoryGateCheck {
+  name: string;
+  passed: boolean;
+  message: string | null;
+}
+
+export interface FactoryGateResult {
+  id: string;
+  adwId: string;
+  phaseId: string;
+  attempt: number;
+  passed: boolean;
+  checks: FactoryGateCheck[];
+  rev: number;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One run in the list view, with its phases and agent sessions embedded. */
+export interface FactoryRunSummary extends FactoryRun {
+  phases: FactoryPhase[];
+  agents: FactoryAgentSession[];
+}
+
+export interface FactoryRunsResponse {
+  runs: FactoryRunSummary[];
+}
+
+/** GET /api/factory/runs/:adwId: same embedding as the summary, kept as its own type per the run detail page. */
+export interface FactoryRunDetail extends FactoryRun {
+  phases: FactoryPhase[];
+  agents: FactoryAgentSession[];
+}
+
+export interface FactoryEventsPage {
+  events: FactoryEvent[];
+  /** Pass as `after` for the next page; null when there is nothing newer yet */
+  nextCursor: number | null;
+  hasMore: boolean;
+}
+
+export interface FactoryEnvelopesResponse {
+  envelopes: FactoryEnvelope[];
+}
+
+export interface FactoryGatesResponse {
+  gates: FactoryGateResult[];
+}
