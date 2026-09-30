@@ -77,6 +77,21 @@ describe("record + event log round trip", () => {
     });
   });
 
+  it("stamps when an update was recorded without losing the duration it carries", () => {
+    const dir = sessionDirIn(sessionsRoot(workspace, ".factory/acp-sessions"), "s2");
+    appendEventTo(dir, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "t",
+      status: "completed",
+      _meta: { "use-acp/timing": { durationMs: 4200 }, other: 1 },
+    });
+    const [event] = readEventsFrom(dir);
+    const meta = (event as { _meta: Record<string, Record<string, number>> })._meta;
+    expect(meta["use-acp/timing"]?.durationMs).toBe(4200);
+    expect(meta["use-acp/timing"]?.at).toEqual(expect.any(Number));
+    expect(meta.other).toBe(1);
+  });
+
   it("falls back to the given title when the record has none", () => {
     const record: TestRecord = {
       id: "s2",

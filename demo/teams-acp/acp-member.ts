@@ -200,7 +200,15 @@ export class AcpMember {
       throw new Error(`AcpMember ${this.id}: ask() called while a previous call is still running`);
     }
     this.#inFlight = true;
-    const { connection, sessionId } = await this.#connect();
+    let connection: ClientSideConnection;
+    let sessionId: string;
+    try {
+      ({ connection, sessionId } = await this.#connect());
+    } catch (error) {
+      // A failed connect is not a call in flight: the next ask() may try again
+      this.#inFlight = false;
+      throw error;
+    }
     const reply: MemberReply = { text: "", toolCalls: [], stopReason: "end_turn", durationMs: 0 };
     this.#reply = reply;
     this.#onText = onText;

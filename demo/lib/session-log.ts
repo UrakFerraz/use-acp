@@ -85,9 +85,18 @@ export function sessionInfo(
 export function appendEventTo(dir: string, update: SessionUpdate): void {
   try {
     mkdirSync(dir, { recursive: true });
+    // Stamp when it was recorded, keeping any timing the update already carries (a stage's
+    // durationMs): replacing it made every reloaded session lose its real durations.
+    const timing = update._meta?.[TIMING_META_KEY];
     const stamped = {
       ...update,
-      _meta: { ...update._meta, [TIMING_META_KEY]: { at: Date.now() } },
+      _meta: {
+        ...update._meta,
+        [TIMING_META_KEY]: {
+          ...(timing && typeof timing === "object" ? timing : {}),
+          at: Date.now(),
+        },
+      },
     };
     appendFileSync(join(dir, EVENTS_FILE), `${JSON.stringify(stamped)}\n`);
   } catch (error) {
