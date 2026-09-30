@@ -1,7 +1,7 @@
 import type { ContextPoint, ContextScopeView } from "../../backend/src/contract.ts";
 import type { ObservabilityEventRow } from "./observability-events.js";
 import { promptTokensOf } from "./observability-merge.js";
-import { type ContextLevel, contextLevel } from "./usage.js";
+import { type ContextLevel, contextLevel, type SessionAggregates } from "./usage.js";
 
 /**
  * Pure logic behind the Context Explorer: context windows as a tree, their state, compactions,
@@ -122,24 +122,23 @@ export function detectCompactions(points: ContextPoint[]): ContextPoint[] {
 }
 
 /**
- * At most about `maxPoints` snapshots for a sparkline. Snapshots are bucketed by time and each
+ * At most about `maxPoints` snapshots for a sparkline. Snapshots are bucketed in order and each
  * bucket keeps its fullest point, so peaks survive and a compaction still shows as a drop into
  * the next bucket. The latest snapshot is always kept (it is what the gauge beside it shows),
- * which can make the result one longer than `maxPoints`.
+ * which can make the result one longer than `maxPoints`. Buckets go by order, not by time, like
+ * the charts' x axis: a session idle for days would otherwise crush its points to one edge.
  */
 export function downsample(points: ContextPoint[], maxPoints: number): ContextPoint[] {
   const snapshots = points.filter((p) => p.kind === "snapshot" && p.used !== null);
   if (snapshots.length <= maxPoints || maxPoints < 1) return snapshots;
 
-  const start = ms((snapshots[0] as ContextPoint).at);
   const last = snapshots[snapshots.length - 1] as ContextPoint;
-  const span = Math.max(1, ms(last.at) - start);
   const buckets: Array<ContextPoint | undefined> = new Array(maxPoints);
-  for (const point of snapshots) {
-    const index = Math.min(maxPoints - 1, Math.floor(((ms(point.at) - start) / span) * maxPoints));
+  snapshots.forEach((point, i) => {
+    const index = Math.floor((i / snapshots.length) * maxPoints);
     const kept = buckets[index];
     if (!kept || (point.used as number) > (kept.used as number)) buckets[index] = point;
-  }
+  });
   const kept = buckets.filter((p): p is ContextPoint => p !== undefined);
   return kept[kept.length - 1] === last ? kept : [...kept, last];
 }
@@ -321,4 +320,88 @@ export function overlayPendingContexts(
     view.cacheHitRate = view.promptTokens > 0 ? view.cachedReadTokens / view.promptTokens : null;
   }
   return [...byId.values()];
+}
+
+/** A context's undelivered rows as timeline points, the shape the backend's timeline returns. */
+export function pendingPoints(rows: ObservabilityEventRow[], contextId: string): ContextPoint[] {
+  return rows
+    .filter((row) => row.context_id === contextId)
+    .map((row) => {
+      const snapshot = row.kind === "context";
+      const turnId = snapshot ? row.attributes.turnId : row.id;
+      return {
+        at: row.occurred_at,
+        kind: snapshot ? "snapshot" : "turn",
+        turnId: typeof turnId === "string" ? turnId : null,
+        used: row.context_used,
+        size: row.context_size,
+        costAmount: row.cost_amount,
+        costCurrency: row.cost_currency,
+        inputTokens: row.input_tokens,
+        outputTokens: row.output_tokens,
+        thoughtTokens: row.thought_tokens,
+        cachedReadTokens: row.cached_read_tokens,
+        cachedWriteTokens: row.cached_write_tokens,
+        totalTokens: row.total_tokens,
+        durationMs: row.duration_ms,
+        model: row.model,
+        effort: row.effort,
+      } satisfies ContextPoint;
+    });
+}
+
+/** Two point lists as one, oldest first, a point both hold (same kind, time and turn) once. */
+export function mergePoints(saved: ContextPoint[], extra: ContextPoint[]): ContextPoint[] {
+  if (extra.length === 0) return saved;
+  const key = (p: ContextPoint) => `${p.kind}|${p.at}|${p.turnId ?? ""}`;
+  const seen = new Set(saved.map(key));
+  const fresh = extra.filter((p) => !seen.has(key(p)));
+  if (fresh.length === 0) return saved;
+  return [...saved, ...fresh].sort((a, b) => ms(a.at) - ms(b.at));
+}
+
+/**
+ * The session's own window as this tab knows it, for when the backend cannot be reached: one root
+ * context with the tab's totals and latest reading. The tab never saw a child's window.
+ */
+export function rootContextFromAggregate(
+  agg: SessionAggregates,
+  at: number = Date.now(),
+): ContextScopeView {
+  const when = new Date(at).toISOString();
+  const cost = agg.cost && Number.isFinite(agg.cost.amount) ? agg.cost : null;
+  const prompt = agg.inputTokens + agg.cachedReadTokens + agg.cachedWriteTokens;
+  return {
+    contextId: agg.sessionId,
+    parentContextId: null,
+    sessionId: agg.sessionId,
+    kind: "session",
+    label: null,
+    harness: agg.harness ?? "direct",
+    agentId: agg.agentId ?? "unknown",
+    agentName: agg.agentName ?? null,
+    vendor: agg.vendor ?? null,
+    model: null,
+    effort: agg.effort ?? null,
+    models: [],
+    efforts: [],
+    firstAt: when,
+    lastAt: when,
+    turns: agg.turnsCount,
+    inputTokens: agg.inputTokens,
+    outputTokens: agg.outputTokens,
+    thoughtTokens: agg.thoughtTokens,
+    cachedReadTokens: agg.cachedReadTokens,
+    cachedWriteTokens: agg.cachedWriteTokens,
+    totalTokens: agg.totalTokens,
+    promptTokens: prompt,
+    cacheHitRate: prompt > 0 ? agg.cachedReadTokens / prompt : null,
+    used: agg.contextUsed ?? null,
+    size: agg.contextSize ?? null,
+    percent: agg.contextPercent,
+    peakUsed: agg.contextUsed ?? null,
+    compactions: 0,
+    costsByCurrency: cost ? { [cost.currency || "USD"]: cost.amount } : {},
+    includedInParent: false,
+  };
 }

@@ -5,6 +5,8 @@ import {
   groupLabel,
   harnessStyle,
   modelEffortLabel,
+  rangeStart,
+  SERIES_SLOTS,
   seriesColor,
   vendorStyle,
 } from "./observability-dimensions.js";
@@ -50,8 +52,17 @@ describe("observability dimensions", () => {
     expect(groupColor("model", "sonnet")).toBeNull();
   });
 
-  test("series colors cycle", () => {
-    expect(seriesColor(0)).toBe(seriesColor(6));
+  test("series colors are assigned in order and never cycle", () => {
     expect(seriesColor(0)).not.toBe(seriesColor(1));
+    expect(seriesColor(SERIES_SLOTS)).toBe("var(--factory-neutral)");
+  });
+});
+
+describe("rangeStart", () => {
+  test("a range reaches back from now; all time has no start", () => {
+    const now = Date.parse("2026-09-30T12:00:00Z");
+    expect(rangeStart("1h", now)).toBe("2026-09-30T11:00:00.000Z");
+    expect(rangeStart("7d", now)).toBe("2026-09-23T12:00:00.000Z");
+    expect(rangeStart("all", now)).toBeUndefined();
   });
 });

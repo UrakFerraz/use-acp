@@ -13,7 +13,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { AuthDialog } from "@/components/auth-dialog";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatHeader } from "@/components/chat-header";
-import { ObservabilityDashboard } from "@/components/observability-dashboard";
+import { ObservabilityPage } from "@/components/observability/observability-page";
 import { PermissionRequest } from "@/components/permission-request";
 import { SoftwareFactoryView } from "@/components/software-factory-view";
 import { TeammatesPanel } from "@/components/teammates-panel";
@@ -1007,7 +1007,7 @@ function AcpDemo() {
 
       <SidebarInset className="min-w-0 overflow-hidden">
         {activeView === "observability" ? (
-          <ObservabilityDashboard
+          <ObservabilityPage
             sessions={sessions}
             activeSessionId={activeSessionId}
             onSelectSession={(id) => handleResumeSession(id)}

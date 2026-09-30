@@ -8,7 +8,10 @@ import {
   flattenTree,
   footprintSeries,
   isCompaction,
+  mergePoints,
   overlayPendingContexts,
+  pendingPoints,
+  rootContextFromAggregate,
 } from "./observability-context.js";
 import type { ObservabilityEventRow } from "./observability-events.js";
 
@@ -373,5 +376,83 @@ describe("overlayPendingContexts", () => {
       }),
     ]);
     expect(contexts).toEqual(snapshotBefore);
+  });
+});
+
+describe("pendingPoints and mergePoints", () => {
+  test("undelivered rows become points of their own context only", () => {
+    const points = pendingPoints(
+      [
+        row({ id: "t1", context_id: "m1", total_tokens: 9, occurred_at: at(40) }),
+        row({
+          id: "t1:ctx",
+          kind: "context",
+          context_id: "m1",
+          context_used: 5,
+          context_size: 10,
+          attributes: { turnId: "t1" },
+          occurred_at: at(40),
+        }),
+        row({ id: "x", context_id: "other" }),
+      ],
+      "m1",
+    );
+    expect(points.map((p) => [p.kind, p.turnId])).toEqual([
+      ["turn", "t1"],
+      ["snapshot", "t1"],
+    ]);
+    expect(points[1]).toMatchObject({ used: 5, size: 10, totalTokens: null });
+  });
+
+  test("merges oldest first, without repeating a point the database already has", () => {
+    const saved = [snapshot(1, 10), snapshot(3, 30)];
+    const merged = mergePoints(saved, [snapshot(3, 30), snapshot(2, 20)]);
+    expect(merged.map((p) => p.used)).toEqual([10, 20, 30]);
+    expect(mergePoints(saved, [snapshot(1, 10)])).toBe(saved);
+  });
+});
+
+describe("rootContextFromAggregate", () => {
+  test("the tab's own totals and latest window, as one root context", () => {
+    const root = rootContextFromAggregate(
+      {
+        sessionId: "s1",
+        agentId: "claude",
+        agentName: "Claude Code",
+        turnsCount: 2,
+        inputTokens: 10,
+        outputTokens: 5,
+        thoughtTokens: 0,
+        cachedReadTokens: 30,
+        cachedWriteTokens: 0,
+        totalTokens: 45,
+        contextUsed: 400,
+        contextSize: 1000,
+        contextPercent: 40,
+        cost: { amount: 0.2, currency: "USD" },
+        hasUsage: true,
+        latency: {
+          turns: 2,
+          medianMs: 1,
+          slowestMs: 1,
+          medianFirstChunkMs: null,
+          toolCalls: 0,
+          errors: 0,
+        },
+      },
+      Date.parse(at(0)),
+    );
+    expect(root).toMatchObject({
+      contextId: "s1",
+      kind: "session",
+      parentContextId: null,
+      turns: 2,
+      totalTokens: 45,
+      cacheHitRate: 0.75,
+      used: 400,
+      percent: 40,
+      costsByCurrency: { USD: 0.2 },
+      firstAt: at(0),
+    });
   });
 });

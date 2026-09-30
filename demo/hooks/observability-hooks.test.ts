@@ -2,6 +2,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
+  ContextScopeView,
   FiltersResponse,
   SessionRollup,
   SessionsResponse,
@@ -12,6 +13,7 @@ import type {
 import type { ObservabilityClient, ObservabilityReporter } from "../lib/observability-api.js";
 import type { ObservabilityEventRow } from "../lib/observability-events.js";
 import { useObservabilityHistory, usePendingRows } from "./use-observability-history.js";
+import { useSessionContexts } from "./use-session-contexts.js";
 import { useSessionHistory } from "./use-session-history.js";
 
 beforeEach(() => {
@@ -150,6 +152,12 @@ function makeClient(overrides: Partial<ObservabilityClient> = {}) {
     summary: vi.fn(async (groupBy) => summaryOf(groupBy)),
     turns: vi.fn(async (): Promise<TurnsResponse> => ({ turns: [], nextCursor: null })),
     filters: vi.fn(async () => OPTIONS),
+    contexts: vi.fn(async () => ({ contexts: [] as ContextScopeView[] })),
+    contextTimeline: vi.fn(async (contextId: string) => ({
+      contextId,
+      points: [],
+      nextCursor: null as string | null,
+    })),
     ...overrides,
   } as ObservabilityClient & { [K in keyof ObservabilityClient]: ReturnType<typeof vi.fn> };
   return client;
@@ -207,6 +215,39 @@ describe("useObservabilityHistory", () => {
     expect(result.current.lastUpdatedAt).not.toBeNull();
     expect(client.sessions.mock.calls[0]?.[0]).toEqual({ agentId: "claude", model: undefined });
     expect(client.summary.mock.calls[0]?.[0]).toBe("agent");
+    await unmount();
+  });
+
+  test("passes the dimension and time filters to every read, and refetches when they change", async () => {
+    const client = makeClient();
+    const reporter = makeReporter().reporter;
+    const { rerender, unmount } = renderHook(
+      (p: { vendor?: string }) =>
+        useObservabilityHistory({
+          ...p,
+          harness: "teams",
+          effort: "high",
+          from: "2026-09-20T09:00:00.000Z",
+          groupBy: "vendor",
+          client,
+          reporter,
+        }),
+      { vendor: "openai" },
+    );
+    await settle();
+    const expected = {
+      harness: "teams",
+      vendor: "openai",
+      effort: "high",
+      from: "2026-09-20T09:00:00.000Z",
+    };
+    expect(client.sessions.mock.calls[0]?.[0]).toMatchObject(expected);
+    expect(client.summary.mock.calls[0]?.[0]).toBe("vendor");
+    expect(client.summary.mock.calls[0]?.[1]).toMatchObject(expected);
+
+    await rerender({ vendor: "google" });
+    await settle();
+    expect(client.sessions.mock.calls.at(-1)?.[0]).toMatchObject({ vendor: "google" });
     await unmount();
   });
 
@@ -571,6 +612,166 @@ describe("useSessionHistory", () => {
     act(() => result.current.refresh());
     await settle();
     expect(client.turns).toHaveBeenCalledTimes(2);
+    await unmount();
+  });
+});
+
+function contextView(contextId: string, extra: Partial<ContextScopeView> = {}): ContextScopeView {
+  return {
+    contextId,
+    parentContextId: null,
+    sessionId: "s1",
+    kind: "session",
+    label: null,
+    harness: "direct",
+    agentId: "claude",
+    agentName: "Claude Code ACP",
+    vendor: "anthropic",
+    model: "sonnet",
+    effort: null,
+    models: ["sonnet"],
+    efforts: [],
+    firstAt: "2026-09-20T10:00:00.000Z",
+    lastAt: "2026-09-20T10:00:00.000Z",
+    turns: 1,
+    inputTokens: 1,
+    outputTokens: 1,
+    thoughtTokens: 0,
+    cachedReadTokens: 0,
+    cachedWriteTokens: 0,
+    totalTokens: 2,
+    promptTokens: 1,
+    cacheHitRate: 0,
+    used: 10,
+    size: 100,
+    percent: 10,
+    peakUsed: 10,
+    compactions: 0,
+    costsByCurrency: {},
+    includedInParent: false,
+    ...extra,
+  };
+}
+
+describe("useSessionContexts", () => {
+  test("loads a session's contexts and each one's timeline", async () => {
+    const client = makeClient({
+      contexts: vi.fn(async () => ({
+        contexts: [contextView("s1"), contextView("s1:geo", { parentContextId: "s1" })],
+      })),
+      contextTimeline: vi.fn(async (contextId: string) => ({
+        contextId,
+        points: [],
+        nextCursor: contextId === "s1" ? "next" : null,
+      })),
+    });
+    const { result, unmount } = renderHook(
+      () => useSessionContexts("s1", { client, reporter: makeReporter().reporter }),
+      {},
+    );
+    await settle();
+    expect(result.current.status).toBe("ok");
+    expect(result.current.contexts.map((c) => c.contextId)).toEqual(["s1", "s1:geo"]);
+    expect(client.contexts.mock.calls[0]?.[0]).toMatchObject({ sessionId: "s1" });
+    expect(client.contextTimeline.mock.calls.map((c) => c[0])).toEqual(["s1", "s1:geo"]);
+    expect(result.current.hasMore("s1")).toBe(true);
+    expect(result.current.hasMore("s1:geo")).toBe(false);
+    await unmount();
+  });
+
+  test("a factory agent the database has not seen appears from its pending rows", async () => {
+    const client = makeClient({ contexts: vi.fn(async () => ({ contexts: [contextView("s1")] })) });
+    const reporter = makeReporter();
+    const { result, unmount } = renderHook(
+      () => useSessionContexts("s1", { client, reporter: reporter.reporter }),
+      {},
+    );
+    await settle();
+    await act(async () => {
+      reporter.setPending([
+        {
+          id: "f1",
+          kind: "agent_turn",
+          occurred_at: "2026-09-20T10:01:00.000Z",
+          session_id: "s1",
+          context_id: "m1",
+          context_parent_id: "s1",
+          context_kind: "factory_agent",
+          context_label: "planner",
+          harness: "software-factory",
+          agent_id: "claude",
+          total_tokens: 7,
+          input_tokens: 7,
+          attributes: {},
+        } as unknown as ObservabilityEventRow,
+      ]);
+    });
+    const agent = result.current.contexts.find((c) => c.contextId === "m1");
+    expect(agent).toMatchObject({ kind: "factory_agent", totalTokens: 7 });
+    expect(result.current.timelines.m1?.map((p) => p.kind)).toEqual(["turn"]);
+    await unmount();
+  });
+
+  test("offline, shows the tab's own root context", async () => {
+    const client = makeClient({ contexts: vi.fn().mockRejectedValue(new TypeError("down")) });
+    const root = contextView("s1", { totalTokens: 99 });
+    const { result, unmount } = renderHook(
+      () =>
+        useSessionContexts("s1", { client, reporter: makeReporter().reporter, offlineRoot: root }),
+      {},
+    );
+    await settle();
+    expect(result.current.status).toBe("offline");
+    expect(result.current.contexts).toEqual([root]);
+    await unmount();
+  });
+
+  test("refetches when the reporter saves, and loads later points on demand", async () => {
+    const client = makeClient({
+      contexts: vi.fn(async () => ({ contexts: [contextView("s1")] })),
+      contextTimeline: vi.fn(async (contextId: string, page?: { after?: string }) => ({
+        contextId,
+        points: [
+          {
+            at: page?.after ? "2026-09-20T10:05:00.000Z" : "2026-09-20T10:00:00.000Z",
+            kind: "snapshot" as const,
+            turnId: null,
+            used: 1,
+            size: 10,
+            costAmount: null,
+            costCurrency: null,
+            inputTokens: null,
+            outputTokens: null,
+            thoughtTokens: null,
+            cachedReadTokens: null,
+            cachedWriteTokens: null,
+            totalTokens: null,
+            durationMs: null,
+            model: null,
+            effort: null,
+          },
+        ],
+        nextCursor: page?.after ? null : "cursor",
+      })),
+    });
+    const reporter = makeReporter();
+    const { result, unmount } = renderHook(
+      () => useSessionContexts("s1", { client, reporter: reporter.reporter }),
+      {},
+    );
+    await settle();
+    expect(client.contexts).toHaveBeenCalledTimes(1);
+    await act(async () => reporter.emitSaved());
+    await settle();
+    expect(client.contexts).toHaveBeenCalledTimes(2);
+
+    await act(async () => result.current.loadMore("s1"));
+    await settle();
+    expect(result.current.timelines.s1?.map((p) => p.at)).toEqual([
+      "2026-09-20T10:00:00.000Z",
+      "2026-09-20T10:05:00.000Z",
+    ]);
+    expect(result.current.hasMore("s1")).toBe(false);
     await unmount();
   });
 });

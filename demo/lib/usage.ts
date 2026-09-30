@@ -48,6 +48,14 @@ export function formatCost(cost: Cost | null | undefined): string | null {
   return currency === "USD" ? `$${amount}` : `${amount} ${currency}`;
 }
 
+/** Costs kept per currency, each formatted, "·"-joined; null when there are none. */
+export function formatCosts(costs: Record<string, number> | null | undefined): string | null {
+  const parts = Object.entries(costs ?? {})
+    .map(([currency, amount]) => formatCost({ amount, currency }))
+    .filter((text): text is string => text !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 /** "just now", "12s ago", "3m ago": how long since something happened, for a freshness label. */
 export function formatAgo(elapsedMs: number): string {
   const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
@@ -55,7 +63,9 @@ export function formatAgo(elapsedMs: number): string {
   if (seconds < 60) return `${seconds}s ago`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ago`;
-  return `${Math.floor(minutes / 60)}h ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }
 
 export function formatTimestamp(ts: number): string {
@@ -163,6 +173,8 @@ export interface SessionAggregates extends AggregatedUsage {
   peakContextPercent?: number | null;
   harness?: string;
   vendor?: string | null;
+  /** The model and effort of the session's most recent root record */
+  model?: string | null;
   effort?: string | null;
 }
 

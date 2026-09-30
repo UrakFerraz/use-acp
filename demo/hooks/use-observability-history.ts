@@ -31,6 +31,11 @@ export interface ObservabilityHistory {
 export interface UseObservabilityHistoryOptions {
   agentId?: string;
   model?: string;
+  harness?: string;
+  vendor?: string;
+  effort?: string;
+  /** ISO start of the time range; everything saved since then */
+  from?: string;
   groupBy: GroupBy;
   /** How often to refetch while the page is visible */
   pollMs?: number;
@@ -67,6 +72,10 @@ export function useObservabilityHistory(
   const {
     agentId,
     model,
+    harness,
+    vendor,
+    effort,
+    from,
     groupBy,
     pollMs = 15_000,
     client = getObservabilityClient(),
@@ -82,7 +91,7 @@ export function useObservabilityHistory(
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
-    const filters = { agentId, model };
+    const filters = { agentId, model, harness, vendor, effort, from };
 
     try {
       const [sessions, summary, filterOptions] = await Promise.all([
@@ -107,7 +116,7 @@ export function useObservabilityHistory(
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh reads the latest filters itself
   useEffect(() => {
     void refresh();
-  }, [agentId, model, groupBy]);
+  }, [agentId, model, harness, vendor, effort, from, groupBy]);
 
   // A save means the database just changed, so what is on screen is already out of date
   useEffect(() => reporter.subscribe(() => void refresh()), [reporter, refresh]);

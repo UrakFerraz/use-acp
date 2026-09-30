@@ -62,6 +62,7 @@ export function aggregateFromRollup(
     peakContextPercent: rollup.peakContextPercent,
     harness: rollup.harness ?? undefined,
     vendor: rollup.vendor,
+    model: rollup.model,
     effort: rollup.effort,
   };
 }

@@ -114,6 +114,7 @@ describe("aggregateFromRollup", () => {
       peakContextPercent: null,
       harness: "direct",
       vendor: "anthropic",
+      model: "sonnet",
       effort: null,
     });
   });

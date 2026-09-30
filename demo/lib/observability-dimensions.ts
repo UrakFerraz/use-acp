@@ -80,15 +80,20 @@ export function modelEffortLabel(
 }
 
 /**
- * The categorical slots a multi-context chart cycles through (the footprint's stacked areas),
- * starting away from the vendor colors' first slots so a context and a vendor badge rarely match.
+ * The categorical slots a multi-context chart (the footprint's stacked areas) assigns in this
+ * fixed order. Validated as a sequence with the dataviz palette checker in both modes (worst
+ * adjacent CVD dE 9.1 light / 8.4 dark); three light steps sit under 3:1 against the surface,
+ * which is why every series also carries a label. Hues are never cycled: past the last slot a
+ * series folds into the neutral "Other".
  */
 const SERIES = (["builder", "planner", "quality", "reviewer", "documenter", "scout"] as const).map(
   (slot) => ownerVar(slot),
 );
 
+export const SERIES_SLOTS = SERIES.length;
+
 export function seriesColor(index: number): string {
-  return SERIES[((index % SERIES.length) + SERIES.length) % SERIES.length] as string;
+  return SERIES[index] ?? NEUTRAL;
 }
 
 export const GROUP_BY_LABELS: Record<GroupBy, string> = {
@@ -122,4 +127,26 @@ export function groupColor(groupBy: GroupBy, key: string | null): string | null 
   if (groupBy === "harness") return harnessStyle(key).color;
   if (groupBy === "vendor") return vendorStyle(key).color;
   return null;
+}
+
+export type TimeRange = "15m" | "1h" | "24h" | "7d" | "all";
+
+const RANGE_MS: Record<Exclude<TimeRange, "all">, number> = {
+  "15m": 15 * 60_000,
+  "1h": 60 * 60_000,
+  "24h": 24 * 60 * 60_000,
+  "7d": 7 * 24 * 60 * 60_000,
+};
+
+export const TIME_RANGES: Array<{ value: TimeRange; label: string }> = [
+  { value: "15m", label: "Last 15 min" },
+  { value: "1h", label: "Last hour" },
+  { value: "24h", label: "Last 24 hours" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "all", label: "All time" },
+];
+
+/** The `from` a range asks the backend for, fixed at the moment it is chosen or refreshed. */
+export function rangeStart(range: TimeRange, now: number = Date.now()): string | undefined {
+  return range === "all" ? undefined : new Date(now - RANGE_MS[range]).toISOString();
 }

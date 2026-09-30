@@ -8,6 +8,7 @@ import {
   contextPercent,
   formatAgo,
   formatCost,
+  formatCosts,
   formatDuration,
   formatTokenCount,
   globalMetrics,
@@ -394,5 +395,18 @@ describe("formatAgo", () => {
     expect(formatAgo(3_599_000)).toBe("59m ago");
     expect(formatAgo(3_600_000)).toBe("1h ago");
     expect(formatAgo(7 * 3_600_000)).toBe("7h ago");
+  });
+
+  it("counts days once it has been two of them", () => {
+    expect(formatAgo(47 * 3_600_000)).toBe("47h ago");
+    expect(formatAgo(75 * 3_600_000)).toBe("3d ago");
+  });
+});
+
+describe("formatCosts", () => {
+  it("formats each currency apart, and says nothing when there is nothing", () => {
+    expect(formatCosts({ USD: 0.5, EUR: 1 })).toBe("$0.5000 · 1.0000 EUR");
+    expect(formatCosts({})).toBeNull();
+    expect(formatCosts(null)).toBeNull();
   });
 });
