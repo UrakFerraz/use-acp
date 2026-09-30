@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { Queryable } from "../db.ts";
+import { harnessOf, splitEffort, vendorOf } from "../dimensions.ts";
 
 const MAX_EVENTS_PER_REQUEST = 500;
 const INT32_MAX = 2_147_483_647;
@@ -20,6 +21,15 @@ const shared = {
   model: optionalText(200),
   session_id: z.string().min(1).max(200),
   connection_url: optionalText(2000),
+
+  context_id: optionalText(200),
+  context_parent_id: optionalText(200),
+  context_kind: z.enum(["session", "teammate", "factory_agent", "subagent"]).nullish(),
+  context_label: optionalText(200),
+  harness: optionalText(100),
+  vendor: optionalText(100),
+  effort: optionalText(100),
+  included_in_parent: z.boolean().default(false),
 
   input_tokens: count,
   output_tokens: count,
@@ -66,6 +76,12 @@ const eventSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     ...shared,
+    kind: z.literal("agent_turn"),
+    context_id: z.string().min(1).max(200),
+  }),
+  // Tabs from before migration 004 still post these; kept for one release
+  z.object({
+    ...shared,
     kind: z.literal("teammate"),
     parent_id: z.string().min(1).max(200),
   }),
@@ -74,6 +90,41 @@ const eventSchema = z.discriminatedUnion("kind", [
 const bodySchema = z.object({
   events: z.array(eventSchema).min(1).max(MAX_EVENTS_PER_REQUEST),
 });
+
+type Event = z.infer<typeof eventSchema>;
+
+/**
+ * Turns a legacy `teammate` row into the `agent_turn` it now is, and fills every dimension the
+ * client left out the way migration 004 backfilled stored rows. What the client sent wins.
+ */
+export function normalizeEvent(event: Event) {
+  const row =
+    event.kind === "teammate"
+      ? {
+          ...event,
+          kind: "agent_turn" as const,
+          included_in_parent: true,
+          context_kind: event.context_kind ?? ("teammate" as const),
+          context_id:
+            event.context_id ??
+            `${event.session_id}:${(event.attributes.role as string | undefined) ?? event.agent_id}`,
+          context_parent_id: event.context_parent_id ?? event.session_id,
+          context_label: event.context_label ?? (event.attributes.memberName as string | undefined),
+          harness: event.harness ?? "teams",
+        }
+      : event;
+  const split =
+    row.effort == null ? splitEffort(row.model) : { model: row.model, effort: row.effort };
+  return {
+    ...row,
+    model: split.model,
+    effort: split.effort,
+    context_id: row.context_id ?? row.session_id,
+    context_kind: row.context_kind ?? "session",
+    harness: row.harness ?? harnessOf(row.agent_id),
+    vendor: row.vendor ?? vendorOf(split.model, row.agent_id),
+  };
+}
 
 // Every column but received_at, which takes its default. jsonb_populate_recordset yields NULL for
 // a key the JSON lacks, and an explicit NULL would override a column default, hence COALESCE.
@@ -87,6 +138,14 @@ const COLUMNS = [
   "model",
   "session_id",
   "connection_url",
+  "context_id",
+  "context_parent_id",
+  "context_kind",
+  "context_label",
+  "harness",
+  "vendor",
+  "effort",
+  "included_in_parent",
   "input_tokens",
   "output_tokens",
   "thought_tokens",
@@ -124,7 +183,7 @@ export function eventsRouter(db: Queryable): Router {
    */
   router.post("/observability/events", async (req, res) => {
     const { events } = bodySchema.parse(req.body);
-    const result = await db.query(INSERT_SQL, [JSON.stringify(events)]);
+    const result = await db.query(INSERT_SQL, [JSON.stringify(events.map(normalizeEvent))]);
     res.json({ received: events.length, inserted: result.rowCount ?? 0 });
   });
 

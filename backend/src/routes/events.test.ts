@@ -136,11 +136,81 @@ describe("POST /api/observability/events: validation", () => {
     ["a turn with no duration", turnRow({ duration_ms: undefined }), "duration_ms"],
     ["a context row with no window", contextRow({ context_size: undefined }), "context_size"],
     ["a teammate with no parent", teammateRow({ parent_id: undefined }), "parent_id"],
+    [
+      "an agent turn with no context",
+      teammateRow({ kind: "agent_turn", context_id: undefined }),
+      "context_id",
+    ],
+    ["an unknown context kind", turnRow({ context_kind: "bogus" }), "context_kind"],
     ["attributes that are not an object", turnRow({ attributes: [1] }), "attributes"],
   ])("rejects %s", async (_name, row, field) => {
     const { status, body } = await rejected(row);
     expect(status).toBe(400);
     expect(JSON.stringify(body.issues)).toContain(field);
+  });
+
+  async function stored(row: unknown) {
+    const { db, calls } = recordingDb();
+    const { status } = await request(db, "/api/observability/events", post({ events: [row] }));
+    expect(status).toBe(200);
+    return JSON.parse(calls[0]?.values?.[0] as string)[0] as Record<string, unknown>;
+  }
+
+  test("a legacy teammate row is stored as an agent turn included in its parent", async () => {
+    expect(
+      await stored(teammateRow({ attributes: { role: "geo", memberName: "Geographer" } })),
+    ).toMatchObject({
+      kind: "agent_turn",
+      included_in_parent: true,
+      context_kind: "teammate",
+      context_id: "sess-1:geo",
+      context_parent_id: "sess-1",
+      context_label: "Geographer",
+      harness: "teams",
+      vendor: "anthropic",
+    });
+  });
+
+  test("fills the context and dimensions a row leaves out", async () => {
+    expect(await stored(turnRow())).toMatchObject({
+      context_id: "sess-1",
+      context_kind: "session",
+      harness: "direct",
+      vendor: "anthropic",
+      effort: null,
+      included_in_parent: false,
+    });
+    expect(await stored(turnRow({ agent_id: "agy", model: "gemini-3.1-pro-high" }))).toMatchObject({
+      model: "gemini-3.1-pro",
+      effort: "high",
+      vendor: "google",
+    });
+    expect(await stored(turnRow({ agent_id: "teams", model: null }))).toMatchObject({
+      harness: "teams",
+      vendor: null,
+    });
+  });
+
+  test("keeps the dimensions the client sent", async () => {
+    expect(
+      await stored(
+        turnRow({
+          model: "gemini-3.1-pro-high",
+          effort: "medium",
+          vendor: "custom-vendor",
+          harness: "custom",
+          context_id: "ctx-9",
+          context_kind: "subagent",
+        }),
+      ),
+    ).toMatchObject({
+      model: "gemini-3.1-pro-high",
+      effort: "medium",
+      vendor: "custom-vendor",
+      harness: "custom",
+      context_id: "ctx-9",
+      context_kind: "subagent",
+    });
   });
 
   test("a database failure is a 500 that does not leak the driver's message", async () => {
@@ -226,6 +296,37 @@ describe.skipIf(!DATABASE_URL)(
     test("a batch that repeats an id inside itself stores it once", async () => {
       const res = await send([turnRow({ id: "dup" }), turnRow({ id: "dup" })]);
       expect(res.body).toEqual({ received: 2, inserted: 1 });
+    });
+
+    test("stores the context and dimension columns", async () => {
+      await send([
+        teammateRow({
+          id: "agent-1",
+          kind: "agent_turn",
+          parent_id: null,
+          context_id: "member-sess",
+          context_parent_id: "sess-1",
+          context_kind: "factory_agent",
+          context_label: "Planner",
+          harness: "software-factory",
+          agent_id: "codex",
+          model: "gpt-5",
+          effort: "high",
+        }),
+      ]);
+      const row = (await db.query("SELECT * FROM observability_events WHERE id = 'agent-1'"))
+        .rows[0];
+      expect(row).toMatchObject({
+        kind: "agent_turn",
+        context_id: "member-sess",
+        context_parent_id: "sess-1",
+        context_kind: "factory_agent",
+        context_label: "Planner",
+        harness: "software-factory",
+        vendor: "openai",
+        effort: "high",
+        included_in_parent: false,
+      });
     });
 
     test("cost keeps its precision", async () => {

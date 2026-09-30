@@ -93,7 +93,7 @@ export async function listTurns(
   if (page.length > 0) {
     const members = await db.query(
       `SELECT ${COLUMNS} FROM observability_events
-        WHERE kind = 'teammate' AND parent_id = ANY($1) ORDER BY id`,
+        WHERE kind = 'agent_turn' AND parent_id = ANY($1) ORDER BY id`,
       [page.map((row) => row.id)],
     );
     for (const row of members.rows as EventRow[]) {
