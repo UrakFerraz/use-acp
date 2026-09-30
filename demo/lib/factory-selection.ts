@@ -1,8 +1,8 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
-import { ADW_CONFIG_ID, ROSTER_CONFIG_ID } from "../software-factory-acp/adw-catalog.ts";
+import { ADW_CONFIG_ID, CONFIG_CONFIG_ID } from "../software-factory-acp/adw-catalog.ts";
 import type { AgentConfig } from "./agents.ts";
 
-/** The demo entry that runs demo/software-factory-acp, which the ADW and roster pickers switch to. */
+/** The demo entry that runs demo/software-factory-acp, which the ADW and config pickers switch to. */
 export const FACTORY_AGENT_ID = "software-factory";
 
 export function isFactoryAgent(agent: AgentConfig | { id: string }): boolean {
@@ -20,7 +20,7 @@ function currentSelectValue(
 /**
  * The value to send with session/set_config_option, or undefined when there is nothing to do.
  * Used after a session starts, so the pick outlives a reconnect or a new session: the agent
- * always starts a session on its first ADW/roster.
+ * always starts a session on its default ADW/config.
  */
 function valueToApply(
   configOptions: SessionConfigOption[] | null | undefined,
@@ -47,17 +47,17 @@ export function adwToApply(
   return valueToApply(configOptions, ADW_CONFIG_ID, selectedAdwId);
 }
 
-/** The roster the session is on, as the factory agent reports it. */
-export function currentRosterId(
+/** The config (roster) the session is on, as the factory agent reports it. */
+export function currentConfigId(
   configOptions: SessionConfigOption[] | null | undefined,
 ): string | undefined {
-  return currentSelectValue(configOptions, ROSTER_CONFIG_ID);
+  return currentSelectValue(configOptions, CONFIG_CONFIG_ID);
 }
 
-/** The roster to send with session/set_config_option, or undefined when there is nothing to do. */
-export function rosterToApply(
+/** The config to send with session/set_config_option, or undefined when there is nothing to do. */
+export function configToApply(
   configOptions: SessionConfigOption[] | null | undefined,
-  selectedRosterId: string | undefined,
+  selectedConfigId: string | undefined,
 ): string | undefined {
-  return valueToApply(configOptions, ROSTER_CONFIG_ID, selectedRosterId);
+  return valueToApply(configOptions, CONFIG_CONFIG_ID, selectedConfigId);
 }

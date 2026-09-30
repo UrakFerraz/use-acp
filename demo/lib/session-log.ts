@@ -17,7 +17,7 @@ import { TIMING_META_KEY } from "./timing-meta.ts";
  * timing-meta.ts.
  *
  * A caller-specific record shape (teams-acp's SessionRecord with a teamId, the factory's with an
- * adwId/rosterId) is layered on top by the caller; this module only knows the fields every
+ * adwId/configId) is layered on top by the caller; this module only knows the fields every
  * session record shares.
  */
 export interface BaseSessionRecord {

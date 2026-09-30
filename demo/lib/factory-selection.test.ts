@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { AGENT_CONFIGS } from "./agents.js";
 import {
   adwToApply,
+  configToApply,
   currentAdwId,
-  currentRosterId,
+  currentConfigId,
   FACTORY_AGENT_ID,
   isFactoryAgent,
-  rosterToApply,
 } from "./factory-selection.js";
 
 function selectOption(id: string, currentValue: string): SessionConfigOption {
@@ -54,31 +54,31 @@ describe("adwToApply / currentAdwId", () => {
   });
 });
 
-describe("rosterToApply / currentRosterId", () => {
-  it("asks for the picked roster when the session is on another one", () => {
-    expect(rosterToApply([selectOption("roster", "claude-only")], "mixed")).toBe("mixed");
+describe("configToApply / currentConfigId", () => {
+  it("asks for the picked config when the session is on another one", () => {
+    expect(configToApply([selectOption("config", "claude")], "frontier")).toBe("frontier");
   });
 
   it("asks for nothing when the session already runs it", () => {
-    expect(rosterToApply([selectOption("roster", "mixed")], "mixed")).toBeUndefined();
+    expect(configToApply([selectOption("config", "frontier")], "frontier")).toBeUndefined();
   });
 
-  it("asks for nothing when the agent offers no roster option", () => {
-    expect(rosterToApply([], "mixed")).toBeUndefined();
-    expect(rosterToApply(null, "mixed")).toBeUndefined();
-    expect(rosterToApply([selectOption("roster", "mixed")], undefined)).toBeUndefined();
+  it("asks for nothing when the agent offers no config option", () => {
+    expect(configToApply([], "frontier")).toBeUndefined();
+    expect(configToApply(null, "frontier")).toBeUndefined();
+    expect(configToApply([selectOption("config", "frontier")], undefined)).toBeUndefined();
   });
 
-  it("reads the roster the session reports", () => {
-    expect(currentRosterId([selectOption("roster", "mixed")])).toBe("mixed");
-    expect(currentRosterId([])).toBeUndefined();
+  it("reads the config the session reports", () => {
+    expect(currentConfigId([selectOption("config", "frontier")])).toBe("frontier");
+    expect(currentConfigId([])).toBeUndefined();
   });
 
-  it("keeps the ADW and roster config ids independent of each other", () => {
-    const options = [selectOption("adw", "scout"), selectOption("roster", "mixed")];
+  it("keeps the ADW and config config ids independent of each other", () => {
+    const options = [selectOption("adw", "scout"), selectOption("config", "frontier")];
     expect(currentAdwId(options)).toBe("scout");
-    expect(currentRosterId(options)).toBe("mixed");
+    expect(currentConfigId(options)).toBe("frontier");
     expect(adwToApply(options, "scout")).toBeUndefined();
-    expect(rosterToApply(options, "claude-only")).toBe("claude-only");
+    expect(configToApply(options, "claude")).toBe("claude");
   });
 });

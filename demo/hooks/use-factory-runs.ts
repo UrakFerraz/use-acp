@@ -42,7 +42,7 @@ const INITIAL: State = { status: "loading", runs: null };
 export function useFactoryRuns(options: UseFactoryRunsOptions = {}): FactoryRuns {
   const {
     filters,
-    activePollMs = 3000,
+    activePollMs = 2000,
     idlePollMs = 15_000,
     client = getFactoryClient(),
   } = options;

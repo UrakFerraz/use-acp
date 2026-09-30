@@ -2,6 +2,7 @@ import type {
   FactoryEnvelopesResponse,
   FactoryEventsPage,
   FactoryGatesResponse,
+  FactoryPromptsResponse,
   FactoryRunDetail,
   FactoryRunsResponse,
 } from "../../backend/src/contract.ts";
@@ -10,7 +11,7 @@ export const FACTORY_BASE = "/api/factory";
 
 /** The filters `runs()` accepts. Empty values are left out rather than sent. */
 export interface FactoryRunFilters {
-  status?: "running" | "success" | "failed" | "cancelled";
+  status?: "running" | "success" | "fail" | "cancelled";
   acpSessionId?: string;
   includeArchived?: boolean;
   before?: string;
@@ -55,6 +56,8 @@ export interface FactoryClient {
     filters?: { phaseId?: string },
     signal?: AbortSignal,
   ): Promise<FactoryGatesResponse>;
+  /** The compiled prompts of one phase's agent call */
+  prompts(adwId: string, phaseId: string, signal?: AbortSignal): Promise<FactoryPromptsResponse>;
   archive(adwId: string, archived: boolean): Promise<{ adwId: string; archived: boolean }>;
 }
 
@@ -105,6 +108,12 @@ export function createFactoryClient(options: FactoryClientOptions = {}): Factory
 
     gates: (adwId, filters = {}, signal) =>
       get(`/runs/${encodeURIComponent(adwId)}/gates${queryString({ ...filters })}`, signal),
+
+    prompts: (adwId, phaseId, signal) =>
+      get(
+        `/runs/${encodeURIComponent(adwId)}/phases/${encodeURIComponent(phaseId)}/prompts`,
+        signal,
+      ),
 
     async archive(adwId, archived) {
       const response = await fetchImpl(`${baseUrl}/runs/${encodeURIComponent(adwId)}/archive`, {

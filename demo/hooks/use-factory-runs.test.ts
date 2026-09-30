@@ -43,18 +43,21 @@ async function settle(ms = 0) {
 function run(id: string, status: FactoryRunSummary["status"] = "success"): FactoryRunSummary {
   return {
     adwId: id,
-    adw: "plan_build",
-    rosterId: "claude-only",
+    adwName: "adw_plan_build",
+    request: null,
+    engineer: null,
+    configId: "claude",
     status,
     acpSessionId: null,
     workspace: null,
+    error: null,
     startedAt: "2026-01-01T00:00:00.000Z",
     endedAt: null,
-    reason: null,
+    totalTokens: 0,
+    totalCost: 0,
     rev: 0,
     archived: false,
     updatedAt: "2026-01-01T00:00:00.000Z",
-    attributes: {},
     phases: [],
     agents: [],
   };
@@ -67,6 +70,7 @@ function makeClient(overrides: Partial<FactoryClient> = {}) {
     events: vi.fn(),
     envelopes: vi.fn(),
     gates: vi.fn(),
+    prompts: vi.fn(),
     archive: vi.fn(),
     ...overrides,
   } as FactoryClient & { [K in keyof FactoryClient]: ReturnType<typeof vi.fn> };
