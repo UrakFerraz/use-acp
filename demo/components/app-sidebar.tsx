@@ -126,9 +126,9 @@ export function AppSidebar({
     adws: PresetItem[];
     selectedAdwId: string;
     onAdwChange: (adwId: string) => void;
-    rosters: PresetItem[];
-    selectedRosterId: string;
-    onRosterChange: (rosterId: string) => void;
+    configs: PresetItem[];
+    selectedConfigId: string;
+    onConfigChange: (configId: string) => void;
     active: boolean;
     disabled: boolean;
   };
@@ -309,10 +309,10 @@ export function AppSidebar({
               inactiveHint="Picking an ADW switches to Software Factory."
             />
             <PresetSelector
-              label="Roster"
-              items={factoryPicker.rosters}
-              selectedId={factoryPicker.selectedRosterId}
-              onChange={factoryPicker.onRosterChange}
+              label="Config"
+              items={factoryPicker.configs}
+              selectedId={factoryPicker.selectedConfigId}
+              onChange={factoryPicker.onConfigChange}
               active={factoryPicker.active}
               disabled={factoryPicker.disabled}
               inactiveHint="Which agent plays each role once Software Factory runs."

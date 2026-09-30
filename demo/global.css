@@ -60,6 +60,15 @@
   --sidebar-accent-foreground: hsl(0 0% 9%);
   --sidebar-border: hsl(0 0% 89.8%);
   --sidebar-ring: hsl(0 0% 63.9%);
+  /* Software Factory owners: data-viz reference slots, validated for adjacent waterfall rows
+     (see lib/factory-palette.ts, which must stay in sync) */
+  --factory-planner: #eb6834;
+  --factory-builder: #2a78d6;
+  --factory-quality: #1baf7a;
+  --factory-reviewer: #eda100;
+  --factory-documenter: #e87ba4;
+  --factory-scout: #4a3aa7;
+  --factory-neutral: #8a8984;
 }
 
 .dark {
@@ -116,6 +125,13 @@
   --sidebar-accent-foreground: hsl(0 0% 98%);
   --sidebar-border: hsl(0 0% 16%);
   --sidebar-ring: hsl(0 0% 45%);
+  --factory-planner: #d95926;
+  --factory-builder: #3987e5;
+  --factory-quality: #199e70;
+  --factory-reviewer: #c98500;
+  --factory-documenter: #d55181;
+  --factory-scout: #9085e9;
+  --factory-neutral: #8f8e89;
 }
 
 @theme inline {
@@ -236,4 +252,13 @@
       background-clip: content-box;
     }
   }
+}
+
+/* Software Factory: a failed waterfall bar is hatched, so failure never rides on color alone */
+.factory-bar-fail {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 3px,
+    color-mix(in oklab, var(--background) 60%, transparent) 3px 5px
+  );
 }
