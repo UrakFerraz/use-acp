@@ -25,6 +25,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
       "002_factory.sql",
       "003_factory_v2.sql",
       "004_observability_contexts.sql",
+      "005_context_cost_deltas.sql",
     ]);
 
     const columns = await db.query(
@@ -112,7 +113,10 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
                 ('c1', 'context', now(), 'agy', 'gemini-3.1-pro-high', 's2', NULL, NULL, '{}')`,
       );
 
-      expect(await migrate(legacy.db)).toEqual(["004_observability_contexts.sql"]);
+      expect(await migrate(legacy.db)).toEqual([
+        "004_observability_contexts.sql",
+        "005_context_cost_deltas.sql",
+      ]);
       const { rows } = await legacy.db.query(
         `SELECT id, kind, context_id, context_parent_id, context_kind, context_label, harness,
                 vendor, model, effort, included_in_parent

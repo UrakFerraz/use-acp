@@ -1,4 +1,4 @@
-import type { TeammateView, TokenColumns, TurnsResponse, TurnView } from "../contract.ts";
+import type { ChildTurnView, Cost, TokenColumns, TurnsResponse, TurnView } from "../contract.ts";
 import type { Queryable } from "../db.ts";
 import { buildWhere, type Filters, num } from "./common.ts";
 
@@ -8,6 +8,10 @@ interface EventRow {
   agent_id: string;
   agent_name: string | null;
   model: string | null;
+  effort: string | null;
+  vendor: string | null;
+  context_id: string;
+  context_label: string | null;
   occurred_at: Date;
   parent_id: string | null;
   input_tokens: string | null;
@@ -27,7 +31,8 @@ interface EventRow {
   attributes: Record<string, unknown>;
 }
 
-const COLUMNS = `id, session_id, agent_id, agent_name, model, occurred_at, parent_id,
+const COLUMNS = `id, session_id, agent_id, agent_name, model, effort, vendor, context_id,
+  context_label, occurred_at, parent_id,
   input_tokens, output_tokens, thought_tokens, cached_read_tokens, cached_write_tokens, total_tokens,
   started_at, ended_at, duration_ms, first_chunk_ms, tool_calls, stop_reason, error, interrupted,
   attributes`;
@@ -89,24 +94,42 @@ export async function listTurns(
   const rows = result.rows as EventRow[];
   const page = rows.slice(0, limit);
 
-  const teammates = new Map<string, TeammateView[]>();
+  const children = new Map<string, ChildTurnView[]>();
   if (page.length > 0) {
     const members = await db.query(
       `SELECT ${COLUMNS} FROM observability_events
         WHERE kind = 'agent_turn' AND parent_id = ANY($1) ORDER BY id`,
       [page.map((row) => row.id)],
     );
-    for (const row of members.rows as EventRow[]) {
-      const list = teammates.get(row.parent_id as string) ?? [];
+    const memberRows = members.rows as EventRow[];
+    // A member's snapshot is minted as `${memberTurnId}:ctx`; its delta is what the turn cost it
+    const costs = await db.query(
+      `SELECT id, cost_delta::float8 AS amount, cost_currency AS currency
+         FROM observability_context_cost_deltas WHERE id = ANY($1)`,
+      [memberRows.map((row) => `${row.id}:ctx`)],
+    );
+    const costById = new Map<string, Cost>(
+      (costs.rows as Array<{ id: string; amount: number; currency: string }>).map((row) => [
+        row.id,
+        { amount: Number(row.amount), currency: row.currency },
+      ]),
+    );
+    for (const row of memberRows) {
+      const list = children.get(row.parent_id as string) ?? [];
       list.push({
         id: row.id,
         agentId: row.agent_id,
         agentName: row.agent_name,
         model: row.model,
+        effort: row.effort,
+        vendor: row.vendor,
+        contextId: row.context_id,
+        contextLabel: row.context_label,
+        costDelta: costById.get(`${row.id}:ctx`) ?? null,
         attributes: row.attributes,
         ...tokens(row),
       });
-      teammates.set(row.parent_id as string, list);
+      children.set(row.parent_id as string, list);
     }
   }
 
@@ -126,7 +149,7 @@ export async function listTurns(
     error: row.error,
     interrupted: row.interrupted ?? false,
     attributes: row.attributes,
-    teammates: teammates.get(row.id) ?? [],
+    children: children.get(row.id) ?? [],
     ...tokens(row),
   }));
 

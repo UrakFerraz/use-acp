@@ -6,7 +6,9 @@
  * Reads are camelCase views; writes (POST /events) are snake_case rows in the table's own shape.
  */
 
-export type GroupBy = "agent" | "model" | "session";
+export type GroupBy = "agent" | "model" | "session" | "harness" | "vendor" | "effort" | "context";
+
+export type ContextKind = "session" | "teammate" | "factory_agent" | "subagent";
 
 export interface TokenTotals {
   inputTokens: number;
@@ -15,6 +17,11 @@ export interface TokenTotals {
   cachedReadTokens: number;
   cachedWriteTokens: number;
   totalTokens: number;
+  /**
+   * The cache hit rate's denominator, per vendor: OpenAI's input already includes cached reads,
+   * everyone else's is input + cached reads + cached writes.
+   */
+  promptTokens: number;
 }
 
 /** Per-row tokens: null when the agent reported none, which is not the same as zero. */
@@ -42,14 +49,20 @@ export interface Cost {
   currency: string;
 }
 
-/** One row per agent, model or session, over `turn` rows only. */
+/**
+ * One row per value of the grouped dimension. Tokens are counted where they were spent (a team
+ * member's on its own model), and cost is what the group's contexts incurred in the range.
+ */
 export interface SummaryGroup extends TokenTotals {
-  /** agent id, model, or session id. Null groups the turns whose agent exposed no model. */
+  /** The dimension's value. Null is a group of its own (e.g. turns whose agent had no model). */
   key: string | null;
   label: string | null;
+  /** Units of spend: root turns plus child agent turns */
   turns: number;
-  /** Turns whose agent reported tokens at all */
+  /** Of those, the ones whose agent reported tokens at all */
   reportingTurns: number;
+  /** cachedReadTokens / promptTokens, 0-1; null when nothing was prompted */
+  cacheHitRate: number | null;
   toolCalls: number;
   errors: number;
   medianMs: number | null;
@@ -58,7 +71,7 @@ export interface SummaryGroup extends TokenTotals {
   medianFirstChunkMs: number | null;
   firstAt: string;
   lastAt: string;
-  /** Sessions' latest cost, summed per currency: USD and EUR are never added together */
+  /** Cost incurred, summed per currency: USD and EUR are never added together */
   costsByCurrency: Record<string, number>;
 }
 
@@ -72,15 +85,28 @@ export interface SessionRollup extends TokenTotals {
   sessionId: string;
   agentId: string;
   agentName: string | null;
-  /** The model of the session's most recent record */
+  /** The model of the session's most recent root record */
   model: string | null;
+  harness: string | null;
+  vendor: string | null;
+  effort: string | null;
   firstAt: string;
   lastAt: string;
+  /** Root turns */
   turnsCount: number;
+  /** Units of spend (root and child turns) that reported tokens */
   reportingTurns: number;
+  cacheHitRate: number | null;
+  /** The root context's latest snapshot */
   contextUsed: number | null;
   contextSize: number | null;
+  /** Distinct context windows: the root plus every teammate or factory agent */
+  contexts: number;
+  /** The fullest context, by each one's latest snapshot; null when none reported a window */
+  peakContextPercent: number | null;
+  /** The single-currency case of costsByCurrency; null when there is none or more than one */
   cost: Cost | null;
+  costsByCurrency: Record<string, number>;
   hasUsage: boolean;
   latency: LatencyRollup;
 }
@@ -89,11 +115,18 @@ export interface SessionsResponse {
   sessions: SessionRollup[];
 }
 
-export interface TeammateView extends TokenColumns {
+/** A child context's turn inside a root turn (an Agents Teams member's share). */
+export interface ChildTurnView extends TokenColumns {
   id: string;
   agentId: string;
   agentName: string | null;
   model: string | null;
+  effort: string | null;
+  vendor: string | null;
+  contextId: string;
+  contextLabel: string | null;
+  /** What the child's context cost during this turn, when it reported a cost */
+  costDelta: Cost | null;
   attributes: Record<string, unknown>;
 }
 
@@ -114,7 +147,7 @@ export interface TurnView extends TokenColumns {
   interrupted: boolean;
   attributes: Record<string, unknown>;
   /** An Agents Teams turn's members. Already counted in this turn's own tokens. */
-  teammates: TeammateView[];
+  children: ChildTurnView[];
 }
 
 export interface TurnsResponse {
@@ -126,6 +159,74 @@ export interface TurnsResponse {
 export interface FiltersResponse {
   agents: Array<{ id: string; name: string | null }>;
   models: string[];
+  harnesses: string[];
+  vendors: string[];
+  efforts: string[];
+}
+
+/** One context window: the root session's own, or a child's (teammate, factory agent). */
+export interface ContextScopeView extends TokenTotals {
+  contextId: string;
+  parentContextId: string | null;
+  sessionId: string;
+  kind: ContextKind;
+  label: string | null;
+  harness: string;
+  agentId: string;
+  agentName: string | null;
+  vendor: string | null;
+  /** The latest model and effort; `models`/`efforts` list every one seen, oldest first */
+  model: string | null;
+  effort: string | null;
+  models: string[];
+  efforts: string[];
+  firstAt: string;
+  lastAt: string;
+  /** Turns spent in this context */
+  turns: number;
+  cacheHitRate: number | null;
+  /** Latest snapshot; null when the context never reported a window */
+  used: number | null;
+  size: number | null;
+  percent: number | null;
+  peakUsed: number | null;
+  /** Snapshots where occupancy dropped sharply: the agent compacted its context */
+  compactions: number;
+  costsByCurrency: Record<string, number>;
+  /** Its tokens and cost are already inside its parent's figures */
+  includedInParent: boolean;
+}
+
+export interface ContextsResponse {
+  contexts: ContextScopeView[];
+}
+
+/** One point on a context's timeline: a window snapshot or a turn spent in it. */
+export interface ContextPoint {
+  at: string;
+  kind: "snapshot" | "turn";
+  /** The turn's id, or for a snapshot the turn it was taken in, when known */
+  turnId: string | null;
+  used: number | null;
+  size: number | null;
+  costAmount: number | null;
+  costCurrency: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  thoughtTokens: number | null;
+  cachedReadTokens: number | null;
+  cachedWriteTokens: number | null;
+  totalTokens: number | null;
+  durationMs: number | null;
+  model: string | null;
+  effort: string | null;
+}
+
+export interface ContextTimelineResponse {
+  contextId: string;
+  points: ContextPoint[];
+  /** Pass as `after` for the next page; null on the last one */
+  nextCursor: string | null;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type {
+  ContextsResponse,
+  ContextTimelineResponse,
   FiltersResponse,
   SessionsResponse,
   SummaryResponse,
@@ -162,6 +164,10 @@ describe("GET /api/observability: query validation", () => {
     ["/api/observability/sessions?limit=5000", "limit"],
     ["/api/observability/turns?limit=201", "limit"],
     ["/api/observability/turns?before=not-a-cursor", "before"],
+    ["/api/observability/contexts?limit=501", "limit"],
+    ["/api/observability/contexts?contextKind=bogus", "contextKind"],
+    ["/api/observability/contexts/c1/timeline?after=not-a-cursor", "after"],
+    ["/api/observability/contexts/c1/timeline?limit=2001", "limit"],
   ])("%s is a 400 naming %s, without touching the database", async (path, field) => {
     const { status, body } = await request(stubDb, path);
     expect(status).toBe(400);
@@ -195,30 +201,34 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
     test("groups by agent, newest first", async () => {
       const { groupBy, groups } = await summary("groupBy=agent");
       expect(groupBy).toBe("agent");
-      expect(groups.map((g) => g.key)).toEqual(["teams", "opencode", "claude"]);
+      expect(groups.map((g) => g.key).sort()).toEqual(["claude", "opencode", "teams"]);
+      const lastAts = groups.map((g) => g.lastAt);
+      expect(lastAts).toEqual([...lastAts].sort().reverse());
     });
 
-    test("counts turn rows only, so a team's teammates are never added on top", async () => {
+    test("counts each token where it was spent, so a team's members are never added on top", async () => {
       const agents = await summary("groupBy=agent");
-      // Claude's own turns: 30 + 10 + 7. The 30 tokens its teammate spent inside the team turn
-      // belong to that turn's 100, not to Claude.
+      // Claude's own turns (30 + 10 + 7) plus the 30 its teammate spent inside the team turn
       expect(group(agents, "claude")).toMatchObject({
-        turns: 3,
-        reportingTurns: 3,
-        inputTokens: 18,
-        outputTokens: 29,
-        totalTokens: 47,
+        turns: 4,
+        reportingTurns: 4,
+        inputTokens: 28,
+        outputTokens: 49,
+        totalTokens: 77,
         toolCalls: 3,
         errors: 1,
         label: "Claude Code ACP",
       });
-      expect(group(agents, "teams").totalTokens).toBe(100);
-      expect(group(agents, "opencode").totalTokens).toBe(0);
+      // The team turn's 100 minus its members' 30 + 40: what the supervisor spent itself
+      expect(group(agents, "teams").totalTokens).toBe(30);
+      expect(group(agents, "opencode").totalTokens).toBe(40);
+      const all = agents.groups.reduce((sum, g) => sum + g.totalTokens, 0);
+      expect(all).toBe(30 + 10 + 7 + 100);
     });
 
     test("distinguishes an agent that reports no tokens from one that reported zero", async () => {
-      const agents = await summary("groupBy=agent");
-      expect(group(agents, "opencode")).toMatchObject({ turns: 1, reportingTurns: 0 });
+      const models = await summary("groupBy=model");
+      expect(group(models, "omni")).toMatchObject({ turns: 1, reportingTurns: 0 });
     });
 
     test("computes latency percentiles from durations", async () => {
@@ -255,11 +265,12 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
       expect(models.groups.map((g) => g.key).sort()).toEqual(
         [null, "omni", "opus", "sonnet"].sort(),
       );
-      expect(group(models, "sonnet")).toMatchObject({ turns: 2, totalTokens: 40 });
+      // s1's two turns plus the sonnet teammate's 30
+      expect(group(models, "sonnet")).toMatchObject({ turns: 3, totalTokens: 70 });
       expect(group(models, "sonnet").costsByCurrency.USD).toBeCloseTo(0.3, 8);
       expect(group(models, "opus")).toMatchObject({ turns: 1, totalTokens: 7 });
-      // The team turn had no model: its own group, carrying its own cost
-      expect(group(models, null)).toMatchObject({ turns: 1, totalTokens: 100, label: null });
+      // The team supervisor's 30 and the model-less teammate's 40, carrying the team's cost
+      expect(group(models, null)).toMatchObject({ turns: 2, totalTokens: 70, label: null });
       expect(group(models, null).costsByCurrency).toEqual({ EUR: 1 });
     });
 
@@ -285,7 +296,8 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
       expect(group(early, "claude").costsByCurrency.USD).toBeCloseTo(0.1, 8);
 
       const late = await summary(`groupBy=agent&from=${at("11:00:00")}`);
-      expect(group(late, "claude")).toMatchObject({ turns: 1, totalTokens: 7 });
+      // t4, and the team member that ran on claude at 13:00
+      expect(group(late, "claude")).toMatchObject({ turns: 2, totalTokens: 37 });
       expect(group(late, "claude").costsByCurrency.USD).toBeCloseTo(0.2, 8);
     });
 
@@ -317,11 +329,16 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
         agentId: "claude",
         agentName: "Claude Code ACP",
         model: "sonnet",
+        harness: "direct",
+        vendor: "anthropic",
+        effort: null,
         turnsCount: 2,
         reportingTurns: 2,
         totalTokens: 40,
         contextUsed: 210,
         contextSize: 1000,
+        contexts: 1,
+        peakContextPercent: 21,
         hasUsage: true,
         latency: {
           turns: 2,
@@ -334,6 +351,7 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
       });
       expect(s1?.cost?.currency).toBe("USD");
       expect(s1?.cost?.amount).toBeCloseTo(0.3, 8);
+      expect(s1?.costsByCurrency.USD).toBeCloseTo(0.3, 8);
       expect(s1?.firstAt).toBe(at("10:00:00"));
       expect(s1?.lastAt).toBe(at("10:05:02"));
     });
@@ -345,6 +363,8 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
         contextUsed: null,
         contextSize: null,
         cost: null,
+        costsByCurrency: {},
+        peakContextPercent: null,
         totalTokens: 0,
         turnsCount: 1,
         latency: { medianMs: 500, turns: 1 },
@@ -370,9 +390,16 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
       await db.query("DELETE FROM observability_events WHERE id = 'c-only'");
     });
 
+    test("a team session counts every window and all of its tokens once", async () => {
+      const s3 = (await sessions()).find((s) => s.sessionId === "s3");
+      expect(s3).toMatchObject({ harness: "teams", contexts: 3, totalTokens: 100, turnsCount: 1 });
+    });
+
     test("filters and limits", async () => {
+      // s3 too: one of its members ran on claude
       expect((await sessions("agentId=claude")).map((s) => s.sessionId).sort()).toEqual([
         "s1",
+        "s3",
         "s4",
       ]);
       expect(await sessions("limit=1")).toHaveLength(1);
@@ -388,16 +415,19 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
       expect(nextCursor).toBeNull();
 
       const team = list[0];
-      expect(team?.teammates.map((m) => m.id)).toEqual(["t-team:geo", "t-team:oc"]);
-      expect(team?.teammates[0]).toMatchObject({
+      expect(team?.children.map((m) => m.id)).toEqual(["t-team:geo", "t-team:oc"]);
+      expect(team?.children[0]).toMatchObject({
         agentId: "claude",
         model: "sonnet",
+        vendor: "anthropic",
+        contextId: "s3:claude",
+        costDelta: null,
         totalTokens: 30,
       });
-      expect(team?.teammates[1]).toMatchObject({ agentId: "opencode", totalTokens: 40 });
-      // Teammates are shown beside the turn, and its own total is left as reported
+      expect(team?.children[1]).toMatchObject({ agentId: "opencode", totalTokens: 40 });
+      // Members are shown beside the turn, and its own total is left as reported
       expect(team?.totalTokens).toBe(100);
-      expect(list[1]?.teammates).toEqual([]);
+      expect(list[1]?.children).toEqual([]);
     });
 
     test("shapes a turn for the UI: numbers, nulls and timestamps", async () => {
@@ -460,6 +490,292 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
         { id: "teams", name: "Agents Teams" },
       ]);
       expect(options.models).toEqual(["omni", "opus", "sonnet"]);
+      expect(options.harnesses).toEqual(["direct", "teams"]);
+      expect(options.vendors).toEqual(["anthropic"]);
+      expect(options.efforts).toEqual([]);
     });
+  });
+});
+
+// Context scopes: a team turn whose members ran on other models, a factory run whose agents are
+// not inside any turn, a session whose model changed while its cost climbed, and cache hits by
+// vendor. Each scenario has its own session, so the reads can be scoped with `sessionId=`.
+const TEAM = { agent_id: "teams", harness: "teams" };
+const member = (id: string, model: string, input: number, output: number) => ({
+  id: `tt:${id}`,
+  kind: "agent_turn",
+  occurred_at: at("15:00:00"),
+  parent_id: "tt",
+  session_id: "team",
+  context_id: `team:${id}`,
+  context_parent_id: "team",
+  context_kind: "teammate",
+  context_label: id.toUpperCase(),
+  included_in_parent: true,
+  harness: "teams",
+  agent_id: "claude",
+  model,
+  input_tokens: input,
+  output_tokens: output,
+  total_tokens: input + output,
+});
+const memberContext = (id: string, time: string, used: number, extra = {}) =>
+  context(id, "team", time, {
+    agent_id: "claude",
+    model: "model-b",
+    context_id: "team:b",
+    context_parent_id: "team",
+    context_kind: "teammate",
+    context_label: "B",
+    included_in_parent: true,
+    harness: "teams",
+    context_used: used,
+    context_size: 1000,
+    ...extra,
+  });
+const factoryTurn = (id: string, time: string, total: number) => ({
+  id,
+  kind: "agent_turn",
+  occurred_at: at(time),
+  session_id: "fac",
+  context_id: "fac:planner",
+  context_parent_id: "fac",
+  context_kind: "factory_agent",
+  context_label: "planner",
+  harness: "software-factory",
+  agent_id: "claude",
+  model: "sonnet",
+  total_tokens: total,
+  input_tokens: total,
+});
+const costed = (id: string, session: string, time: string, amount: number, model: string) =>
+  context(id, session, time, {
+    ...CLAUDE,
+    model,
+    context_used: 1,
+    context_size: 10,
+    cost_amount: amount,
+    cost_currency: "USD",
+  });
+
+const SCOPES = [
+  turn("tt", "team", "15:00:00", {
+    ...TEAM,
+    model: "model-a",
+    input_tokens: 600,
+    output_tokens: 400,
+    total_tokens: 1000,
+  }),
+  member("b", "model-b", 200, 100),
+  { ...member("c", "model-c", 100, 100), agent_id: "codex" },
+  context("team-ctx", "team", "15:00:01", {
+    ...TEAM,
+    model: "model-a",
+    context_used: 10,
+    context_size: 100,
+    cost_amount: 0.5,
+    cost_currency: "USD",
+  }),
+  memberContext("tt:b:ctx", "15:00:01", 100, { cost_amount: 0.05, cost_currency: "USD" }),
+  memberContext("b2", "15:01:00", 500),
+  // 500 -> 100 of a 1000 window: a compaction. 100 -> 150 is not.
+  memberContext("b3", "15:02:00", 100),
+  memberContext("b4", "15:03:00", 150),
+
+  factoryTurn("f1", "16:00:00", 50),
+  factoryTurn("f2", "16:05:00", 70),
+
+  costed("k1", "cost", "17:00:00", 0.1, "model-x"),
+  costed("k2", "cost", "17:01:00", 0.25, "model-x"),
+  costed("k3", "cost", "17:02:00", 0.4, "model-y"),
+  costed("r1", "reset", "17:00:00", 0.4, "model-x"),
+  // The agent restarted its count
+  costed("r2", "reset", "17:01:00", 0.05, "model-x"),
+
+  // Anthropic: input excludes the cache, so the prompt was 20 + 60 + 20
+  turn("ca", "cache-a", "18:00:00", {
+    ...CLAUDE,
+    model: "sonnet",
+    input_tokens: 20,
+    cached_read_tokens: 60,
+    cached_write_tokens: 20,
+    total_tokens: 110,
+  }),
+  // OpenAI: input already includes the 25 cached
+  turn("co", "cache-o", "18:00:00", {
+    agent_id: "codex",
+    model: "gpt-5",
+    input_tokens: 100,
+    cached_read_tokens: 25,
+    total_tokens: 110,
+  }),
+];
+
+describe.skipIf(!DATABASE_URL)("context scopes (needs OBSERVABILITY_DATABASE_URL)", () => {
+  let db: Db;
+  let drop: () => Promise<void>;
+
+  beforeAll(async () => {
+    ({ db, drop } = await createTestSchema());
+    await migrate(db);
+    const res = await request(db, "/api/observability/events", post({ events: SCOPES }));
+    expect(res.body).toEqual({ received: SCOPES.length, inserted: SCOPES.length });
+  });
+  afterAll(async () => {
+    await drop();
+  });
+
+  const get = async <T>(path: string) => (await request(db, path)).body as unknown as T;
+  const groups = async (query: string) =>
+    Object.fromEntries(
+      (await get<SummaryResponse>(`/api/observability/summary?${query}`)).groups.map((g) => [
+        g.key,
+        g,
+      ]),
+    );
+  const session = async (id: string) =>
+    (await get<SessionsResponse>(`/api/observability/sessions?sessionId=${id}`)).sessions[0];
+
+  test("a team turn's tokens are credited to each member's model, and total the turn", async () => {
+    const byModel = await groups("groupBy=model&sessionId=team");
+    expect(byModel["model-a"]?.totalTokens).toBe(500);
+    expect(byModel["model-b"]?.totalTokens).toBe(300);
+    expect(byModel["model-c"]?.totalTokens).toBe(200);
+    expect(byModel["model-a"]).toMatchObject({ inputTokens: 300, outputTokens: 200 });
+
+    expect(await session("team")).toMatchObject({
+      totalTokens: 1000,
+      turnsCount: 1,
+      contexts: 3,
+      // team:b's latest snapshot is 150 of 1000, fuller than the root's 10 of 100
+      peakContextPercent: 15,
+      // The members' costs are inside the team's
+      cost: { amount: 0.5, currency: "USD" },
+    });
+  });
+
+  test("a factory run's agent turns, inside no turn, are counted once", async () => {
+    expect((await groups("groupBy=session&sessionId=fac")).fac).toMatchObject({
+      turns: 2,
+      totalTokens: 120,
+    });
+    expect(await session("fac")).toMatchObject({
+      totalTokens: 120,
+      turnsCount: 0,
+      reportingTurns: 2,
+      contexts: 1,
+      harness: "software-factory",
+      hasUsage: true,
+    });
+  });
+
+  test("cost is the sum of deltas, credited to the model active at each snapshot", async () => {
+    const byModel = await groups("groupBy=model&sessionId=cost");
+    expect(byModel["model-x"]?.costsByCurrency.USD).toBeCloseTo(0.25, 8);
+    expect(byModel["model-y"]?.costsByCurrency.USD).toBeCloseTo(0.15, 8);
+    expect((await session("cost"))?.cost?.amount).toBeCloseTo(0.4, 8);
+
+    // What was incurred after the first snapshot
+    const late = await groups(`groupBy=session&sessionId=cost&from=${at("17:00:30")}`);
+    expect(late.cost?.costsByCurrency.USD).toBeCloseTo(0.3, 8);
+  });
+
+  test("a cost that drops (the agent reset) adds the new amount", async () => {
+    expect((await session("reset"))?.cost?.amount).toBeCloseTo(0.45, 8);
+  });
+
+  test("cache hit rate uses each vendor's prompt size", async () => {
+    const anthropic = (await groups("groupBy=vendor&sessionId=cache-a")).anthropic;
+    expect(anthropic).toMatchObject({ promptTokens: 100, cacheHitRate: 0.6 });
+    // Assumes codex-acp maps OpenAI's usage as-is: cached reads are part of input
+    const openai = (await groups("groupBy=vendor&sessionId=cache-o")).openai;
+    expect(openai).toMatchObject({ promptTokens: 100, cacheHitRate: 0.25 });
+    expect((await session("cache-a"))?.cacheHitRate).toBe(0.6);
+  });
+
+  test("groups by harness, effort and context", async () => {
+    expect(Object.keys(await groups("groupBy=harness")).sort()).toEqual([
+      "direct",
+      "software-factory",
+      "teams",
+    ]);
+    const byContext = await groups("groupBy=context&sessionId=team");
+    expect(byContext["team:b"]).toMatchObject({ label: "B", totalTokens: 300 });
+    expect(byContext.team).toMatchObject({ label: "team", totalTokens: 500 });
+    expect(Object.keys(await groups("groupBy=effort"))).toEqual(["null"]);
+  });
+
+  test("lists a session's root and child contexts", async () => {
+    const { contexts } = await get<ContextsResponse>("/api/observability/contexts?sessionId=team");
+    const byId = Object.fromEntries(contexts.map((c) => [c.contextId, c]));
+    expect(Object.keys(byId).sort()).toEqual(["team", "team:b", "team:c"]);
+    expect(byId.team).toMatchObject({
+      parentContextId: null,
+      kind: "session",
+      harness: "teams",
+      turns: 1,
+      totalTokens: 500,
+      used: 10,
+      size: 100,
+      percent: 10,
+      includedInParent: false,
+      costsByCurrency: { USD: 0.5 },
+    });
+    expect(byId["team:b"]).toMatchObject({
+      parentContextId: "team",
+      kind: "teammate",
+      label: "B",
+      model: "model-b",
+      models: ["model-b"],
+      turns: 1,
+      totalTokens: 300,
+      used: 150,
+      size: 1000,
+      peakUsed: 500,
+      compactions: 1,
+      includedInParent: true,
+      costsByCurrency: { USD: 0.05 },
+    });
+    expect(byId["team:c"]).toMatchObject({
+      parentContextId: "team",
+      agentId: "codex",
+      vendor: "openai",
+      used: null,
+      percent: null,
+      compactions: 0,
+    });
+  });
+
+  test("a team turn's child carries what its context cost during the turn", async () => {
+    const { turns } = await get<TurnsResponse>("/api/observability/turns?sessionId=team");
+    const b = turns[0]?.children.find((c) => c.id === "tt:b");
+    expect(b).toMatchObject({ contextId: "team:b", contextLabel: "B", model: "model-b" });
+    expect(b?.costDelta?.amount).toBeCloseTo(0.05, 8);
+  });
+
+  test("a context's timeline pages forward without gaps", async () => {
+    const path = "/api/observability/contexts/team%3Ab/timeline";
+    const all = await get<ContextTimelineResponse>(path);
+    expect(all.points.map((p) => [p.kind, p.at])).toEqual([
+      ["turn", at("15:00:00")],
+      ["snapshot", at("15:00:01")],
+      ["snapshot", at("15:01:00")],
+      ["snapshot", at("15:02:00")],
+      ["snapshot", at("15:03:00")],
+    ]);
+    expect(all.points[0]).toMatchObject({ turnId: "tt:b", totalTokens: 300, model: "model-b" });
+    expect(all.points[1]).toMatchObject({ used: 100, size: 1000, costAmount: 0.05 });
+    expect(all.nextCursor).toBeNull();
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const query: string = cursor ? `?limit=2&after=${cursor}` : "?limit=2";
+      const page: ContextTimelineResponse = await get<ContextTimelineResponse>(`${path}${query}`);
+      expect(page.points.length).toBeLessThanOrEqual(2);
+      seen.push(...page.points.map((p) => p.at));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual(all.points.map((p) => p.at));
   });
 });

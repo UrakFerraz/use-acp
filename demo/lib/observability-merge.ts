@@ -1,5 +1,5 @@
 import type { Cost, Usage, UsageUpdate } from "@agentclientprotocol/sdk";
-import type { SessionRollup, TeammateView, TurnView } from "../../backend/src/contract.ts";
+import type { ChildTurnView, SessionRollup, TurnView } from "../../backend/src/contract.ts";
 import { MAX_TURN_TIMINGS } from "../../src/state/timing.js";
 import type { TurnTiming, TurnUsage } from "../../src/state/types.js";
 import { MAX_TURN_USAGES } from "../../src/state/usage.js";
@@ -295,7 +295,7 @@ export interface TurnRow {
   error: string | null;
   interrupted: boolean;
   /** An Agents Teams turn's members. Their tokens are inside `usage`, not extra. */
-  teammates: TeammateView[];
+  teammates: ChildTurnView[];
 }
 
 /**
@@ -306,7 +306,7 @@ export interface TurnRow {
 export function turnRows(
   turnUsages: TurnUsage[],
   turnTimings: TurnTiming[],
-  teammates: Record<string, TeammateView[]> = {},
+  teammates: Record<string, ChildTurnView[]> = {},
 ): TurnRow[] {
   const usageById = new Map(turnUsages.map((u) => [u.id, u]));
   const seen = new Set<string>();
@@ -346,10 +346,10 @@ export function turnRows(
 }
 
 /** A team turn's members by the id of the turn they belong to, for the inspector's sub-rows. */
-export function teammatesByTurn(turns: TurnView[]): Record<string, TeammateView[]> {
-  const byTurn: Record<string, TeammateView[]> = {};
+export function teammatesByTurn(turns: TurnView[]): Record<string, ChildTurnView[]> {
+  const byTurn: Record<string, ChildTurnView[]> = {};
   for (const turn of turns) {
-    if (turn.teammates.length > 0) byTurn[turn.id] = turn.teammates;
+    if (turn.children.length > 0) byTurn[turn.id] = turn.children;
   }
   return byTurn;
 }

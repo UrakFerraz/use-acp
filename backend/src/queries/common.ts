@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TokenTotals } from "../contract.ts";
 
 /** `?agentId=` arrives as an empty string; treat it as "not filtering". */
 const optional = <T extends z.ZodType>(schema: T) =>
@@ -10,6 +11,11 @@ export const filterSchema = z.object({
   agentId: optional(z.string().min(1).max(100)),
   model: optional(z.string().min(1).max(200)),
   sessionId: optional(z.string().min(1).max(200)),
+  harness: optional(z.string().min(1).max(100)),
+  vendor: optional(z.string().min(1).max(100)),
+  effort: optional(z.string().min(1).max(100)),
+  contextId: optional(z.string().min(1).max(200)),
+  contextKind: optional(z.enum(["session", "teammate", "factory_agent", "subagent"])),
 });
 
 export type Filters = z.infer<typeof filterSchema>;
@@ -37,6 +43,11 @@ export function buildWhere(kinds: string[], filters: Filters, extra: string[] = 
   if (filters.agentId) add("agent_id = ?", filters.agentId);
   if (filters.model) add("model = ?", filters.model);
   if (filters.sessionId) add("session_id = ?", filters.sessionId);
+  if (filters.harness) add("harness = ?", filters.harness);
+  if (filters.vendor) add("vendor = ?", filters.vendor);
+  if (filters.effort) add("effort = ?", filters.effort);
+  if (filters.contextId) add("context_id = ?", filters.contextId);
+  if (filters.contextKind) add("context_kind = ?", filters.contextKind);
 
   return { sql: `WHERE ${conditions.join(" AND ")}`, params };
 }
@@ -49,6 +60,58 @@ export function num(value: unknown): number | null {
 export function roundedOrNull(value: unknown): number | null {
   const n = num(value);
   return n === null ? null : Math.round(n);
+}
+
+/** cached reads over prompt tokens; null when nothing was prompted. */
+export function hitRate(cachedRead: unknown, prompt: unknown): number | null {
+  const p = num(prompt);
+  return p && p > 0 ? (num(cachedRead) ?? 0) / p : null;
+}
+
+/** SQL fragment: the six token sums plus prompt tokens, as float8 so pg returns numbers. */
+export const TOKEN_SUMS = `
+  coalesce(sum(input_tokens), 0)::float8 AS input_tokens,
+  coalesce(sum(output_tokens), 0)::float8 AS output_tokens,
+  coalesce(sum(thought_tokens), 0)::float8 AS thought_tokens,
+  coalesce(sum(cached_read_tokens), 0)::float8 AS cached_read_tokens,
+  coalesce(sum(cached_write_tokens), 0)::float8 AS cached_write_tokens,
+  coalesce(sum(total_tokens), 0)::float8 AS total_tokens,
+  coalesce(sum(prompt_tokens), 0)::float8 AS prompt_tokens`;
+
+export interface TokenSumRow {
+  input_tokens: number;
+  output_tokens: number;
+  thought_tokens: number;
+  cached_read_tokens: number;
+  cached_write_tokens: number;
+  total_tokens: number;
+  prompt_tokens: number;
+}
+
+export function tokenTotals(row: TokenSumRow | undefined): TokenTotals {
+  return {
+    inputTokens: Number(row?.input_tokens ?? 0),
+    outputTokens: Number(row?.output_tokens ?? 0),
+    thoughtTokens: Number(row?.thought_tokens ?? 0),
+    cachedReadTokens: Number(row?.cached_read_tokens ?? 0),
+    cachedWriteTokens: Number(row?.cached_write_tokens ?? 0),
+    totalTokens: Number(row?.total_tokens ?? 0),
+    promptTokens: Number(row?.prompt_tokens ?? 0),
+  };
+}
+
+/** Adds up `{ key, currency, amount }` rows into one per-currency record per key. */
+export function costsByKey<K>(
+  rows: Array<{ key: K; currency: string; amount: unknown }>,
+  keyOf: (key: K) => string = String,
+): Map<string, Record<string, number>> {
+  const byKey = new Map<string, Record<string, number>>();
+  for (const row of rows) {
+    const costs = byKey.get(keyOf(row.key)) ?? {};
+    costs[row.currency] = (costs[row.currency] ?? 0) + Number(row.amount);
+    byKey.set(keyOf(row.key), costs);
+  }
+  return byKey;
 }
 
 export const limitSchema = (fallback: number, max: number) =>

@@ -71,6 +71,14 @@ function rollup(sessionId: string): SessionRollup {
     agentId: "claude",
     agentName: "Claude Code ACP",
     model: "sonnet",
+    harness: "direct",
+    vendor: "anthropic",
+    effort: null,
+    promptTokens: 0,
+    cacheHitRate: null,
+    contexts: 1,
+    peakContextPercent: null,
+    costsByCurrency: {},
     firstAt: "2026-09-20T10:00:00.000Z",
     lastAt: "2026-09-20T10:00:00.000Z",
     turnsCount: 1,
@@ -104,6 +112,9 @@ const summaryOf = (groupBy: SummaryResponse["groupBy"] = "agent"): SummaryRespon
 const OPTIONS: FiltersResponse = {
   agents: [{ id: "claude", name: "Claude Code ACP" }],
   models: ["sonnet"],
+  harnesses: ["direct"],
+  vendors: ["anthropic"],
+  efforts: [],
 };
 
 function turn(id: string, sessionId = "s1"): TurnView {
@@ -123,7 +134,7 @@ function turn(id: string, sessionId = "s1"): TurnView {
     error: null,
     interrupted: false,
     attributes: {},
-    teammates: [],
+    children: [],
     inputTokens: 1,
     outputTokens: 1,
     thoughtTokens: null,

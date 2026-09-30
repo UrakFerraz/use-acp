@@ -97,7 +97,7 @@ describe.skipIf(!DATABASE_URL)("dimensions agree with migration 004 (needs DB)",
         [`f${i}`, agentId, model],
       );
     }
-    expect(await migrate(db)).toEqual(["004_observability_contexts.sql"]);
+    expect(await migrate(db)).toContain("004_observability_contexts.sql");
 
     const { rows } = await db.query(
       "SELECT id, harness, vendor, model, effort FROM observability_events",
