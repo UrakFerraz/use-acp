@@ -6,6 +6,7 @@ import type { AdwSpec, AgentName } from "./adw-catalog.ts";
 import { type AgentCall, executeAgentCall } from "./agents.ts";
 import type { SssfConfig } from "./config.ts";
 import { checkPhaseParams, type PhaseParams } from "./data-types.ts";
+import { BlockedError } from "./errors.ts";
 import { commitPaths, type Git } from "./git.ts";
 import { type ToolCallSpan, ToolCallTracker } from "./member-events.ts";
 import type { MemberPool } from "./member-pool.ts";
@@ -30,6 +31,10 @@ export interface Phase {
   /** the gate-correction attempt the phase is on (0 until a gate fails) */
   attempt: number;
   error: string | null;
+  /** Why a failed phase failed, when it wasn't the work's fault: cancelled, or the user must act */
+  outcome?: "cancelled" | "blocked";
+  /** One line on what the phase produced (an envelope's summary, a verdict, a sha) */
+  summary?: string;
   startedAt: string;
   endedAt: string | null;
 }
@@ -58,6 +63,8 @@ export interface RunDeps {
   /** Fired as a phase starts/ends, so index.ts can stream plan/tool_call updates to the chat */
   onPhaseStart?: (phase: Phase) => void;
   onPhaseEnd?: (phase: Phase) => void;
+  /** A one-line note on what a phase is doing right now: a tool, a gate retry, a verdict */
+  onActivity?: (phase: Phase, line: string) => void;
 }
 
 export class CancelledError extends Error {
@@ -69,6 +76,7 @@ export class CancelledError extends Error {
 
 const REQUEST_CHARS = 500;
 const ERROR_CHARS = 1000;
+const ACTIVITY_CHARS = 80;
 
 export class Run {
   readonly adwId: string;
@@ -97,6 +105,7 @@ export class Run {
   #activePhase = new Map<AgentName, Phase>();
   #onPhaseStart: RunDeps["onPhaseStart"];
   #onPhaseEnd: RunDeps["onPhaseEnd"];
+  #onActivity: RunDeps["onActivity"];
 
   constructor(deps: RunDeps) {
     this.adwId = deps.adwId;
@@ -113,6 +122,7 @@ export class Run {
     this.signal = deps.signal;
     this.#onPhaseStart = deps.onPhaseStart;
     this.#onPhaseEnd = deps.onPhaseEnd;
+    this.#onActivity = deps.onActivity;
   }
 
   /** Opens the run's trace row. Call once, before the first phase. */
@@ -199,6 +209,8 @@ export class Run {
     } catch (error) {
       phase.status = "fail";
       phase.error = (error instanceof Error ? error.message : String(error)).slice(0, ERROR_CHARS);
+      if (error instanceof CancelledError || this.signal?.aborted) phase.outcome = "cancelled";
+      else if (error instanceof BlockedError) phase.outcome = "blocked";
       phase.endedAt = new Date().toISOString();
       this.tracer.event({
         type: "error",
@@ -240,6 +252,18 @@ export class Run {
     this.tracer.event({ type: "log", phase_id: phase.phaseId, name: phase.params.name, payload });
     if (phase.params.kind === "engineer" && "input" in payload) {
       this.tracer.run({ request: String(payload.input).slice(0, REQUEST_CHARS) });
+    }
+  }
+
+  /** Reports what a phase is doing, in one short line (never throws into the phase). */
+  activity(phase: Phase, line: string): void {
+    try {
+      this.#onActivity?.(
+        phase,
+        line.length > ACTIVITY_CHARS ? `${line.slice(0, ACTIVITY_CHARS - 1)}…` : line,
+      );
+    } catch {
+      // progress reporting must never fail the work
     }
   }
 
@@ -292,6 +316,7 @@ export class Run {
   }
 
   #traceTool(agent: AgentName, phase: Phase, span: ToolCallSpan): void {
+    this.activity(phase, span.ok ? span.label : `${span.label} ✗`);
     this.tracer.event({
       type: "tool_call",
       phase_id: phase.phaseId,
@@ -346,6 +371,12 @@ export class Run {
       logDir: (name) => join(this.contextHandoffDir, "quality", `${seq}_${name}`),
       onCheck: (result, span) => {
         if (!phase) return;
+        this.activity(
+          phase,
+          result.skipped
+            ? `quality: ${result.name} skipped`
+            : `quality: ${result.name} ${result.passed ? "✓" : `✗ exit ${result.returncode}`}`,
+        );
         this.tracer.event({
           type: "tool_call",
           phase_id: phase.phaseId,

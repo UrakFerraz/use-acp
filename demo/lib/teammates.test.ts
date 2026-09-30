@@ -174,4 +174,68 @@ describe("teammate durations", () => {
     ]);
     expect(states[0]?.durationMs).toBe(1);
   });
+
+  it("never reopens a finished teammate when a late in_progress arrives", () => {
+    const lateProgress = event({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c-a",
+      status: "in_progress",
+      ...meta("a", "A", { delta: "late" }),
+    } as SessionUpdate);
+    const [state] = teammateStates([
+      started("a", "A", "t"),
+      finished("a", "A", "done"),
+      lateProgress,
+    ]);
+    expect(state?.status).toBe("completed");
+  });
+
+  it("maps cancelled and blocked failure outcomes to their teammate status", () => {
+    const cancelledUpdate = event({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c-a",
+      status: "failed",
+      ...meta("a", "A", { outcome: "cancelled" }),
+      content: [{ type: "content", content: { type: "text", text: "interrupted" } }],
+    } as SessionUpdate);
+    const [cancelledState] = teammateStates([started("a", "A", "t"), cancelledUpdate]);
+    expect(cancelledState?.status).toBe("cancelled");
+    expect(cancelledState?.finalText).toBe("interrupted");
+
+    const blockedUpdate = event({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c-b",
+      status: "failed",
+      ...meta("b", "B", { outcome: "blocked" }),
+      content: [{ type: "content", content: { type: "text", text: "start the bridge" } }],
+    } as SessionUpdate);
+    const [blockedState] = teammateStates([started("b", "B", "t"), blockedUpdate]);
+    expect(blockedState?.status).toBe("blocked");
+    expect(blockedState?.finalText).toBe("start the bridge");
+  });
+
+  it("stores attempt and retries from teammate meta and factory meta", () => {
+    const retrying = event({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c-a",
+      status: "in_progress",
+      ...meta("a", "A", { attempt: 2, retries: 3 }),
+    } as SessionUpdate);
+    const [state] = teammateStates([started("a", "A", "t"), retrying]);
+    expect(state).toMatchObject({ attempt: 2, retries: 3 });
+  });
+
+  it("uses explicit TIMING_META_KEY duration when provided on terminal update", () => {
+    const withTiming = event({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c-a",
+      status: "completed",
+      _meta: {
+        [TEAMMATE_META_KEY]: { memberId: "a", memberName: "A" },
+        "use-acp/timing": { durationMs: 4500 },
+      },
+    } as SessionUpdate);
+    const [state] = teammateStates([started("a", "A", "t"), withTiming]);
+    expect(state?.durationMs).toBe(4500);
+  });
 });

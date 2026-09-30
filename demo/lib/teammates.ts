@@ -1,5 +1,7 @@
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import type { NotificationEvent } from "../../src/state/types.js";
+import { factoryMeta } from "./factory-meta.ts";
+import { timingMeta, timingUnknown } from "./timing-meta.ts";
 
 /**
  * The `_meta` key demo/teams-acp tags a teammate's updates with, so the demo can show each
@@ -16,9 +18,13 @@ export interface TeammateMeta {
   delta?: string;
   /** A tool the teammate itself ran */
   tool?: string;
+  /** Why a failed phase failed: cancelled, or the user must act */
+  outcome?: "cancelled" | "blocked" | "failed";
+  attempt?: number;
+  retries?: number;
 }
 
-export type TeammateStatus = "working" | "completed" | "failed";
+export type TeammateStatus = "working" | "completed" | "failed" | "cancelled" | "blocked";
 
 export interface TeammateState {
   memberId: string;
@@ -36,6 +42,8 @@ export interface TeammateState {
   /** When it reached a terminal status; unset while it is still working */
   endedAt?: number;
   durationMs?: number;
+  attempt?: number;
+  retries?: number;
 }
 
 function teammateMeta(update: SessionUpdate): TeammateMeta | undefined {
@@ -54,6 +62,8 @@ function updateText(update: SessionUpdate): string {
     )
     .join("\n");
 }
+
+const isTerminalStatus = (status: TeammateStatus) => status !== "working";
 
 /**
  * The teammates of the current session, in the order they started. Updates the supervisor
@@ -85,13 +95,42 @@ export function teammateStates(notifications: NotificationEvent[]): TeammateStat
     if (meta.task) state.task = meta.task;
     if (meta.delta) state.text += meta.delta;
     if (meta.tool) state.tools.push(meta.tool);
+    if (typeof meta.attempt === "number") state.attempt = meta.attempt;
+    if (typeof meta.retries === "number") state.retries = meta.retries;
+
+    const fMeta = factoryMeta(update as { _meta?: Record<string, unknown> });
+    if (fMeta) {
+      if (typeof fMeta.attempt === "number" && state.attempt === undefined)
+        state.attempt = fMeta.attempt;
+    }
 
     if (update.sessionUpdate === "tool_call_update" || update.sessionUpdate === "tool_call") {
-      if (update.status === "completed") state.status = "completed";
-      else if (update.status === "failed") state.status = "failed";
-      if (state.status !== "working" && state.endedAt === undefined) {
-        state.endedAt = notification.timestamp;
-        state.durationMs = Math.max(0, notification.timestamp - state.startedAt);
+      // Terminal statuses are final. A late in_progress never reopens a finished card.
+      if (!isTerminalStatus(state.status)) {
+        if (update.status === "completed") {
+          state.status = "completed";
+        } else if (update.status === "failed") {
+          if (meta.outcome === "cancelled") {
+            state.status = "cancelled";
+          } else if (meta.outcome === "blocked") {
+            state.status = "blocked";
+          } else {
+            state.status = "failed";
+          }
+        }
+        if (isTerminalStatus(state.status) && state.endedAt === undefined) {
+          state.endedAt = notification.timestamp;
+          const withMeta = update as { _meta?: Record<string, unknown> };
+          const explicitDuration = timingMeta(withMeta);
+          state.durationMs = timingUnknown(withMeta)
+            ? undefined
+            : (explicitDuration ?? Math.max(0, notification.timestamp - state.startedAt));
+        }
+      } else {
+        const explicitDuration = timingMeta(update as { _meta?: Record<string, unknown> });
+        if (explicitDuration !== null) {
+          state.durationMs = explicitDuration;
+        }
       }
       const final = updateText(update);
       if (final) state.finalText = final;

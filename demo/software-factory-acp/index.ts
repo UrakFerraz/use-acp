@@ -35,7 +35,6 @@ import {
   type SetSessionConfigOptionRequest,
   type SetSessionConfigOptionResponse,
 } from "@agentclientprotocol/sdk";
-import { FACTORY_META_KEY } from "../lib/factory-meta.ts";
 import {
   appendEventTo,
   type BaseSessionRecord,
@@ -63,11 +62,23 @@ import { ADW_FUNCTIONS, adwEnv } from "./adws/index.ts";
 import { ConfigError, listConfigs, loadConfig, type SssfConfig, validateConfig } from "./config.ts";
 import { NodeGit } from "./git.ts";
 import { MemberPool } from "./member-pool.ts";
-import { type PhaseOutcome, phaseToolCall, planEntries, summaryMarkdown } from "./progress.ts";
+import {
+  createActivityThrottle,
+  interruptedUpdate,
+  openStages,
+  type PhaseOutcome,
+  phaseToolCall,
+  planEntries,
+  stageLabel,
+  stageUpdate,
+  startLine,
+  summaryLine,
+} from "./progress.ts";
 import { engineerName, type Phase, Run } from "./runner.ts";
 import { createTracer } from "./tracer.ts";
 import {
   ensureFactoryGitignore,
+  liveRunId,
   WorkspaceLock,
   WorkspaceLockedError,
   workspaceLockPath,
@@ -85,6 +96,10 @@ interface ActiveRun {
   run: Run;
   abort: AbortController;
   lock: WorkspaceLock;
+  /** Stages opened in the chat and not yet closed, by tool call id */
+  open: Map<string, Phase>;
+  /** Sends the terminal update for every stage still open (a run that ended without closing them) */
+  closeOpen: (reason: string) => void;
 }
 
 interface Session {
@@ -232,8 +247,14 @@ class FactoryAgent implements Agent {
     };
     this.#sessions.set(session.id, session);
 
-    for (const update of readEventsFrom(dir)) {
+    const replayed = readEventsFrom(dir);
+    for (const update of replayed) {
       await this.#connection.sessionUpdate({ sessionId: session.id, update });
+    }
+    // A run that died mid-stage left cards no update will ever close; close them once, on record.
+    // ...unless that run is still going in another factory process: its own updates close them.
+    for (const stage of openStages(replayed, liveRunId(workspace))) {
+      await this.#notify(session, interruptedUpdate(stage));
     }
     return { configOptions: this.#configOptions(record) };
   }
@@ -303,7 +324,9 @@ class FactoryAgent implements Agent {
     const required = adwSpec.id === "prompt" ? [parsed.agent ?? "builder"] : adwSpec.requiredAgents;
     const problems = validateConfig(cfg, required);
     if (problems.length > 0) {
-      const message = `Config "${cfg.id}" isn't ready for ${adwSpec.name}:\n${problems.map((p) => `- ${p}`).join("\n")}`;
+      const shown = problems.slice(0, 3).map((p) => `- ${p}`);
+      if (problems.length > 3) shown.push(`- +${problems.length - 3} more`);
+      const message = `Config ${cfg.id} can't run ${adwSpec.name}:\n${shown.join("\n")}`;
       await this.#say(session, message);
       throw RequestError.invalidRequest(undefined, message);
     }
@@ -315,8 +338,9 @@ class FactoryAgent implements Agent {
       lock.acquire(adwRunId);
     } catch (error) {
       if (error instanceof WorkspaceLockedError) {
-        await this.#say(session, error.message);
-        throw RequestError.invalidRequest(undefined, error.message);
+        const message = `workspace busy: run ${error.holder.adwId} is active -- wait for it or cancel it`;
+        await this.#say(session, message);
+        throw RequestError.invalidRequest(undefined, message);
       }
       throw error;
     }
@@ -339,6 +363,44 @@ class FactoryAgent implements Agent {
     });
 
     const outcomes: PhaseOutcome[] = [];
+    const open = new Map<string, Phase>();
+    const callId = (phase: Phase) => `${adwRunId}:${phase.phaseId}`;
+    const info = (phase: Phase) => ({
+      phaseId: phase.phaseId,
+      name: phase.params.name,
+      kind: phase.params.kind,
+      owner: phase.params.owner,
+      attempt: phase.attempt,
+      retries: phase.params.retries,
+    });
+    // One activity line per stage every 750ms, the latest winning, and never after it ends
+    const activity = createActivityThrottle((phaseId, line) => {
+      const phase = [...open.values()].find((p) => p.phaseId === phaseId);
+      if (!phase) return;
+      void this.#notify(
+        session,
+        stageUpdate(adwRunId, info(phase), { status: "in_progress", activity: line }),
+      ).catch(() => {});
+    });
+    const closeOpen = (reason: string) => {
+      activity.clearAll();
+      for (const phase of open.values()) {
+        void this.#notify(
+          session,
+          interruptedUpdate(
+            {
+              toolCallId: callId(phase),
+              adwId: adwRunId,
+              phaseId: phase.phaseId,
+              name: stageLabel(info(phase)),
+              durationMs: Date.now() - Date.parse(phase.startedAt),
+            },
+            reason,
+          ),
+        ).catch(() => {});
+      }
+      open.clear();
+    };
     const sendPlan = () => {
       const entries: PlanEntry[] = planEntries(adwSpec.plannedPhases, outcomes);
       void this.#notify(session, { sessionUpdate: "plan", entries }).catch(() => {});
@@ -364,47 +426,37 @@ class FactoryAgent implements Agent {
       signal: abort.signal,
       onPhaseStart: (phase) => {
         outcomes.push(outcomeOf(phase));
+        open.set(callId(phase), phase);
         sendPlan();
-        void this.#notify(
-          session,
-          phaseToolCall(
-            adwRunId,
-            {
-              phaseId: phase.phaseId,
-              name: phase.params.name,
-              kind: phase.params.kind,
-              owner: phase.params.owner,
-            },
-            phase.params.kind === "agent" ? phase.params.owner : undefined,
-          ),
-        ).catch(() => {});
+        void this.#notify(session, phaseToolCall(adwRunId, info(phase))).catch(() => {});
       },
       onPhaseEnd: (phase) => {
         const index = outcomes.findIndex((o) => o.name === phase.params.name);
         if (index !== -1) outcomes[index] = outcomeOf(phase);
+        activity.clear(phase.phaseId);
+        open.delete(callId(phase));
         sendPlan();
-        void this.#notify(session, {
-          sessionUpdate: "tool_call_update",
-          toolCallId: `${adwRunId}:${phase.phaseId}`,
-          status: phase.status === "success" ? "completed" : "failed",
-          _meta: {
-            [FACTORY_META_KEY]: {
-              adwId: adwRunId,
-              phaseId: phase.phaseId,
-              attempt: phase.attempt,
-              passed: phase.status === "success",
-            },
-          },
-        }).catch(() => {});
+        const ok = phase.status === "success";
+        const summary = ok ? phase.summary : (phase.error?.split("\n")[0] ?? "failed");
+        const durationMs = phase.endedAt
+          ? Math.max(0, Date.parse(phase.endedAt) - Date.parse(phase.startedAt))
+          : undefined;
+        void this.#notify(
+          session,
+          stageUpdate(adwRunId, info(phase), {
+            status: ok ? "completed" : "failed",
+            outcome: phase.outcome,
+            summary,
+            durationMs,
+          }),
+        ).catch(() => {});
       },
+      onActivity: (phase, line) => activity.push(phase.phaseId, line),
     });
-    session.active = { run, abort, lock };
+    session.active = { run, abort, lock, open, closeOpen };
     run.start();
     sendPlan();
-    await this.#say(
-      session,
-      `_Running **${adwSpec.name}** as \`${adwRunId}\` on config **${cfg.id}** -- follow it in the Software Factory view (#/factory/${adwRunId})._`,
-    );
+    await this.#say(session, startLine(adwSpec.name, adwRunId, cfg.id));
 
     let reason: string | undefined;
     try {
@@ -419,25 +471,33 @@ class FactoryAgent implements Agent {
       reason = error instanceof Error ? error.message : String(error);
       run.finish(false, reason);
     } finally {
+      closeOpen("interrupted");
       members.closeAll();
       lock.release();
       await tracer.close(5000);
       session.active = undefined;
     }
 
+    const failed = run.phases.find((p) => p.status === "fail");
     await this.#say(
       session,
-      summaryMarkdown({
-        adwId: adwRunId,
+      summaryLine({
         adw: adwSpec.name,
+        adwId: adwRunId,
+        adwKey: adwSpec.id,
         status:
           run.finished === "success"
             ? "success"
             : run.finished === "cancelled"
               ? "cancelled"
               : "fail",
-        reason: reason?.split("\n")[0],
-        phases: outcomes,
+        stages: run.phases.length,
+        durationMs: Date.now() - Date.parse(run.startedAt),
+        tokens: run.tokens,
+        cost: run.cost,
+        failedStage: failed?.params.name,
+        blocked: failed?.outcome === "blocked",
+        reason,
       }),
     );
     return { stopReason: abort.signal.aborted ? "cancelled" : "end_turn" };
@@ -492,6 +552,7 @@ class FactoryAgent implements Agent {
     for (const session of this.#sessions.values()) {
       if (!session.active) continue;
       session.active.abort.abort();
+      session.active.closeOpen("factory process closed");
       session.active.run.finish(false, "factory process closed");
       session.active.run.members.closeAll();
       session.active.lock.release();

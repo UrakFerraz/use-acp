@@ -10,7 +10,7 @@ import { loadConfig, type SssfConfig } from "./config.ts";
 import { NodeGit } from "./git.ts";
 import type { MemberLike, MemberLikeReply } from "./member-pool.ts";
 import { MemberPool } from "./member-pool.ts";
-import { Run } from "./runner.ts";
+import { type Phase, Run } from "./runner.ts";
 import type { FactoryTracer } from "./tracer.ts";
 
 export interface RecordedEvent {
@@ -145,6 +145,7 @@ export function makeRun(opts: {
   adw?: AdwId;
   config?: SssfConfig;
   signal?: AbortSignal;
+  onActivity?: (phase: Phase, line: string) => void;
 }) {
   const recorder = recordingTracer();
   const cfg = opts.config ?? TEST_CONFIG;
@@ -166,6 +167,7 @@ export function makeRun(opts: {
     sessionDir: join(opts.dir, ".factory", "sessions", "abc12345"),
     engineer: "tester",
     signal: opts.signal,
+    onActivity: opts.onActivity,
   });
   run.start();
   return { run, recorder };

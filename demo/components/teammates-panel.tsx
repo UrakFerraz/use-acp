@@ -1,4 +1,4 @@
-import { ChevronRight, CircleCheck, CircleX, LoaderCircle, Users } from "lucide-react";
+import { ChevronRight, CircleAlert, CircleCheck, CircleX, LoaderCircle, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -6,10 +6,21 @@ import { type TeammateState, textTail } from "@/lib/teammates";
 import { formatDuration } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
-function StatusBadge({ status }: { status: TeammateState["status"] }) {
+function StatusBadge({
+  status,
+  attempt,
+  retries,
+}: {
+  status: TeammateState["status"];
+  attempt?: number;
+  retries?: number;
+}) {
+  const badgeKey = `${status}-${attempt ?? 0}`;
+  const animationClass = "motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95";
+
   if (status === "completed") {
     return (
-      <Badge variant="success">
+      <Badge key={badgeKey} variant="success" className={animationClass}>
         <CircleCheck aria-hidden="true" />
         done
       </Badge>
@@ -17,16 +28,34 @@ function StatusBadge({ status }: { status: TeammateState["status"] }) {
   }
   if (status === "failed") {
     return (
-      <Badge variant="destructive">
+      <Badge key={badgeKey} variant="destructive" className={animationClass}>
         <CircleX aria-hidden="true" />
         failed
       </Badge>
     );
   }
+  if (status === "cancelled") {
+    return (
+      <Badge key={badgeKey} variant="destructive" className={animationClass}>
+        <CircleX aria-hidden="true" />
+        cancelled
+      </Badge>
+    );
+  }
+  if (status === "blocked") {
+    return (
+      <Badge key={badgeKey} variant="warning" className={animationClass}>
+        <CircleAlert aria-hidden="true" />
+        needs you
+      </Badge>
+    );
+  }
+  const isRetrying =
+    typeof attempt === "number" && typeof retries === "number" && attempt > 0 && retries > 0;
   return (
-    <Badge variant="warning">
+    <Badge key={badgeKey} variant="warning" className={animationClass}>
       <LoaderCircle className="animate-spin" aria-hidden="true" />
-      working
+      {isRetrying ? `working · attempt ${attempt + 1}/${retries + 1}` : "working"}
     </Badge>
   );
 }
@@ -38,13 +67,17 @@ function TeammateCard({ teammate }: { teammate: TeammateState }) {
   const duration = formatDuration(teammate.durationMs);
 
   return (
-    <Card className="gap-2 border-border/60 bg-muted/20 px-3 py-2.5 shadow-none">
+    <Card className="gap-2 border-border/60 bg-muted/20 px-3 py-2.5 shadow-none motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1">
       <div className="flex min-w-0 items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{teammate.name}</span>
         {duration && (
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{duration}</span>
         )}
-        <StatusBadge status={teammate.status} />
+        <StatusBadge
+          status={teammate.status}
+          attempt={teammate.attempt}
+          retries={teammate.retries}
+        />
       </div>
 
       {teammate.status === "working" && lastTool && (
@@ -118,14 +151,24 @@ export function TeammatesPanel({
 }) {
   if (teammates.length === 0) return null;
   const working = teammates.filter((t) => t.status === "working").length;
+  const blocked = teammates.filter((t) => t.status === "blocked").length;
+  // What matters most first: someone needs you, then who's working, then done
+  const headline =
+    blocked > 0
+      ? `${blocked} needs you`
+      : working > 0
+        ? `${working} working`
+        : `${teammates.length} done`;
 
   return (
     <aside className={cn("flex min-h-0 flex-col bg-sidebar/40", className)}>
       <div className="flex items-center gap-2 border-b px-3 py-2.5">
         <Users className="size-4 text-muted-foreground" aria-hidden="true" />
         <span className="text-sm font-medium">Teammates</span>
-        <Badge variant="secondary" className="ml-auto">
-          {working > 0 ? `${working} working` : `${teammates.length} done`}
+        <Badge variant={blocked > 0 ? "warning" : "secondary"} className="ml-auto">
+          <span key={headline} className="tabular-nums motion-safe:animate-in motion-safe:fade-in">
+            {headline}
+          </span>
         </Badge>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">

@@ -100,6 +100,12 @@ export function workspaceLockPath(workspace: string): string {
   return `${workspace}/.factory/lock`;
 }
 
+/** The run holding this workspace's lock, if its process is still alive. */
+export function liveRunId(workspace: string): string | undefined {
+  const holder = readLock(workspaceLockPath(workspace));
+  return holder && isAlive(holder.pid) ? holder.adwId : undefined;
+}
+
 export function factoryGitignorePath(workspace: string): string {
   return `${workspace}/.factory/.gitignore`;
 }

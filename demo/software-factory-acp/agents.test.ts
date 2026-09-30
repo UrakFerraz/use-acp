@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GateFailure, JSON_FIX_ATTEMPTS } from "./agents.ts";
 import { BuildOutput, GenericOutput, PlanOutput } from "./data-types.ts";
+import { BlockedError } from "./errors.ts";
 import { artifactsExist, diffMatchesClaims } from "./gates.ts";
 import type { NodeGit } from "./git.ts";
 import { PermissionBreach } from "./permissions.ts";
@@ -287,5 +288,66 @@ describe("executeAgentCall", () => {
     await expect(
       run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" })),
     ).rejects.toBeInstanceOf(CancelledError);
+  });
+
+  it("an agent whose bridge never answered blocks the stage: the user has to act", async () => {
+    const builder = {
+      ...scriptedMember("builder", []),
+      started: false,
+      ask: async () => {
+        throw new Error("connect ECONNREFUSED 127.0.0.1:3003");
+      },
+    };
+    const { run, recorder } = makeRun({ dir, git, members: { builder } });
+    const error = await run
+      .phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" }))
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BlockedError);
+    expect((error as Error).message).toBe(
+      "builder: can't reach claude at ws://localhost:3003/message (connect ECONNREFUSED 127.0.0.1:3003) -- start its bridge, then retry",
+    );
+    expect(run.phases[0]?.outcome).toBe("blocked");
+    expect(recorder.phases.get("abc12345_01_build")?.status).toBe("fail");
+  });
+
+  it("an agent that connected and then failed is an ordinary failure, not blocked", async () => {
+    const builder = {
+      ...scriptedMember("builder", []),
+      started: true,
+      ask: async () => {
+        throw new Error("prompt rejected");
+      },
+    };
+    const { run } = makeRun({ dir, git, members: { builder } });
+    await expect(
+      run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" })),
+    ).rejects.toThrow("prompt rejected");
+    expect(run.phases[0]?.outcome).toBeUndefined();
+  });
+
+  it("reports what the stage is doing as one-line activity", async () => {
+    const lines: string[] = [];
+    const builder = scriptedMember("builder", [
+      "not json",
+      ok({ changed_files: ["missing.ts"] }),
+      () => {
+        writeFileSync(join(dir, "missing.ts"), "x");
+        return ok({ changed_files: ["missing.ts"] });
+      },
+    ]);
+    const { run } = makeRun({
+      dir,
+      git,
+      members: { builder },
+      onActivity: (_p, line) => lines.push(line),
+    });
+    await run.phase(buildPhase(1), (ph) =>
+      ph.call({ output: BuildOutput, prompt: "p", gates: [diffMatchesClaims] }),
+    );
+    expect(lines).toEqual([
+      "builder on claude",
+      "fixing JSON reply 1/2",
+      "gate diff_matches_claims ✗ → attempt 2/2",
+    ]);
   });
 });

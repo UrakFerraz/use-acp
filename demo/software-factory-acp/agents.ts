@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import type { z } from "zod";
-import { resolveAgent } from "./config.ts";
+import { resolveAgent, wsUrlFor } from "./config.ts";
 import { fieldNames, type OutputType, UsageBreakdown } from "./data-types.ts";
+import { BlockedError } from "./errors.ts";
 import type { Gate } from "./gates.ts";
 import { parseEnvelope } from "./json-extract.ts";
 import { enforce, PermissionBreach, snapshot } from "./permissions.ts";
@@ -18,6 +19,40 @@ import { CancelledError, type Phase, type Run } from "./runner.ts";
 export const JSON_FIX_ATTEMPTS = 2;
 /** How much of an invalid reply the trace keeps */
 const RAW_TAIL_CHARS = 2000;
+
+/** Longest single item (a parse error, a violation) a correction repeats back to the agent */
+const CORRECTION_ITEM_CHARS = 200;
+/** Most violations a correction lists; the rest are counted, not spelled out */
+const CORRECTION_MAX_ITEMS = 8;
+
+const clip = (text: string) =>
+  text.length > CORRECTION_ITEM_CHARS ? `${text.slice(0, CORRECTION_ITEM_CHARS - 1)}…` : text;
+
+/** Upstream's JSON-fix correction, with the parse error clipped so a bad reply can't bloat it. */
+export function jsonFixPrompt(error: string, fields: string[]): string {
+  return (
+    `Your response was not valid JSON for the required structure (${clip(error)}). ` +
+    `Respond again with ONLY a JSON object with these fields: ${fields.join(", ")}. ` +
+    "No prose, no code fences."
+  );
+}
+
+/** Upstream's gate correction, listing at most CORRECTION_MAX_ITEMS clipped violations. */
+export function gateCorrectionPrompt(violations: string[]): string {
+  const shown = violations.slice(0, CORRECTION_MAX_ITEMS).map(clip);
+  const more = violations.length - shown.length;
+  return (
+    `Your previous response failed validation:\n- ${shown.join("\n- ")}` +
+    (more > 0 ? `\n- (+${more} more)` : "") +
+    "\n\nFix these problems, then re-emit ONLY your Report JSON."
+  );
+}
+
+/** An error's first line, short enough to ride inside a one-line message. */
+function causeOf(error: unknown): string {
+  const line = (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line || "no answer";
+}
 
 export class GateFailure extends Error {
   constructor(message: string) {
@@ -80,6 +115,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
     },
   });
   run.activate(agent.name, phase);
+  run.activity(phase, `${agent.name} on ${agent.coding_agent}`);
 
   // Parse retries and gate corrections re-enter the SAME session, so its context occupancy is
   // whatever the last send left; spend is the opposite: every send costs, so it accumulates.
@@ -88,7 +124,20 @@ export async function executeAgentCall<S extends z.ZodObject>(
     run.checkCancelled();
     const first = run.isFirstSendFor(agent.name);
     const costBefore = member.lastCost ?? 0;
-    const reply = await member.ask(first ? firstMessage(system, user) : text);
+    const neverConnected = !member.started;
+    let reply: Awaited<ReturnType<typeof member.ask>>;
+    try {
+      reply = await member.ask(first ? firstMessage(system, user) : text);
+    } catch (error) {
+      // A member that never got a session up means its bridge isn't there: the user has to
+      // start it, and no retry here will change that.
+      if (neverConnected && !run.signal?.aborted) {
+        throw new BlockedError(
+          `${agent.name}: can't reach ${agent.coding_agent} at ${wsUrlFor(agent.coding_agent) ?? "its websocket"} (${causeOf(error)}) -- start its bridge, then retry`,
+        );
+      }
+      throw error;
+    }
     run.markSent(agent.name);
     if (reply.stopReason === "cancelled") throw new CancelledError();
     const cost = Math.max(0, (member.lastCost ?? costBefore) - costBefore);
@@ -128,11 +177,8 @@ export async function executeAgentCall<S extends z.ZodObject>(
           `${agent.name} never produced valid ${call.output.name} JSON: ${parsed.error}`,
         );
       }
-      reply = await send(
-        `Your response was not valid JSON for the required structure (${parsed.error}). ` +
-          `Respond again with ONLY a JSON object with these fields: ${fieldNames(call.output).join(", ")}. ` +
-          "No prose, no code fences.",
-      );
+      run.activity(phase, `fixing JSON reply ${attempt}/${JSON_FIX_ATTEMPTS}`);
+      reply = await send(jsonFixPrompt(parsed.error, fieldNames(call.output)));
     }
   };
 
@@ -155,6 +201,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
     const retries = phase.params.retries;
     for (let gateAttempt = 1; gateAttempt <= Math.max(1, retries + 1); gateAttempt++) {
       const violations: string[] = [];
+      const failedGates: string[] = [];
       for (const gate of call.gates ?? []) {
         const report = await gate.run(envelope as Record<string, unknown>, {
           workspace: run.workspace,
@@ -175,6 +222,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
           payload: { attempt: gateAttempt, violations: found, checks: report.checks },
         });
         violations.push(...found);
+        if (found.length) failedGates.push(gate.name);
       }
       if (violations.length === 0) break;
       if (gateAttempt > retries) {
@@ -184,11 +232,12 @@ export async function executeAgentCall<S extends z.ZodObject>(
       }
       phase.attempt = gateAttempt;
       run.updatePhase(phase);
+      run.activity(
+        phase,
+        `gate ${failedGates.join(", ")} ✗ → attempt ${gateAttempt + 1}/${retries + 1}`,
+      );
       ({ envelope, attempt } = await parseWithRetries(
-        await send(
-          `Your previous response failed validation:\n- ${violations.join("\n- ")}\n\n` +
-            "Fix these problems, then re-emit ONLY your Report JSON.",
-        ),
+        await send(gateCorrectionPrompt(violations)),
       ));
     }
   } finally {
@@ -275,6 +324,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
       context_window: context?.size ?? null,
     },
   });
+  phase.summary = finished.summary;
   if (finished.status !== "success") {
     throw new Error(`${agent.name} reported status="${finished.status}": ${finished.summary}`);
   }

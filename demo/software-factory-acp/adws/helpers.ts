@@ -31,6 +31,14 @@ export function request(
 /** Logs a deterministic block's verdict -- the same shape every ADW uses. */
 export function record(ph: PhaseHandle, result: QualityResult): void {
   const passed = result.checks.filter((check) => check.passed).length;
+  // A block with no command "passes" by doing nothing: say so, don't count it as a pass
+  const ran = result.checks.filter((check) => !check.skipped);
+  const skipped = result.checks.length - ran.length;
+  const ranPassed = ran.filter((check) => check.passed).length;
+  ph.phase.summary =
+    ran.length === 0
+      ? "no checks configured"
+      : `${ranPassed}/${ran.length} passed${skipped ? ` · ${skipped} not configured` : ""}`;
   ph.log({
     passed: result.passed,
     checks: `${passed}/${result.checks.length}`,
@@ -45,11 +53,14 @@ export async function commit(
   envelope: { commit_message?: string; summary: string },
 ): Promise<void> {
   const message = envelope.commit_message || `sssf(${env.run.adwId}): ${envelope.summary}`;
-  ph.log({ sha: await env.run.commit(message), message });
+  const sha = await env.run.commit(message);
+  ph.phase.summary = `committed ${sha}: ${message}`;
+  ph.log({ sha, message });
 }
 
 /** Logs a captured change, and refuses an empty one: there is nothing to document. */
 export function logChanges(ph: PhaseHandle, changes: ChangeSet, emptyMessage: string): void {
+  ph.phase.summary = `${changes.files.length + changes.untracked.length} file(s), +${changes.insertions} -${changes.deletions}`;
   ph.log({
     base: `${baseLabel(changes.base)} @ ${changes.base.commit.slice(0, 7)}`,
     reason: changes.base.reason,

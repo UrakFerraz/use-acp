@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Changes } from "./data-types.ts";
+import { BlockedError } from "./errors.ts";
 import {
   diffCounts,
   diffFiles,
@@ -68,9 +69,7 @@ export function isEmpty(changes: ChangeSet): boolean {
 /** Picks the commit the work is measured from, and records why that one. */
 export async function resolveBase(git: Git, ref: string): Promise<BaseRef> {
   if (!(await isRepo(git))) {
-    throw new Error(
-      "not a git repository -- change capture needs one. Run `git init` in the repo root before running an ADW that documents a change.",
-    );
+    throw new BlockedError("not a git repository -- run `git init`, then retry");
   }
   if (!(await refExists(git, ref))) {
     throw new Error(

@@ -16,6 +16,8 @@ export const TIMING_META_KEY = "use-acp/timing";
 
 export interface TimingMeta {
   durationMs?: number;
+  /** The work's duration can't be known (a stage cut off by a crash): show none */
+  unknown?: boolean;
   /** Wall-clock time the update was recorded, epoch ms */
   at?: number;
 }
@@ -28,6 +30,12 @@ export function timingMeta(update: { _meta?: Record<string, unknown> | null }): 
   return typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs >= 0
     ? durationMs
     : null;
+}
+
+/** Whether an update says its duration can't be known. */
+export function timingUnknown(update: { _meta?: Record<string, unknown> | null }): boolean {
+  const meta = update._meta?.[TIMING_META_KEY];
+  return !!meta && typeof meta === "object" && (meta as Partial<TimingMeta>).unknown === true;
 }
 
 /** A duration a person can read at a glance: `840ms`, `4.2s`, `3m 07s`. */
