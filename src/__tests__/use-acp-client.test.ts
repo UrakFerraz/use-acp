@@ -594,6 +594,17 @@ describe("useAcpClient onObservabilityRecord", () => {
     } as SessionConfigOption;
   }
 
+  function effortOption(currentValue: string): SessionConfigOption {
+    return {
+      type: "select",
+      id: "effort",
+      name: "Effort",
+      category: "thought_level",
+      currentValue,
+      options: ["low", "medium", "high"].map((value) => ({ value, name: value })),
+    } as SessionConfigOption;
+  }
+
   test("a finished turn yields one record whose id is shared by its timing and usage", async () => {
     const { result, ws, records, unmount } = await connect();
     const { id } = await sendPrompt(result, ws);
@@ -820,5 +831,56 @@ describe("useAcpClient onObservabilityRecord", () => {
       });
       await unmount();
     });
+
+    test("turnId is the turn in flight, else the last finished one, else null", async () => {
+      const { result, ws, records, unmount } = await connect();
+      await usageUpdate(ws, { used: 5, size: 100 });
+
+      const { id } = await sendPrompt(result, ws);
+      await usageUpdate(ws, { used: 10, size: 100 });
+      await respond(ws, id, { result: { stopReason: "end_turn" } });
+      await usageUpdate(ws, { used: 15, size: 100 });
+
+      const turn = records.find((r) => r.kind === "turn");
+      const contexts = records.filter((r) => r.kind === "context") as Array<
+        Extract<ObservabilityRecord, { kind: "context" }>
+      >;
+      expect(turn).toBeDefined();
+      expect(contexts.map((c) => c.turnId)).toEqual([null, turn?.id, turn?.id]);
+      await unmount();
+    });
+
+    test("carries the session's current model and effort", async () => {
+      const { result, ws, records, unmount } = await connect();
+      useAcpStore
+        .getState()
+        .setConfigOptions(SESSION, [modelOption("model-a"), effortOption("medium")]);
+      await sendPrompt(result, ws);
+      await usageUpdate(ws, { used: 10, size: 100 });
+
+      expect(records.find((r) => r.kind === "context")).toMatchObject({
+        model: "model-a",
+        effort: "medium",
+      });
+      await unmount();
+    });
+  });
+
+  test("the effort is the one the turn started on, and null without a thought_level option", async () => {
+    const { result, ws, records, unmount } = await connect();
+    useAcpStore
+      .getState()
+      .setConfigOptions(SESSION, [modelOption("model-a"), effortOption("high")]);
+
+    const first = await sendPrompt(result, ws);
+    useAcpStore.getState().setConfigOptions(SESSION, [modelOption("model-a"), effortOption("low")]);
+    await respond(ws, first.id, { result: { stopReason: "end_turn" } });
+
+    useAcpStore.getState().setConfigOptions(SESSION, [modelOption("model-a")]);
+    const second = await sendPrompt(result, ws);
+    await respond(ws, second.id, { result: { stopReason: "end_turn" } });
+
+    expect(records.map((r) => r.effort)).toEqual(["high", null]);
+    await unmount();
   });
 });

@@ -5,7 +5,7 @@ export type {
 } from "./client/types.js";
 export * from "./hooks/use-acp-client.js";
 export type { ContextRecord, ObservabilityRecord, TurnRecord } from "./observability.js";
-export { currentModel } from "./observability.js";
+export { currentEffort, currentModel } from "./observability.js";
 export { useAcpStore } from "./state/atoms.js";
 export type {
   NotificationEvent,

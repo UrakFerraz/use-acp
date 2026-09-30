@@ -23,6 +23,7 @@ function turn(overrides: Partial<Extract<ObservabilityRecord, { kind: "turn" }>>
     connectionUrl: "ws://localhost:3003/message",
     occurredAt: Date.parse("2026-09-20T10:00:02.5Z"),
     model: "sonnet",
+    effort: null,
     agentInfo: null,
     timing,
     usage: null,
@@ -219,7 +220,9 @@ describe("toObservabilityEvents: context", () => {
         connectionUrl: "ws://localhost:3003/message",
         occurredAt: Date.parse("2026-09-20T10:00:00Z"),
         model: null,
+        effort: null,
         agentInfo: null,
+        turnId: null,
         usage: {
           used: 1200,
           size: 200000,

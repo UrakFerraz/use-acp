@@ -21,7 +21,12 @@ import {
   ListeningAgent,
 } from "../client/acp-client.js";
 import { MultiWebSocketManager } from "../connection/websocket-manager.js";
-import { contextKey, currentModel, type ObservabilityRecord } from "../observability.js";
+import {
+  contextKey,
+  currentEffort,
+  currentModel,
+  type ObservabilityRecord,
+} from "../observability.js";
 import { useAcpStore } from "../state/atoms.js";
 import { openTurnIndex, type TurnOutcome } from "../state/timing.js";
 import type {
@@ -120,6 +125,7 @@ interface LiveConnection {
   promptingSessions: Set<SessionId>; // turns in flight on this connection
   agentInfo: Implementation | null; // from `initialize`
   turnModels: Map<SessionId, string | null>; // the model each open turn started on
+  turnEfforts: Map<SessionId, string | null>; // and the thought level
   contextKeys: Map<SessionId, string>; // last usage_update recorded, to skip repeats
 }
 
@@ -217,6 +223,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         connectionUrl: url,
         occurredAt: timing.endedAt ?? timing.startedAt,
         model: entry.turnModels.get(sessionId) ?? null,
+        effort: entry.turnEfforts.get(sessionId) ?? null,
         agentInfo: entry.agentInfo,
         timing,
         usage,
@@ -253,6 +260,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       }
       if (turnId) emitTurnRecord(entry, url, sessionId, turnId, usage, response?._meta);
       entry.turnModels.delete(sessionId);
+      entry.turnEfforts.delete(sessionId);
     },
   );
 
@@ -356,15 +364,21 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         const merged = useAcpStore.getState().sessionUsage[sessionId];
         if (entry && merged && entry.contextKeys.get(sessionId) !== contextKey(merged)) {
           entry.contextKeys.set(sessionId, contextKey(merged));
+          const state = useAcpStore.getState();
+          const timings = state.turnTimings[sessionId] ?? [];
+          const open = openTurnIndex(timings);
+          const turn = open === -1 ? timings[timings.length - 1] : timings[open];
           emitRecord({
             kind: "context",
             id: crypto.randomUUID(),
             sessionId,
             connectionUrl: targetUrl,
             occurredAt: Date.now(),
-            model: currentModel(useAcpStore.getState().sessionConfigOptions[sessionId]),
+            model: currentModel(state.sessionConfigOptions[sessionId]),
+            effort: currentEffort(state.sessionConfigOptions[sessionId]),
             agentInfo: entry.agentInfo,
             usage: merged,
+            turnId: turn?.id ?? null,
           });
         }
       }
@@ -445,6 +459,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       promptingSessions: new Set<SessionId>(),
       agentInfo: null,
       turnModels: new Map<SessionId, string | null>(),
+      turnEfforts: new Map<SessionId, string | null>(),
       contextKeys: new Map<SessionId, string>(),
     };
 
@@ -518,10 +533,9 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         if (interruptedId) emitTurnRecord(entry, targetUrl, sessionId, interruptedId, null, null);
 
         // Read now, so switching model mid-turn does not relabel the turn
-        entry.turnModels.set(
-          sessionId,
-          currentModel(useAcpStore.getState().sessionConfigOptions[sessionId]),
-        );
+        const configOptions = useAcpStore.getState().sessionConfigOptions[sessionId];
+        entry.turnModels.set(sessionId, currentModel(configOptions));
+        entry.turnEfforts.set(sessionId, currentEffort(configOptions));
         for (const prompt of params.prompt) {
           addNotification({
             type: "session_notification",

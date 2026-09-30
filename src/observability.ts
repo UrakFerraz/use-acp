@@ -22,6 +22,11 @@ interface RecordBase {
   occurredAt: number;
   /** The session's model when the record was made; null when the agent exposes no model option */
   model: string | null;
+  /**
+   * The session's thought level (its `thought_level` option) when the record was made; null when
+   * the agent exposes none. Some agents fold effort into the model id instead.
+   */
+  effort: string | null;
   /** Who the agent said it was in `initialize`; null when it did not say */
   agentInfo: Implementation | null;
 }
@@ -42,6 +47,8 @@ export interface TurnRecord extends RecordBase {
 export interface ContextRecord extends RecordBase {
   kind: "context";
   usage: UsageUpdate;
+  /** The turn in flight when the update arrived, else the last finished one; null before any */
+  turnId: string | null;
 }
 
 /** The option that selects the model: by category, or by the conventional id when uncategorised. */
@@ -52,6 +59,12 @@ export function isModelOption(option: SessionConfigOption): boolean {
 /** The session's current model, or null when it has no model option to read. */
 export function currentModel(options: SessionConfigOption[] | null | undefined): string | null {
   const option = options?.find((o) => o.type === "select" && isModelOption(o));
+  return option?.type === "select" ? option.currentValue : null;
+}
+
+/** The session's current thought level, or null when it has no `thought_level` option. */
+export function currentEffort(options: SessionConfigOption[] | null | undefined): string | null {
+  const option = options?.find((o) => o.type === "select" && o.category === "thought_level");
   return option?.type === "select" ? option.currentValue : null;
 }
 

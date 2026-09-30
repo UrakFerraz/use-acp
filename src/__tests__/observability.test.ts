@@ -1,6 +1,6 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import { describe, expect, test } from "vitest";
-import { contextKey, currentModel, isModelOption } from "../observability.js";
+import { contextKey, currentEffort, currentModel, isModelOption } from "../observability.js";
 
 function select(id: string, currentValue: string, category?: string): SessionConfigOption {
   return {
@@ -44,6 +44,33 @@ describe("currentModel", () => {
       currentValue: true,
     };
     expect(currentModel([boolean as SessionConfigOption])).toBeNull();
+  });
+});
+
+describe("currentEffort", () => {
+  test("reads the option categorised as the thought level, next to a model option", () => {
+    expect(
+      currentEffort([select("m", "gpt-x", "model"), select("effort", "high", "thought_level")]),
+    ).toBe("high");
+  });
+
+  test("is null without a thought_level option", () => {
+    expect(currentEffort([select("m", "gpt-x", "model")])).toBeNull();
+    expect(currentEffort([select("effort", "high")])).toBeNull();
+    expect(currentEffort([])).toBeNull();
+    expect(currentEffort(null)).toBeNull();
+    expect(currentEffort(undefined)).toBeNull();
+  });
+
+  test("ignores a non-select option that claims the thought_level category", () => {
+    const boolean = {
+      type: "boolean",
+      id: "think",
+      name: "Think",
+      category: "thought_level",
+      currentValue: true,
+    };
+    expect(currentEffort([boolean as SessionConfigOption])).toBeNull();
   });
 });
 
