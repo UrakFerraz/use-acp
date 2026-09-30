@@ -61,7 +61,10 @@ export function FactoryPhaseDetail({
   const end = phase.endedAt ? ts(phase.endedAt) : phase.status === "running" ? nowMs : start;
 
   return (
-    <section className="rounded-lg border bg-card" aria-label={`Stage ${phase.name}`}>
+    <section
+      className="rounded-lg border bg-card motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1"
+      aria-label={`Stage ${phase.name}`}
+    >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3">
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">

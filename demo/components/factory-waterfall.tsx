@@ -317,7 +317,7 @@ function RowCells({
         disabled={row.ghost}
         style={{ ...rowStyle, gridColumn: 1 }}
         className={cn(
-          "flex min-w-0 items-center gap-1.5 border-b border-border/40 pr-2 pl-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex min-w-0 items-center gap-1.5 border-b border-border/40 pr-2 pl-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-left-2",
           selected ? "bg-accent font-medium" : "hover:bg-muted/50",
           row.ghost && "cursor-default text-muted-foreground",
         )}
@@ -342,12 +342,16 @@ function RowCells({
       {/* Track cell */}
       <div
         style={{ ...rowStyle, gridColumn: 2 }}
-        className={cn("relative mr-3 border-b border-border/40", selected && "bg-accent/60")}
+        className={cn(
+          "relative mr-3 border-b border-border/40 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-left-2",
+          selected && "bg-accent/60",
+        )}
       >
         {row.widthPct > 0 && (
           <Tooltip>
             <TooltipTrigger asChild>
               <button
+                key={row.status}
                 type="button"
                 tabIndex={-1}
                 aria-hidden
@@ -355,6 +359,8 @@ function RowCells({
                 disabled={row.ghost}
                 className={cn(
                   "absolute top-1/2 h-4 -translate-y-1/2 overflow-hidden rounded-[4px] transition-[width] duration-700 ease-linear",
+                  (row.status === "success" || row.status === "fail") &&
+                    "motion-safe:animate-in motion-safe:zoom-in-[1.02]",
                   row.ghost
                     ? "border border-dashed border-muted-foreground/60 bg-transparent"
                     : "hover:brightness-110",
@@ -469,7 +475,7 @@ function PhaseTable({
             <tr
               key={row.key}
               className={cn(
-                "border-b border-border/40",
+                "border-b border-border/40 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-left-2",
                 row.phaseId && "cursor-pointer hover:bg-muted/50",
                 row.phaseId === selectedPhaseId && "bg-accent",
                 row.ghost && "text-muted-foreground",
