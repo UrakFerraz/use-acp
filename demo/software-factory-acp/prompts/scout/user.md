@@ -1,36 +1,34 @@
-## Request
+# Scout Task
+
+## Variables
+
+### prompt
 
 {{prompt}}
 
-## Handoff from the previous agent
+### previous_envelope
 
 {{previous_envelope}}
 
-## Context
+### context_handoff_dir
 
-Working directory for this run's handoff artifacts: `{{context_handoff_dir}}`.
+{{context_handoff_dir}}
 
-## Your task
+## Task
 
-1. Search the codebase for exactly what was asked.
-2. List every relevant file with a short note on what's there.
-3. Change nothing.
+Find what `prompt` asks about. Write findings into `context_handoff_dir`, then emit your `Report` JSON.
 
-Your FINAL message must be ONLY a JSON envelope inside a ```json fence — nothing before or
-after it. It must match this shape:
+## Report
+
+Respond with ONLY valid JSON matching `ScoutOutput` — no prose before or after:
 
 ```json
 {
   "status": "success",
-  "summary": "Found the auth module's user-lookup path and its three call sites",
-  "artifacts": [],
-  "notes_for_next_agent": "The legacy path in src/auth/legacy.ts is dead code, not a real call site",
+  "summary": "<one sentence on what you found>",
   "findings": [
-    { "file": "src/auth/user.ts", "note": "defines getUser, the function to rename" },
-    { "file": "src/auth/session.ts", "note": "calls getUser at session start" }
-  ]
+    { "file": "src/server.ts", "note": "<why this file matters>" }
+  ],
+  "artifacts": ["<context_handoff_dir>/scout_findings.md"]
 }
 ```
-
-Use `"status": "fail"` only if you could not investigate at all (e.g. the codebase wasn't
-reachable); an empty or inconclusive result is still `"success"` with that said in `summary`.

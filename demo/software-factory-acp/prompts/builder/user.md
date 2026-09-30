@@ -1,34 +1,34 @@
-## Task
+# Build Task
+
+## Variables
+
+### prompt
 
 {{prompt}}
 
-## Handoff from the previous agent
+### previous_envelope
 
 {{previous_envelope}}
 
-## Context
+### context_handoff_dir
 
-Working directory for this run's handoff artifacts: `{{context_handoff_dir}}`.
+{{context_handoff_dir}}
 
-## Your task
+## Task
 
-1. Read the plan (or the fix request above) and implement it exactly.
-2. Track every file you touch as you go.
-3. Reply with what you built and the complete list of changed files.
+Implement the work described in `prompt`, guided by `previous_envelope` if present, then emit your `Report` JSON.
 
-Your FINAL message must be ONLY a JSON envelope inside a ```json fence — nothing before or
-after it. It must match this shape:
+## Report
+
+Respond with ONLY valid JSON matching `BuildOutput` — no prose before or after:
 
 ```json
 {
   "status": "success",
-  "summary": "Renamed getUser to fetchUser in the auth module and updated its 4 call sites",
+  "summary": "<one sentence describing what you built>",
+  "changed_files": ["src/server.ts"],
   "artifacts": [],
-  "notes_for_next_agent": "One call site in tests still uses the old alias intentionally",
-  "changed_files": ["src/auth/user.ts", "src/auth/session.ts"],
-  "commit_message": "build: rename getUser to fetchUser"
+  "commit_message": "<imperative one-line git subject for the code you changed — this is what the commit of your work will say>",
+  "notes_for_next_agent": "<how to verify this work>"
 }
 ```
-
-Use `"status": "fail"` if you could not finish, listing in `changed_files` whatever you did
-manage to change. `commit_message` is optional; omit it if you have no suggestion.

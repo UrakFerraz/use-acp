@@ -1,34 +1,45 @@
-## Request
+# Plan Task
+
+## Variables
+
+### prompt
 
 {{prompt}}
 
-## Handoff from the previous agent
+### previous_envelope
 
 {{previous_envelope}}
 
-## Context
+### context_handoff_dir
 
-Working directory for this run's handoff artifacts: `{{context_handoff_dir}}`.
+{{context_handoff_dir}}
 
-## Your task
+## Task
 
-1. Explore the codebase enough to ground the plan in what is actually there.
-2. Write a plan to a new file under `specs/` (choose a clear, descriptive filename). The plan
-   must be implementable by the builder without asking you anything further.
-3. Reply with a short summary of what you planned.
+Plan the work described in `prompt`.
 
-Your FINAL message must be ONLY a JSON envelope inside a ```json fence — nothing before or
-after it. It must match this shape:
+1. Write the full plan to `<context_handoff_dir>/plan.md` — this is the copy the builder reads.
+2. Copy that file into the repo under `specs/`:
+   - **List `specs/` before you pick the name.** A session that plans more than once reuses its `<adw_id>`, so the obvious name may already be taken.
+   - Base name: `specs/<adw_id>_<slug>.md`, where `<adw_id>` is the session directory name inside `context_handoff_dir` (`.../sessions/<adw_id>/context_handoff`) and `<slug>` is two to four kebab-case words naming the work.
+   - If a file with that name already exists, use `specs/<adw_id>_<slug>_v2.md`, then `_v3`, and so on until the name is free. **Never overwrite an existing spec** — the earlier plan is the record of what was asked for then.
+   - **Copy it, do not retype it.** One bash call does the whole step:
+     `mkdir -p specs && cp "<context_handoff_dir>/plan.md" "specs/<adw_id>_<slug>.md"`
+     Writing the plan a second time through `write` re-emits every line you already wrote, which costs the whole document again in output tokens and lets the two copies drift.
+3. Emit your `Report` JSON, declaring BOTH paths in `artifacts`.
+
+## Report
+
+Respond with ONLY valid JSON matching `PlanOutput` — no prose before or after:
 
 ```json
 {
   "status": "success",
-  "summary": "Planned the rename of getUser to fetchUser across the auth module",
-  "artifacts": ["specs/rename-get-user.md"],
-  "notes_for_next_agent": "The plan touches 4 call sites; see the checklist in the spec",
-  "commit_message": "plan: rename getUser to fetchUser"
+  "summary": "<one sentence describing the plan>",
+  "artifacts": ["<context_handoff_dir>/plan.md", "specs/<adw_id>_<slug>.md"],
+  "commit_message": "<imperative one-line git subject for committing THIS PLAN DOCUMENT, not the work it describes — e.g. 'Add spec for the /health endpoint'>",
+  "notes_for_next_agent": "<what the builder must know>"
 }
 ```
 
-Use `"status": "fail"` if you could not produce an implementable plan, and explain why in
-`summary`. `commit_message` is optional; omit it if you have no suggestion.
+Both `artifacts` entries are the paths you ACTUALLY wrote, `_v2` suffix and all. Gates open these files — a name you meant to use fails them.

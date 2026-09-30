@@ -1,40 +1,44 @@
-## What was asked for
+# Review Task
+
+## Variables
+
+### prompt
 
 {{prompt}}
 
-## Handoff from the previous agent
+### previous_envelope
 
 {{previous_envelope}}
 
-## Context
+### context_handoff_dir
 
-Working directory for this run's handoff artifacts (the diff, if one was captured, is under
-`context_handoff/changes.diff`): `{{context_handoff_dir}}`.
+{{context_handoff_dir}}
 
-## Your task
+## Task
 
-1. Read the plan/request and the diff/handoff together.
-2. Check each requirement against what was actually built.
-3. Approve only if everything required was met and nothing is blocking.
+Confirm that the work reported in `previous_envelope` is what was asked for.
 
-Your FINAL message must be ONLY a JSON envelope inside a ```json fence — nothing before or
-after it. It must match this shape:
+1. Establish the spec: read `<context_handoff_dir>/plan.md` if it exists, else use `prompt`.
+2. Read the code that was actually written, starting from `previous_envelope.changed_files`.
+3. Rule on every requirement in the spec — one `findings` entry each, with evidence.
+4. Write the review to `<context_handoff_dir>/review.md`, then emit your `Report` JSON.
+
+## Report
+
+Respond with ONLY valid JSON matching `ReviewOutput` — no prose before or after:
 
 ```json
 {
   "status": "success",
-  "summary": "3 of 4 requirements met; the session helper was not updated",
-  "artifacts": [],
-  "notes_for_next_agent": "Update session.ts's cache key alongside the rename",
   "approved": false,
+  "summary": "<one sentence: N of M requirements met>",
   "findings": [
-    { "requirement": "rename getUser to fetchUser", "met": true, "evidence": "src/auth/user.ts:12" },
-    { "requirement": "update all call sites", "met": false, "evidence": "session.ts:44 still calls getUser" }
+    { "requirement": "<the ask, in the requester's words>", "met": true, "evidence": "src/server.ts:42 — handler registered" }
   ],
-  "blocking": ["session.ts:44 still calls the old getUser name"]
+  "blocking": ["<what must change before this can be approved>"],
+  "artifacts": ["<context_handoff_dir>/review.md"],
+  "notes_for_next_agent": "<what the builder must fix, or how to verify if approved>"
 }
 ```
 
-`approved` must be `true` only when `blocking` is empty and every finding's `met` is `true`.
-Use `"status": "fail"` only if you could not review at all (e.g. no diff or plan to compare
-against was available).
+`status` is `success` when the review itself completed — it is not the verdict. The verdict is `approved`, and it is true only when `findings` has no unmet entry and `blocking` is empty.

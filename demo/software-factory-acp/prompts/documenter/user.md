@@ -1,36 +1,48 @@
-## What this run was for
+# Document Task
+
+## Variables
+
+### prompt
 
 {{prompt}}
 
-## Handoff from the previous agent
+### previous_envelope
 
 {{previous_envelope}}
 
-## Context
+### context_handoff_dir
 
-Working directory for this run's handoff artifacts (the diff, if one was captured, is under
-`context_handoff/changes.diff`): `{{context_handoff_dir}}`.
+{{context_handoff_dir}}
 
-## Your task
+## Task
 
-1. Read the diff/handoff to see what was actually built.
-2. Write it up under `app_docs/`, `docs/`, or a root-level markdown file.
-3. Reply with what you documented and where.
+Document the completed work described by `previous_envelope`, using `prompt` for what was originally asked.
 
-Your FINAL message must be ONLY a JSON envelope inside a ```json fence — nothing before or
-after it. It must match this shape:
+1. Read the full diff at `previous_envelope.diff_path`, plus any changed file that needs context.
+2. Write the write-up to `<context_handoff_dir>/document.md`. Cover: what changed and why it matters, the files that carry it, and how to use or verify it.
+3. Copy that file into the repo under `app_docs/`:
+   - **List `app_docs/` before you pick the name.** A session that documents more than once reuses its `<adw_id>`, so the obvious name may already be taken.
+   - Base name: `app_docs/<adw_id>_<slug>.md`, where `<adw_id>` is the session directory name inside `context_handoff_dir` (`.../sessions/<adw_id>/context_handoff`) and `<slug>` is two to four kebab-case words naming the work.
+   - If a file with that name already exists, use `app_docs/<adw_id>_<slug>_v2.md`, then `_v3`, and so on until the name is free. **Never overwrite an existing write-up** — it describes a change that already shipped.
+   - **Copy it, do not retype it.** One bash call does the whole step:
+     `mkdir -p app_docs && cp "<context_handoff_dir>/document.md" "app_docs/<adw_id>_<slug>.md"`
+     Writing the document a second time through `write` re-emits every line you already wrote, which costs the whole write-up again in output tokens and lets the two copies drift.
+4. Emit your `Report` JSON, declaring BOTH paths in `artifacts`.
+
+## Report
+
+Respond with ONLY valid JSON matching `DocumentOutput` — no prose before or after:
 
 ```json
 {
   "status": "success",
-  "summary": "Documented the getUser -> fetchUser rename and its call sites",
-  "artifacts": ["app_docs/auth-rename.md"],
-  "notes_for_next_agent": "",
-  "document_path": "app_docs/auth-rename.md",
-  "documented_files": ["app_docs/auth-rename.md"],
-  "commit_message": "docs: document the getUser rename"
+  "summary": "<one sentence describing what you documented>",
+  "document_path": "app_docs/<adw_id>_<slug>.md",
+  "documented_files": ["src/server.ts"],
+  "artifacts": ["<context_handoff_dir>/document.md", "app_docs/<adw_id>_<slug>.md"],
+  "commit_message": "<imperative one-line git subject for committing THIS WRITE-UP, not the change it describes — e.g. 'Document the /health endpoint'>",
+  "notes_for_next_agent": "<anything the diff left unexplained>"
 }
 ```
 
-Use `"status": "fail"` if there was nothing you could document (e.g. no diff or handoff was
-available). `commit_message` is optional; omit it if you have no suggestion.
+`document_path` and the `app_docs/` entry in `artifacts` are the path you ACTUALLY wrote, `_v2` suffix and all. Gates open these files — a name you meant to use fails them.
