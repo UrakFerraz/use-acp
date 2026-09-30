@@ -1,43 +1,39 @@
 import type { PlanEntry, SessionUpdate, ToolKind } from "@agentclientprotocol/sdk";
 import { FACTORY_META_KEY } from "../lib/factory-meta.ts";
 import { TEAMMATE_META_KEY } from "../lib/teammates.ts";
-import type { PlannedPhase } from "./adw-catalog.ts";
+import { type PlannedPhase, remainingPlanned } from "./adw-catalog.ts";
 
-/** One phase's outcome, as tracked while a run executes — enough to render its plan entry. */
+/** One phase's outcome, as tracked while a run executes -- enough to render its plan entry. */
 export interface PhaseOutcome {
   name: string;
-  status: "pending" | "running" | "success" | "failed" | "skipped";
-  error?: string;
+  kind: PlannedPhase["kind"];
+  status: "running" | "success" | "fail";
+  error?: string | null;
+}
+
+function entry(name: string, kind: PlannedPhase["kind"], status: PlanEntry["status"]): PlanEntry {
+  return { content: name, priority: kind === "engineer" ? "low" : "medium", status };
 }
 
 /**
- * Maps the ADW's planned phase list plus what actually happened so far into ACP `PlanEntry[]`.
- * PlanEntryStatus has no "failed": a failed phase renders as `completed`, with `[failed: ...]`
- * appended to its content, so the client's plan UI (which only knows pending/in_progress/
- * completed) still shows something happened without needing a fourth status it doesn't support.
- * A phase the run never got to (still "pending"/"skipped" in `actual`, or missing entirely once
- * the run has already failed and aborted before reaching it) renders as `pending`.
+ * The run as an ACP plan: every phase that ran, in order, then what is still to come (the
+ * catalog's certain phases after the last one that ran). PlanEntryStatus has no "failed", so a
+ * failed phase renders as `completed` with `[failed: ...]` appended.
  */
 export function planEntries(planned: PlannedPhase[], actual: PhaseOutcome[]): PlanEntry[] {
-  const byName = new Map(actual.map((o) => [o.name, o]));
-  return planned.map((phase) => {
-    const outcome = byName.get(phase.name);
-    const priority = phase.kind === "engineer" ? "low" : "medium";
-    if (!outcome || outcome.status === "pending") {
-      return { content: phase.name, priority, status: "pending" };
+  const ran = actual.map((outcome) => {
+    if (outcome.status === "running") return entry(outcome.name, outcome.kind, "in_progress");
+    const done = entry(outcome.name, outcome.kind, "completed");
+    if (outcome.status === "fail") {
+      done.content += outcome.error ? ` [failed: ${outcome.error}]` : " [failed]";
     }
-    if (outcome.status === "running") {
-      return { content: phase.name, priority, status: "in_progress" };
-    }
-    if (outcome.status === "failed") {
-      const suffix = outcome.error ? ` [failed: ${outcome.error}]` : " [failed]";
-      return { content: `${phase.name}${suffix}`, priority, status: "completed" };
-    }
-    if (outcome.status === "skipped") {
-      return { content: `${phase.name} [skipped]`, priority, status: "pending" };
-    }
-    return { content: phase.name, priority, status: "completed" };
+    return done;
   });
+  const upcoming = remainingPlanned(
+    planned,
+    actual.map((o) => o.name),
+  ).map((phase) => entry(phase.name, phase.kind, "pending"));
+  return [...ran, ...upcoming];
 }
 
 export interface ToolCallPhase {
@@ -50,6 +46,7 @@ export interface ToolCallPhase {
 /** Maps a phase's kind/owner to the ToolKind icon the client renders for its tool_call. */
 function toolKindFor(phase: ToolCallPhase): ToolKind {
   if (phase.kind === "code") return "execute";
+  if (phase.kind === "engineer") return "other";
   if (phase.owner === "builder") return "edit";
   return "think";
 }
@@ -81,7 +78,7 @@ export function phaseToolCall(
 export interface RunSummaryPhase {
   name: string;
   status: PhaseOutcome["status"];
-  summary?: string;
+  error?: string | null;
 }
 
 export interface RunSummary {
@@ -104,16 +101,9 @@ export function summaryMarkdown(run: RunSummary): string {
   lines.push(headline, "");
 
   for (const phase of run.phases) {
-    const icon =
-      phase.status === "success"
-        ? "✅"
-        : phase.status === "failed"
-          ? "❌"
-          : phase.status === "skipped"
-            ? "⏭️"
-            : "•";
-    const summary = phase.summary ? `: ${phase.summary}` : "";
-    lines.push(`${icon} \`${phase.name}\`${summary}`);
+    const icon = phase.status === "success" ? "✅" : phase.status === "fail" ? "❌" : "•";
+    const error = phase.error ? `: ${phase.error.split("\n")[0]}` : "";
+    lines.push(`${icon} \`${phase.name}\`${error}`);
   }
 
   return lines.join("\n");

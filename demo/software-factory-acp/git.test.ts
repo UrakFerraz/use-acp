@@ -134,7 +134,7 @@ describe("diff helpers", () => {
 
 describe("commitPaths", () => {
   it("throws for an empty path list", async () => {
-    await expect(commitPaths(git, "msg", [])).rejects.toThrow("no paths given");
+    await expect(commitPaths(git, "msg", [])).rejects.toThrow("nothing to commit");
   });
 
   it("stages and commits only the given paths, not other pending changes", async () => {

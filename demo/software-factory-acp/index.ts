@@ -3,14 +3,16 @@
  *
  *   npx -y stdio-to-ws "node demo/software-factory-acp/index.ts --workspace $PWD" --port 3009
  *
- * Deterministic code (this file, runner.ts, execute.ts, gates.ts, permissions.ts) controls the
- * phase sequence; the ACP agents wired in via roster.ts are limited nodes inside each phase.
- * "Agent proposes, code disposes": every agent reply is a typed JSON envelope, checked by gates,
- * with writes enforced against a git snapshot and everything traced to the backend.
+ * A TypeScript port of super-simple-software-factory (branch `example`). Deterministic code
+ * (adws/*.ts, runner.ts, agents.ts, gates.ts, permissions.ts) controls the phase sequence; the
+ * ACP agents a config (configs/*.yaml) casts as planner, builder, scout, reviewer and documenter
+ * are limited nodes inside each phase. "Agent proposes, code disposes": every agent reply is a
+ * typed JSON envelope, checked by gates, with writes enforced against a git snapshot and every
+ * event traced to the backend the Software Factory view polls.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { Readable, Writable } from "node:stream";
 import {
   type Agent,
@@ -51,26 +53,19 @@ import {
   ADW_CONFIG_ID,
   type AdwId,
   adwById,
+  CONFIG_CONFIG_ID,
+  DEFAULT_CONFIG_ID,
   factoryCommands,
   factoryConfigOptions,
-  type PlannedPhase,
   parseAdwCommand,
-  ROSTER_CONFIG_ID,
-  type RoleName,
 } from "./adw-catalog.ts";
-import { ADW_FUNCTIONS } from "./adws/index.ts";
+import { ADW_FUNCTIONS, adwEnv } from "./adws/index.ts";
+import { ConfigError, listConfigs, loadConfig, type SssfConfig, validateConfig } from "./config.ts";
 import { NodeGit } from "./git.ts";
 import { MemberPool } from "./member-pool.ts";
-import {
-  type PhaseOutcome,
-  phaseToolCall,
-  planEntries,
-  type RunSummary,
-  summaryMarkdown,
-} from "./progress.ts";
-import { resolveRoster, validateRoster } from "./roster.ts";
-import { Run } from "./runner.ts";
-import { createTracer, type FactoryTracer } from "./tracer.ts";
+import { type PhaseOutcome, phaseToolCall, planEntries, summaryMarkdown } from "./progress.ts";
+import { engineerName, type Phase, Run } from "./runner.ts";
+import { createTracer } from "./tracer.ts";
 import {
   ensureFactoryGitignore,
   WorkspaceLock,
@@ -80,20 +75,16 @@ import {
 
 const SESSIONS_SUBDIR = ".factory/acp-sessions";
 const DEFAULT_ADW: AdwId = "prompt";
-const DEFAULT_ROSTER = "claude-only";
 
 interface FactorySessionRecord extends BaseSessionRecord {
   adwId: AdwId;
-  rosterId: string;
+  configId: string;
 }
 
 interface ActiveRun {
   run: Run;
   abort: AbortController;
   lock: WorkspaceLock;
-  outcomes: Map<string, PhaseOutcome>;
-  plannedPhases: PlannedPhase[];
-  adwName: string;
 }
 
 interface Session {
@@ -108,6 +99,22 @@ interface Session {
 function argValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
   return index === -1 ? undefined : process.argv[index + 1];
+}
+
+/**
+ * Upstream's resolve_prompt: a request that names a file in the workspace (a spec, a
+ * requests/*.md written by the orchestrator) is that file's contents; anything else is inline.
+ */
+function resolvePrompt(workspace: string, text: string): string {
+  const candidate = text.trim();
+  if (!candidate || candidate.includes("\n") || candidate.length > 500) return text;
+  try {
+    const path = resolve(workspace, candidate);
+    if (existsSync(path) && statSync(path).isFile()) return readFileSync(path, "utf8");
+  } catch {
+    // not a path
+  }
+  return text;
 }
 
 function promptText(prompt: PromptRequest["prompt"]): string {
@@ -156,7 +163,7 @@ class FactoryAgent implements Agent {
       id,
       workspace,
       adwId: DEFAULT_ADW,
-      rosterId: DEFAULT_ROSTER,
+      configId: DEFAULT_CONFIG_ID,
       createdAt: now,
       updatedAt: now,
     };
@@ -186,7 +193,7 @@ class FactoryAgent implements Agent {
         .catch(() => {});
     }, 0);
 
-    return { sessionId: id, configOptions: factoryConfigOptions(record.adwId, record.rosterId) };
+    return { sessionId: id, configOptions: this.#configOptions(record) };
   }
 
   async listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
@@ -209,6 +216,8 @@ class FactoryAgent implements Agent {
     const dir = sessionDirIn(sessionsDirPath, params.sessionId);
     const record = readRecordFrom<FactorySessionRecord>(dir);
     if (!record) throw RequestError.resourceNotFound(params.sessionId);
+    // A session recorded before configs replaced rosters starts on the default config
+    record.configId ??= DEFAULT_CONFIG_ID;
 
     const workspace = existsSync(record.workspace)
       ? resolve(record.workspace)
@@ -226,7 +235,7 @@ class FactoryAgent implements Agent {
     for (const update of readEventsFrom(dir)) {
       await this.#connection.sessionUpdate({ sessionId: session.id, update });
     }
-    return { configOptions: factoryConfigOptions(record.adwId, record.rosterId) };
+    return { configOptions: this.#configOptions(record) };
   }
 
   async setSessionConfigOption(
@@ -244,18 +253,20 @@ class FactoryAgent implements Agent {
         sessionUpdate: "agent_message_chunk",
         content: { type: "text", text: `\n_ADW switched to ${adw.name}._\n` },
       });
-    } else if (params.configId === ROSTER_CONFIG_ID) {
-      session.record.rosterId = params.value;
+    } else if (params.configId === CONFIG_CONFIG_ID) {
+      const preset = listConfigs(session.workspace).find((c) => c.id === params.value);
+      if (!preset) throw RequestError.invalidParams(params, `Unknown config ${params.value}`);
+      session.record.configId = preset.id;
       writeRecordTo(session.dir, session.record);
       await this.#notify(session, {
         sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: `\n_Roster switched to ${params.value}._\n` },
+        content: { type: "text", text: `\n_Config switched to ${preset.name}._\n` },
       });
     } else {
       throw RequestError.invalidParams(params);
     }
 
-    return { configOptions: factoryConfigOptions(session.record.adwId, session.record.rosterId) };
+    return { configOptions: this.#configOptions(session.record) };
   }
 
   async prompt(params: PromptRequest): Promise<PromptResponse> {
@@ -277,168 +288,158 @@ class FactoryAgent implements Agent {
     const adwId = parsed.adwId ?? session.record.adwId;
     const adwSpec = adwById(adwId);
     if (!adwSpec) throw RequestError.invalidParams(params, `Unknown ADW ${adwId}`);
+    const request = resolvePrompt(session.workspace, parsed.adwId ? parsed.prompt : text);
 
-    const roster = resolveRoster(session.record.rosterId);
-    const problems = validateRoster(roster, adwSpec.requiredRoles);
+    // Fail fast (upstream's agents.validate): nothing spawns against a half-valid config.
+    const configId = parsed.config ?? session.record.configId;
+    let cfg: SssfConfig;
+    try {
+      cfg = loadConfig(configId, session.workspace);
+    } catch (error) {
+      const message = error instanceof ConfigError ? error.message : String(error);
+      await this.#say(session, message);
+      throw RequestError.invalidRequest(undefined, message);
+    }
+    const required = adwSpec.id === "prompt" ? [parsed.agent ?? "builder"] : adwSpec.requiredAgents;
+    const problems = validateConfig(cfg, required);
     if (problems.length > 0) {
-      const message = `Roster "${roster.id}" isn't ready for ${adwSpec.name}:\n${problems.map((p) => `- ${p}`).join("\n")}`;
-      await this.#notify(session, {
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: message },
-      });
+      const message = `Config "${cfg.id}" isn't ready for ${adwSpec.name}:\n${problems.map((p) => `- ${p}`).join("\n")}`;
+      await this.#say(session, message);
       throw RequestError.invalidRequest(undefined, message);
     }
 
     const adwRunId = randomBytes(4).toString("hex");
-    const lockPath = workspaceLockPath(session.workspace);
     let lock: WorkspaceLock;
     try {
-      lock = new WorkspaceLock(lockPath);
+      lock = new WorkspaceLock(workspaceLockPath(session.workspace));
       lock.acquire(adwRunId);
     } catch (error) {
       if (error instanceof WorkspaceLockedError) {
-        await this.#notify(session, {
-          sessionUpdate: "agent_message_chunk",
-          content: { type: "text", text: `\n${error.message}\n` },
-        });
+        await this.#say(session, error.message);
         throw RequestError.invalidRequest(undefined, error.message);
       }
       throw error;
     }
-
     ensureFactoryGitignore(session.workspace);
 
     const abort = new AbortController();
-    const runSessionDir = sessionDirIn(
-      sessionsRoot(session.workspace, ".factory/sessions"),
-      adwRunId,
-    );
-    const outcomes = new Map<string, PhaseOutcome>();
-    for (const p of adwSpec.plannedPhases)
-      outcomes.set(p.name, { name: p.name, status: "pending" });
-
-    const eventsLogPath = `${runSessionDir}/events.jsonl`;
-    const tracer: FactoryTracer = createTracer({ adwId: adwRunId, eventsLogPath });
-
-    // MemberPool's onUpdate needs `run` before `run` exists (both feed each other); `run` is
-    // assigned right after construction, and the closure below isn't invoked until later.
-    let run: Run;
-    const members = new MemberPool(roster.roles, session.workspace, {
-      onUpdate: (role: RoleName, update: SessionUpdate) => run?.trackerFor(role).observe(update),
+    const git = new NodeGit(session.workspace);
+    const sessionDir = join(session.workspace, cfg.defaults.data_dir, "sessions", adwRunId);
+    const tracer = createTracer({
+      adwId: adwRunId,
+      apiUrl: process.env.FACTORY_API_URL ?? cfg.observability.api,
+      eventsLogPath: join(sessionDir, "events.jsonl"),
     });
 
+    // The pool's onUpdate needs `run`, which needs the pool: `run` is assigned right below, and
+    // no member speaks before the first phase opens.
+    let run: Run | undefined;
+    const members = new MemberPool(cfg.agents, session.workspace, {
+      onUpdate: (agent, update) => run?.onMemberUpdate(agent, update),
+    });
+
+    const outcomes: PhaseOutcome[] = [];
     const sendPlan = () => {
-      const entries: PlanEntry[] = planEntries(adwSpec.plannedPhases, [...outcomes.values()]);
+      const entries: PlanEntry[] = planEntries(adwSpec.plannedPhases, outcomes);
       void this.#notify(session, { sessionUpdate: "plan", entries }).catch(() => {});
     };
+    const outcomeOf = (phase: Phase): PhaseOutcome => ({
+      name: phase.params.name,
+      kind: phase.params.kind,
+      status: phase.status === "queued" ? "running" : phase.status,
+      error: phase.error,
+    });
 
     run = new Run({
       adwId: adwRunId,
-      adw: adwSpec.id,
-      rosterId: roster.id,
-      roster,
+      adw: adwSpec,
+      cfg,
       workspace: session.workspace,
-      git: new NodeGit(session.workspace),
+      git,
       members,
       tracer,
-      sessionDir: runSessionDir,
+      sessionDir,
+      engineer: await engineerName(git),
       acpSessionId: session.id,
       signal: abort.signal,
       onPhaseStart: (phase) => {
-        outcomes.set(phase.name, { name: phase.name, status: "running" });
+        outcomes.push(outcomeOf(phase));
         sendPlan();
-        // phaseToolCall's kind mapping (builder->edit, other agent roles->think, code->execute)
-        // reads off the ADW catalog's own PhaseKind ("agent"/"code"/"engineer"), which is a
-        // different vocabulary from the trace's FactoryPhaseKind on Phase itself, so the planned
-        // phase entry (matched by name) is looked up rather than reusing `phase.kind` directly.
-        const planned = adwSpec.plannedPhases.find((p) => p.name === phase.name);
         void this.#notify(
           session,
           phaseToolCall(
             adwRunId,
             {
               phaseId: phase.phaseId,
-              name: phase.name,
-              kind: planned?.kind ?? "agent",
-              owner: planned?.owner,
+              name: phase.params.name,
+              kind: phase.params.kind,
+              owner: phase.params.owner,
             },
-            phase.owner,
+            phase.params.kind === "agent" ? phase.params.owner : undefined,
           ),
         ).catch(() => {});
       },
-      onPhaseEnd: (phase, outcome) => {
-        outcomes.set(phase.name, {
-          name: phase.name,
-          status: outcome.status,
-          error: outcome.error,
-        });
+      onPhaseEnd: (phase) => {
+        const index = outcomes.findIndex((o) => o.name === phase.params.name);
+        if (index !== -1) outcomes[index] = outcomeOf(phase);
         sendPlan();
         void this.#notify(session, {
           sessionUpdate: "tool_call_update",
           toolCallId: `${adwRunId}:${phase.phaseId}`,
-          status: outcome.status === "success" ? "completed" : "failed",
+          status: phase.status === "success" ? "completed" : "failed",
           _meta: {
             [FACTORY_META_KEY]: {
               adwId: adwRunId,
               phaseId: phase.phaseId,
-              passed: outcome.status === "success",
+              attempt: phase.attempt,
+              passed: phase.status === "success",
             },
           },
         }).catch(() => {});
       },
     });
-
-    session.active = {
-      run,
-      abort,
-      lock,
-      outcomes,
-      plannedPhases: adwSpec.plannedPhases,
-      adwName: adwSpec.name,
-    };
-
-    tracer.run({
-      adw: adwSpec.id,
-      roster_id: roster.id,
-      status: "running",
-      acp_session_id: session.id,
-      workspace: session.workspace,
-      started_at: run.startedAt,
-    });
-    tracer.event({ type: "run_start", message: text });
+    session.active = { run, abort, lock };
+    run.start();
     sendPlan();
+    await this.#say(
+      session,
+      `_Running **${adwSpec.name}** as \`${adwRunId}\` on config **${cfg.id}** -- follow it in the Software Factory view (#/factory/${adwRunId})._`,
+    );
 
-    let finalStatus: "success" | "fail" | "cancelled" = "fail";
     let reason: string | undefined;
     try {
-      const result = await ADW_FUNCTIONS[adwSpec.id](run, parsed.prompt || text, {
+      const result = await ADW_FUNCTIONS[adwSpec.id](adwEnv(run), {
+        prompt: request,
         agent: parsed.agent,
+        base: parsed.base,
       });
-      finalStatus = run.finish(result.accepted, result.reason);
-      reason = result.reason;
+      run.finish(result.accepted, result.reason);
+      reason = result.accepted ? undefined : result.reason;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      finalStatus = run.finish(false, message);
-      reason = message;
+      reason = error instanceof Error ? error.message : String(error);
+      run.finish(false, reason);
     } finally {
       members.closeAll();
       lock.release();
-      await tracer.flush();
+      await tracer.close(5000);
       session.active = undefined;
     }
 
-    const summary: RunSummary = {
-      adwId: adwRunId,
-      adw: adwSpec.name,
-      status: finalStatus,
-      reason,
-      phases: [...outcomes.values()].map((o) => ({ name: o.name, status: o.status })),
-    };
-    await this.#notify(session, {
-      sessionUpdate: "agent_message_chunk",
-      content: { type: "text", text: `\n${summaryMarkdown(summary)}\n` },
-    });
-
+    await this.#say(
+      session,
+      summaryMarkdown({
+        adwId: adwRunId,
+        adw: adwSpec.name,
+        status:
+          run.finished === "success"
+            ? "success"
+            : run.finished === "cancelled"
+              ? "cancelled"
+              : "fail",
+        reason: reason?.split("\n")[0],
+        phases: outcomes,
+      }),
+    );
     return { stopReason: abort.signal.aborted ? "cancelled" : "end_turn" };
   }
 
@@ -457,6 +458,17 @@ class FactoryAgent implements Agent {
 
   #appendEvent(session: Session, update: SessionUpdate): void {
     appendEventTo(session.dir, update);
+  }
+
+  #configOptions(record: FactorySessionRecord) {
+    return factoryConfigOptions(record.adwId, record.configId, listConfigs(record.workspace));
+  }
+
+  #say(session: Session, text: string) {
+    return this.#notify(session, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `\n${text}\n` },
+    });
   }
 
   #notify(session: Session, update: SessionUpdate) {

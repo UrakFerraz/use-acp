@@ -1,181 +1,312 @@
 import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
 
 /**
- * Pure catalog of the seven AI Developer Workflows (ADWs). This module has zero node-runtime
- * imports so it can be imported from the browser demo bundle too, for rendering the ADW picker
- * without pulling in git/fs/child_process.
+ * Pure catalog of the twelve AI Developer Workflows (ADWs) of super-simple-software-factory's
+ * `example` branch. This module has zero node-runtime imports so it can be imported from the
+ * browser demo bundle too, for the ADW picker and the waterfall's "still to come" rows.
  */
 export type AdwId =
   | "prompt"
   | "scout"
   | "plan"
   | "build"
+  | "build_review"
+  | "build_test"
+  | "document"
   | "plan_build"
   | "plan_build_test"
+  | "plan_build_test_quality"
+  | "quality"
   | "simple_sdlc";
 
-export type RoleName = "planner" | "builder" | "scout" | "reviewer" | "documenter";
+/** An agent name from the config's roster (planner, builder, scout, reviewer, documenter, ...) */
+export type AgentName = string;
 
-/** How a planned phase gets its work done: a deterministic step, an agent turn, or raw code. */
+/** engineer: the human's request; agent: a coding-agent turn; code: deterministic work */
 export type PhaseKind = "engineer" | "agent" | "code";
+
+/** Owners of the non-agent phases, as the trace records them. */
+export const ENGINEER_OWNER = "engineer";
+export const GIT_OWNER = "git";
+export const QUALITY_OWNER = "quality";
 
 export interface PlannedPhase {
   name: string;
   kind: PhaseKind;
-  /** The role that owns this phase, when it is an agent phase */
-  owner?: RoleName;
+  /** The agent name, or git/quality for code phases, or "engineer" for the request */
+  owner: string;
+  /** Runs only on some paths through the ADW (a fix after a red test, a revision) */
+  optional?: boolean;
+  /** An optional phase that is certain to run once this other phase has run (test_2 after fix_1) */
+  certainAfter?: string;
 }
 
 export interface AdwSpec {
   id: AdwId;
+  /** The upstream script name, e.g. adw_plan_build; the trace's `adw_name` */
+  script: string;
   name: string;
   description: string;
-  requiredRoles: RoleName[];
-  commits: boolean;
-  runsTests: boolean;
+  requiredAgents: AgentName[];
+  /** Phase names in the order they can run: the worst case, with optional phases marked */
   plannedPhases: PlannedPhase[];
 }
 
-// The seven core ADWs from SSSF. plannedPhases previews what a run will do before it starts;
-// the real execution engine (a later phase) decides at runtime whether fix/retest phases
-// actually run, but the plan card always shows the full possible sequence up front.
+const request: PlannedPhase = { name: "request", kind: "engineer", owner: ENGINEER_OWNER };
+const agent = (name: string, owner: AgentName, extra: Partial<PlannedPhase> = {}) => ({
+  name,
+  kind: "agent" as const,
+  owner,
+  ...extra,
+});
+const code = (name: string, owner: string, extra: Partial<PlannedPhase> = {}) => ({
+  name,
+  kind: "code" as const,
+  owner,
+  ...extra,
+});
+
+/** test_1 / fix_1 / test_2 / ... : every fix is optional, every later test certain after a fix. */
+function testFixLoop(loops: number, test: string, lastFix: boolean): PlannedPhase[] {
+  const phases: PlannedPhase[] = [];
+  for (let i = 1; i <= loops; i++) {
+    phases.push(
+      code(
+        `${test}_${i}`,
+        QUALITY_OWNER,
+        i === 1 ? {} : { optional: true, certainAfter: `fix_${i - 1}` },
+      ),
+    );
+    if (i < loops || lastFix) phases.push(agent(`fix_${i}`, "builder", { optional: true }));
+  }
+  return phases;
+}
+
+/** review_1 / revise_1 / review_2 / ... : the last review is never followed by a revision. */
+function reviewLoop(loops: number): PlannedPhase[] {
+  const phases: PlannedPhase[] = [];
+  for (let i = 1; i <= loops; i++) {
+    phases.push(
+      agent(
+        `review_${i}`,
+        "reviewer",
+        i === 1 ? {} : { optional: true, certainAfter: `revise_${i - 1}` },
+      ),
+    );
+    if (i < loops) phases.push(agent(`revise_${i}`, "builder", { optional: true }));
+  }
+  return phases;
+}
+
+/** Upstream constants, shared with the ADW implementations so the plan and the code agree. */
+export const MAX_FIX_LOOPS = 3;
+export const BUILD_REVIEW_MAX_REVISIONS = 3;
+export const SDLC_MAX_REVISIONS = 2;
+
 export const ADWS: [AdwSpec, ...AdwSpec[]] = [
   {
     id: "prompt",
+    script: "adw_prompt",
     name: "Prompt",
-    description: "Send one message straight to a single agent role. No plan, no gates.",
-    requiredRoles: ["builder"],
-    commits: false,
-    runsTests: false,
-    plannedPhases: [{ name: "prompt", kind: "agent", owner: "builder" }],
+    description: "The smallest ADW: one agent, one prompt, traced end to end.",
+    requiredAgents: ["builder"],
+    plannedPhases: [request, agent("prompt", "builder")],
   },
   {
     id: "scout",
+    script: "adw_scout",
     name: "Scout",
     description: "Find and report where things live in the codebase. Changes nothing.",
-    requiredRoles: ["scout"],
-    commits: false,
-    runsTests: false,
-    plannedPhases: [{ name: "scout", kind: "agent", owner: "scout" }],
+    requiredAgents: ["scout"],
+    plannedPhases: [request, agent("scout", "scout")],
   },
   {
     id: "plan",
+    script: "adw_plan",
     name: "Plan",
     description: "Turn a request into a plan the builder can implement without asking questions.",
-    requiredRoles: ["planner"],
-    commits: true,
-    runsTests: false,
-    plannedPhases: [
-      { name: "plan", kind: "agent", owner: "planner" },
-      { name: "commit_plan", kind: "engineer" },
-    ],
+    requiredAgents: ["planner"],
+    plannedPhases: [request, agent("plan", "planner")],
   },
   {
     id: "build",
+    script: "adw_build",
     name: "Build",
-    description: "Implement an existing plan exactly as written.",
-    requiredRoles: ["builder"],
-    commits: true,
-    runsTests: false,
+    description: "Implement the request. No commit, no tests.",
+    requiredAgents: ["builder"],
+    plannedPhases: [request, agent("build", "builder")],
+  },
+  {
+    id: "build_review",
+    script: "adw_build_review",
+    name: "Build + Review",
+    description: "Build, then a reviewer rules on every requirement, with up to two revisions.",
+    requiredAgents: ["builder", "reviewer"],
+    plannedPhases: [request, agent("build", "builder"), ...reviewLoop(BUILD_REVIEW_MAX_REVISIONS)],
+  },
+  {
+    id: "build_test",
+    script: "adw_build_test",
+    name: "Build + Test",
+    description: "Build, then run the suite; failures flow back to the builder, three rounds max.",
+    requiredAgents: ["builder"],
     plannedPhases: [
-      { name: "build", kind: "agent", owner: "builder" },
-      { name: "commit_build", kind: "engineer" },
+      request,
+      agent("build", "builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "test", true),
     ],
   },
   {
+    id: "document",
+    script: "adw_document",
+    name: "Document",
+    description: "Capture the diff against a base ref and write it up for an engineer.",
+    requiredAgents: ["documenter"],
+    plannedPhases: [request, code("changes", GIT_OWNER), agent("document", "documenter")],
+  },
+  {
     id: "plan_build",
+    script: "adw_plan_build",
     name: "Plan + Build",
-    description: "Plan the change, then build it. No tests, no review.",
-    requiredRoles: ["planner", "builder"],
-    commits: true,
-    runsTests: false,
+    description: "Plan the change, build it, commit once. No tests, no review.",
+    requiredAgents: ["planner", "builder"],
     plannedPhases: [
-      { name: "plan", kind: "agent", owner: "planner" },
-      { name: "commit_plan", kind: "engineer" },
-      { name: "build", kind: "agent", owner: "builder" },
-      { name: "commit_build", kind: "engineer" },
+      request,
+      agent("plan", "planner"),
+      agent("build", "builder"),
+      code("commit", GIT_OWNER),
     ],
   },
   {
     id: "plan_build_test",
+    script: "adw_plan_build_test",
     name: "Plan + Build + Test",
-    description: "Plan, build, then run the test suite with up to three fix/retest rounds.",
-    requiredRoles: ["planner", "builder"],
-    commits: true,
-    runsTests: true,
+    description: "Plan, build, test with up to three fix rounds; commit only a green suite.",
+    requiredAgents: ["planner", "builder"],
     plannedPhases: [
-      { name: "plan", kind: "agent", owner: "planner" },
-      { name: "commit_plan", kind: "engineer" },
-      { name: "build", kind: "agent", owner: "builder" },
-      { name: "test_1", kind: "code" },
-      { name: "fix_1", kind: "agent", owner: "builder" },
-      { name: "test_2", kind: "code" },
-      { name: "fix_2", kind: "agent", owner: "builder" },
-      { name: "test_3", kind: "code" },
-      { name: "fix_3", kind: "agent", owner: "builder" },
-      { name: "commit_build", kind: "engineer" },
+      request,
+      agent("plan", "planner"),
+      agent("build", "builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "test", true),
+      code("commit", GIT_OWNER),
     ],
   },
   {
+    id: "plan_build_test_quality",
+    script: "adw_plan_build_test_quality",
+    name: "Plan + Build + Quality",
+    description: "Plan, build, then lint/typecheck/build/test with fix rounds; commit when clean.",
+    requiredAgents: ["planner", "builder"],
+    plannedPhases: [
+      request,
+      agent("plan", "planner"),
+      agent("build", "builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "verify", false),
+      code("commit", GIT_OWNER),
+    ],
+  },
+  {
+    id: "quality",
+    script: "adw_quality",
+    name: "Quality",
+    description: "Run the deterministic quality blocks. No agents.",
+    requiredAgents: [],
+    plannedPhases: [request, code("quality", QUALITY_OWNER)],
+  },
+  {
     id: "simple_sdlc",
+    script: "adw_simple_sdlc",
     name: "Simple SDLC",
     description:
-      "Full loop: plan, build, test with fix rounds, review with revise rounds, document. Three commits.",
-    requiredRoles: ["planner", "builder", "reviewer", "documenter"],
-    commits: true,
-    runsTests: true,
+      "Plan, build, test and fix, review and revise, then document. Three commits: plan, code, docs.",
+    requiredAgents: ["planner", "builder", "reviewer", "documenter"],
     plannedPhases: [
-      { name: "plan", kind: "agent", owner: "planner" },
-      { name: "commit_plan", kind: "engineer" },
-      { name: "build", kind: "agent", owner: "builder" },
-      { name: "test_1", kind: "code" },
-      { name: "fix_1", kind: "agent", owner: "builder" },
-      { name: "test_2", kind: "code" },
-      { name: "fix_2", kind: "agent", owner: "builder" },
-      { name: "test_3", kind: "code" },
-      { name: "fix_3", kind: "agent", owner: "builder" },
-      { name: "commit_build", kind: "engineer" },
-      { name: "review", kind: "agent", owner: "reviewer" },
-      { name: "revise_1", kind: "agent", owner: "builder" },
-      { name: "review_2", kind: "agent", owner: "reviewer" },
-      { name: "revise_2", kind: "agent", owner: "builder" },
-      { name: "review_3", kind: "agent", owner: "reviewer" },
-      { name: "retest", kind: "code" },
-      { name: "commit_review", kind: "engineer" },
-      { name: "document", kind: "agent", owner: "documenter" },
-      { name: "commit_document", kind: "engineer" },
+      request,
+      agent("plan", "planner"),
+      code("commit_plan", GIT_OWNER),
+      agent("build", "builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "test", true),
+      ...reviewLoop(SDLC_MAX_REVISIONS),
+      code("retest", QUALITY_OWNER, { optional: true }),
+      code("commit_build", GIT_OWNER),
+      code("changes", GIT_OWNER),
+      agent("document", "documenter"),
+      code("commit_docs", GIT_OWNER),
     ],
   },
 ];
 
 export const ADW_CONFIG_ID = "adw";
-export const ROSTER_CONFIG_ID = "roster";
+export const CONFIG_CONFIG_ID = "config";
 
 /** Looks up an ADW by id, for callers that only have the string off a session config change. */
 export function adwById(id: string): AdwSpec | undefined {
   return ADWS.find((adw) => adw.id === id);
 }
 
-// Kept as a small literal list (rather than importing roster.ts) so this module stays free of
-// any node-runtime dependency chain and can be pulled straight into the browser demo bundle.
-// roster.ts's ROSTERS is the source of truth for the actual role assignments; these entries
-// only need to match its ids and names for the picker to line up.
-const ROSTER_OPTIONS: Array<{ id: string; name: string; description: string }> = [
-  { id: "claude-only", name: "Claude only", description: "Every role runs on Claude Code." },
-  {
-    id: "mixed",
-    name: "Mixed",
-    description:
-      "Planner and reviewer on Claude, builder on Codex, scout on Antigravity, documenter on OpenCode.",
-  },
-];
+/**
+ * The phases a run has yet to reach, for the progress plan and the waterfall's queued rows:
+ * everything planned after the last phase that actually ran, minus the optional ones nothing has
+ * made certain yet (a `fix_2` is only a possibility until `test_2` comes back red).
+ */
+export function remainingPlanned(planned: PlannedPhase[], actualNames: string[]): PlannedPhase[] {
+  const ran = new Set(actualNames);
+  let last = -1;
+  planned.forEach((phase, index) => {
+    if (ran.has(phase.name)) last = index;
+  });
+  return planned
+    .slice(last + 1)
+    .filter(
+      (phase) =>
+        !ran.has(phase.name) &&
+        (!phase.optional || (phase.certainAfter !== undefined && ran.has(phase.certainAfter))),
+    );
+}
+
+export interface ConfigPreset {
+  id: string;
+  name: string;
+  description: string;
+}
 
 /**
- * The two session config selectors the factory offers: which ADW to run, and which roster of
- * agents plays each role. Shaped exactly like teamConfigOptions in teams-acp/teams.ts so the
- * demo's existing config-option rendering works unmodified.
+ * The built-in rosters (configs/*.yaml). Kept as a literal list so this module stays free of any
+ * node-runtime dependency and can feed the browser's picker; config.test.ts checks it matches the
+ * files. A workspace's own `.factory/sssf.config.yaml` shows up at runtime as "workspace".
  */
-export function factoryConfigOptions(adwId: AdwId, rosterId: string): SessionConfigOption[] {
+export const CONFIG_PRESETS: [ConfigPreset, ...ConfigPreset[]] = [
+  {
+    id: "sssf",
+    name: "Default roster",
+    description:
+      "Upstream's roster on ACP agents: planner on OpenCode, builder on Antigravity, reviewer and documenter on Codex.",
+  },
+  {
+    id: "frontier",
+    name: "Frontier roster",
+    description:
+      "Frontier models, high thinking: Claude plans and reviews, Codex builds and scouts.",
+  },
+  {
+    id: "claude",
+    name: "Claude only",
+    description: "Every agent runs on Claude Code. Works with only the Claude bridge running.",
+  },
+];
+export const DEFAULT_CONFIG_ID = "claude";
+export const WORKSPACE_CONFIG_ID = "workspace";
+
+/**
+ * The two session config selectors the factory offers: which ADW to run, and which config
+ * (roster) staffs its agents. Shaped like teamConfigOptions in teams-acp/teams.ts so the demo's
+ * existing config-option rendering works unmodified.
+ */
+export function factoryConfigOptions(
+  adwId: AdwId,
+  configId: string,
+  presets: ConfigPreset[] = CONFIG_PRESETS,
+): SessionConfigOption[] {
   return [
     {
       id: ADW_CONFIG_ID,
@@ -186,16 +317,12 @@ export function factoryConfigOptions(adwId: AdwId, rosterId: string): SessionCon
       options: ADWS.map((adw) => ({ value: adw.id, name: adw.name, description: adw.description })),
     },
     {
-      id: ROSTER_CONFIG_ID,
-      name: "Roster",
-      category: ROSTER_CONFIG_ID,
+      id: CONFIG_CONFIG_ID,
+      name: "Config",
+      category: CONFIG_CONFIG_ID,
       type: "select",
-      currentValue: rosterId,
-      options: ROSTER_OPTIONS.map((r) => ({
-        value: r.id,
-        name: r.name,
-        description: r.description,
-      })),
+      currentValue: configId,
+      options: presets.map((c) => ({ value: c.id, name: c.name, description: c.description })),
     },
   ];
 }
@@ -205,22 +332,27 @@ export function factoryCommands(): AvailableCommand[] {
   return ADWS.map((adw) => ({
     name: adw.id,
     description: adw.description,
-    input: { hint: "the request to send" },
+    input: { hint: "the request [--agent name] [--base ref] [--config id]" },
   }));
 }
 
 export interface ParsedAdwCommand {
   adwId?: AdwId;
-  agent?: RoleName;
+  /** --agent: which agent adw_prompt sends to */
+  agent?: AgentName;
+  /** --base: the ref adw_document diffs against */
+  base?: string;
+  /** --config: a config preset id, overriding the session's for this run */
+  config?: string;
   prompt: string;
 }
 
-const ROLE_NAMES: RoleName[] = ["planner", "builder", "scout", "reviewer", "documenter"];
+const FLAG_RE = /^--(agent|base|config)(?:=|\s+)(\S+)\s*/;
 
 /**
- * Parses `/adwid [--agent role] rest of the message...`. Falls through to a plain prompt (no
- * adwId, no agent) when the text has no leading slash command, so callers can always send
- * whatever the user typed through the same code path.
+ * Parses `/adwid [--agent name] [--base ref] [--config id] rest of the message...`, flags in any
+ * order before the request. Falls through to a plain prompt (no adwId) when the text has no
+ * leading ADW slash command, so callers can always send whatever the user typed the same way.
  */
 export function parseAdwCommand(text: string): ParsedAdwCommand {
   const trimmed = text.trimStart();
@@ -230,16 +362,15 @@ export function parseAdwCommand(text: string): ParsedAdwCommand {
   const adw = adwById(command ?? "");
   if (!adw) return { prompt: text };
 
+  const parsed: ParsedAdwCommand = { adwId: adw.id, prompt: "" };
   let remainder = (rest ?? "").trimStart();
-  let agent: RoleName | undefined;
-  const agentMatch = remainder.match(/^--agent[= ]+(\S+)([\s\S]*)$/);
-  if (agentMatch) {
-    const [, roleText, after] = agentMatch;
-    const role = ROLE_NAMES.find((r) => r === roleText);
-    if (role) {
-      agent = role;
-      remainder = (after ?? "").trimStart();
-    }
+  for (let flag = remainder.match(FLAG_RE); flag; flag = remainder.match(FLAG_RE)) {
+    const [whole, name, value] = flag;
+    if (name === "agent") parsed.agent = value;
+    else if (name === "base") parsed.base = value;
+    else if (name === "config") parsed.config = value;
+    remainder = remainder.slice(whole.length);
   }
-  return { adwId: adw.id, agent, prompt: remainder };
+  parsed.prompt = remainder.trim();
+  return parsed;
 }

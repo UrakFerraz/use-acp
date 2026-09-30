@@ -64,10 +64,10 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     id: "software-factory",
     name: "Software Factory",
     wsUrl: "ws://localhost:3009/message",
-    // Runs the seven ADWs against the agents above; run from the repo root
+    // Runs the twelve ADWs against the agents above; run from the repo root
     command:
       'npx -y stdio-to-ws "node demo/software-factory-acp/index.ts --workspace $PWD" --port 3009',
-    modelSettingsNote: "Each role runs on its own agent; pick the ADW and roster below.",
+    modelSettingsNote: "Each agent runs on its own ACP agent; pick the ADW and config below.",
     workspaceNote: "The repository the factory plans, builds and commits in.",
   },
   {

@@ -1,0 +1,77 @@
+# sssf.frontier.config.yaml — the same factory, staffed with frontier models.
+#
+# Nothing here but the roster changes. Same ADWs, same prompts, same gates, same trace: swapping
+# this file in is the whole migration. Roles are cast to each model's strength: Claude plans and
+# reviews, Codex builds, scouts and documents. Thinking is high across the roster -- this config
+# trades tokens for judgement, which is the point of running it at all.
+defaults:
+  coding_agent: claude             # upstream: anthropic/claude-opus-5
+  model: opus
+  thinking: high
+  harness_engineering: []
+  tools: [read, bash, edit, write, grep, find, ls]
+  protected_files:
+    - demo/software-factory-acp/
+    - .factory/*.yaml
+    - .env
+    - .env.*
+  data_dir: .factory
+
+observability:
+  api: http://127.0.0.1:3010/api/factory/ingest   # same backend as the default roster
+  poll_ms: 500
+
+agents:
+  - name: planner
+    coding_agent: claude           # the plan is the highest-leverage artifact
+    model: opus
+    color: "#d95926"
+    purpose: Turn a request into a plan the builder can implement without asking questions.
+    prompt_engineering:
+      system: ../prompts/planner/system.md
+      user: ../prompts/planner/user.md
+    writes: [specs/]
+    tools: [read, grep, find, ls, bash, write]
+
+  - name: builder
+    coding_agent: codex            # upstream: kimi-k3 -- strong tool use, the only agent that writes code
+    model: null
+    color: "#3987e5"
+    purpose: Implement the plan exactly; report every changed file in the envelope.
+    prompt_engineering:
+      system: ../prompts/builder/system.md
+      user: ../prompts/builder/user.md
+    tools: [read, grep, find, ls, bash, edit, write]
+
+  - name: scout
+    coding_agent: codex            # upstream: openai/gpt-5.6-sol
+    model: null
+    color: "#9085e9"
+    purpose: Find and report where things live; change nothing.
+    prompt_engineering:
+      system: ../prompts/scout/system.md
+      user: ../prompts/scout/user.md
+    writes: []
+    tools: [read, grep, find, ls, bash, write]
+
+  - name: reviewer
+    coding_agent: claude           # judgement against a spec -- the same strength that earns it the plan
+    model: opus
+    color: "#c98500"
+    purpose: Confirm that what was built is what was asked for; change nothing.
+    prompt_engineering:
+      system: ../prompts/reviewer/system.md
+      user: ../prompts/reviewer/user.md
+    writes: []
+    tools: [read, grep, find, ls, bash, write]
+
+  - name: documenter
+    coding_agent: codex            # a long diff read end to end, then written up once
+    model: null
+    color: "#d55181"
+    purpose: Write up the change that was just made, from the diff; document only.
+    prompt_engineering:
+      system: ../prompts/documenter/system.md
+      user: ../prompts/documenter/user.md
+    writes: [app_docs/, docs/, "**/*.md", "*.md"]
+    tools: [read, grep, find, ls, bash, write, edit]

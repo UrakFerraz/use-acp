@@ -1,12 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { RoleSpec } from "./roster.ts";
+import type { AgentConfig } from "./config.ts";
 
+/** The placeholders every prompt template gets (upstream's `variables`). */
 export interface PromptVars {
   prompt: string;
+  /** The previous envelope, 2-space JSON, or "(none)" */
   previous_envelope: string;
   context_handoff_dir: string;
-  adw_id: string;
 }
 
 // Matches {{key}} anywhere in a template, non-greedy on the key so adjacent placeholders don't
@@ -20,19 +21,19 @@ export function render(template: string, vars: Record<string, string>): string {
   );
 }
 
-/** Reads a role's system/user prompt files off disk and renders them against this run's vars. */
-export function loadRolePrompts(
-  role: RoleSpec,
+/** Reads an agent's system/user prompt files off disk and renders them against this call's vars. */
+export function loadAgentPrompts(
+  agent: Pick<AgentConfig, "prompt_engineering">,
   vars: PromptVars,
 ): { system: string; user: string } {
   const rendered: Record<string, string> = { ...vars };
-  const system = render(readFileSync(role.prompts.system, "utf8"), rendered);
-  const user = render(readFileSync(role.prompts.user, "utf8"), rendered);
+  const system = render(readFileSync(agent.prompt_engineering.system, "utf8"), rendered);
+  const user = render(readFileSync(agent.prompt_engineering.user, "utf8"), rendered);
   return { system, user };
 }
 
 /**
- * ACP has no separate "system message" parameter, so a role's standing instructions are only
+ * ACP has no separate "system message" parameter, so an agent's standing instructions are only
  * sent once, wrapped around its first user turn. Every later turn in the same session just
  * sends the user prompt: the agent already has the system instructions in its context.
  */
@@ -40,7 +41,7 @@ export function firstMessage(system: string, user: string): string {
   return `<system_instructions>\n${system}\n</system_instructions>\n\n${user}`;
 }
 
-/** Writes an audit copy of a rendered prompt/envelope, creating the directory if needed. */
+/** Writes the exact prompt sent, before execution -- the audit copy. */
 export function saveAudit(dir: string, name: string, text: string): string {
   mkdirSync(dir, { recursive: true });
   const path = join(dir, name);

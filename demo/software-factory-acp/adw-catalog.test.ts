@@ -3,110 +3,114 @@ import {
   ADW_CONFIG_ID,
   ADWS,
   adwById,
+  CONFIG_CONFIG_ID,
+  CONFIG_PRESETS,
   factoryCommands,
   factoryConfigOptions,
   parseAdwCommand,
-  ROSTER_CONFIG_ID,
 } from "./adw-catalog.ts";
 
 describe("ADWS", () => {
-  it("has all seven core ADWs with unique ids", () => {
-    expect(ADWS.map((a) => a.id).sort()).toEqual(
-      ["build", "plan", "plan_build", "plan_build_test", "prompt", "scout", "simple_sdlc"].sort(),
-    );
+  it("has upstream's twelve ADWs with unique ids and scripts", () => {
+    expect(ADWS.map((a) => a.id)).toEqual([
+      "prompt",
+      "scout",
+      "plan",
+      "build",
+      "build_review",
+      "build_test",
+      "document",
+      "plan_build",
+      "plan_build_test",
+      "plan_build_test_quality",
+      "quality",
+      "simple_sdlc",
+    ]);
+    expect(new Set(ADWS.map((a) => a.script)).size).toBe(12);
+    for (const adw of ADWS) expect(adw.script).toBe(`adw_${adw.id}`);
   });
 
-  it("every planned agent phase names an owning role", () => {
+  it("every ADW opens with the engineer's request", () => {
+    for (const adw of ADWS)
+      expect(adw.plannedPhases[0]).toMatchObject({ name: "request", kind: "engineer" });
+  });
+
+  it("every agent phase is owned by an agent the ADW requires", () => {
     for (const adw of ADWS) {
-      for (const phase of adw.plannedPhases) {
-        if (phase.kind === "agent") expect(phase.owner).toBeDefined();
+      for (const phase of adw.plannedPhases.filter((p) => p.kind === "agent")) {
+        // adw_prompt's agent is picked at run time (--agent); builder is its default
+        expect(adw.requiredAgents, `${adw.id}/${phase.name}`).toContain(phase.owner);
       }
     }
   });
 
-  it("plan_build_test plans a build, three test/fix rounds, then a commit", () => {
-    const adw = adwById("plan_build_test");
-    expect(adw?.plannedPhases.map((p) => p.name)).toEqual([
-      "plan",
-      "commit_plan",
-      "build",
-      "test_1",
-      "fix_1",
-      "test_2",
-      "fix_2",
-      "test_3",
-      "fix_3",
-      "commit_build",
-    ]);
+  it("an optional phase's certainAfter names a phase that comes before it", () => {
+    for (const adw of ADWS) {
+      adw.plannedPhases.forEach((phase, index) => {
+        if (!phase.certainAfter) return;
+        const before = adw.plannedPhases.slice(0, index).map((p) => p.name);
+        expect(before, `${adw.id}/${phase.name}`).toContain(phase.certainAfter);
+      });
+    }
   });
 
-  it("simple_sdlc requires every role", () => {
-    const adw = adwById("simple_sdlc");
-    expect(adw?.requiredRoles.sort()).toEqual(
-      ["builder", "documenter", "planner", "reviewer"].sort(),
-    );
+  it("names are unique within each ADW", () => {
+    for (const adw of ADWS) {
+      const names = adw.plannedPhases.map((p) => p.name);
+      expect(new Set(names).size, adw.id).toBe(names.length);
+    }
   });
 });
 
 describe("adwById", () => {
   it("finds a known id and returns undefined for an unknown one", () => {
-    expect(adwById("scout")?.name).toBe("Scout");
+    expect(adwById("build_review")?.name).toBe("Build + Review");
     expect(adwById("nope")).toBeUndefined();
   });
 });
 
 describe("factoryConfigOptions", () => {
-  it("returns an ADW selector and a roster selector with the current values set", () => {
-    const options = factoryConfigOptions("plan_build", "mixed");
-    const adwOption = options.find((o) => o.id === ADW_CONFIG_ID);
-    const rosterOption = options.find((o) => o.id === ROSTER_CONFIG_ID);
-    expect(adwOption).toMatchObject({ type: "select", currentValue: "plan_build" });
-    expect(rosterOption).toMatchObject({ type: "select", currentValue: "mixed" });
-    expect(adwOption && "options" in adwOption ? adwOption.options.length : 0).toBe(ADWS.length);
+  it("offers an ADW selector and a config selector with the current values set", () => {
+    const [adw, config] = factoryConfigOptions("simple_sdlc", "frontier");
+    expect(adw).toMatchObject({ id: ADW_CONFIG_ID, currentValue: "simple_sdlc" });
+    expect(config).toMatchObject({ id: CONFIG_CONFIG_ID, currentValue: "frontier" });
+    expect(config?.type === "select" && config.options).toHaveLength(CONFIG_PRESETS.length);
   });
 });
 
 describe("factoryCommands", () => {
   it("lists one slash command per ADW", () => {
-    const commands = factoryCommands();
-    expect(commands.map((c) => c.name).sort()).toEqual(ADWS.map((a) => a.id).sort());
+    expect(factoryCommands().map((c) => c.name)).toEqual(ADWS.map((a) => a.id));
   });
 });
 
 describe("parseAdwCommand", () => {
-  it("parses a bare adw command", () => {
-    expect(parseAdwCommand("/scout where does auth live")).toEqual({
-      adwId: "scout",
-      agent: undefined,
-      prompt: "where does auth live",
+  it("parses a bare ADW command", () => {
+    expect(parseAdwCommand("/plan_build add a /health endpoint")).toEqual({
+      adwId: "plan_build",
+      prompt: "add a /health endpoint",
     });
   });
 
-  it("parses an --agent override", () => {
-    expect(parseAdwCommand("/prompt --agent builder fix the typo")).toEqual({
-      adwId: "prompt",
-      agent: "builder",
-      prompt: "fix the typo",
+  it("parses upstream's flags, in any order, before the request", () => {
+    expect(parseAdwCommand("/document --base HEAD~3 --config=frontier write it up")).toEqual({
+      adwId: "document",
+      base: "HEAD~3",
+      config: "frontier",
+      prompt: "write it up",
+    });
+    expect(parseAdwCommand("/prompt --agent reviewer is this safe?")).toMatchObject({
+      agent: "reviewer",
+      prompt: "is this safe?",
     });
   });
 
-  it("ignores an unknown --agent value", () => {
-    expect(parseAdwCommand("/prompt --agent nope do it")).toEqual({
-      adwId: "prompt",
-      agent: undefined,
-      prompt: "--agent nope do it",
-    });
+  it("falls through to a plain prompt without a known leading ADW command", () => {
+    expect(parseAdwCommand("just do it")).toEqual({ prompt: "just do it" });
+    expect(parseAdwCommand("/nope do it")).toEqual({ prompt: "/nope do it" });
   });
 
-  it("falls through to a plain prompt when there is no leading slash command", () => {
-    expect(parseAdwCommand("just do the thing")).toEqual({ prompt: "just do the thing" });
-  });
-
-  it("falls through when the slash command isn't a known ADW", () => {
-    expect(parseAdwCommand("/help me")).toEqual({ prompt: "/help me" });
-  });
-
-  it("handles a command with no trailing text", () => {
-    expect(parseAdwCommand("/scout")).toEqual({ adwId: "scout", agent: undefined, prompt: "" });
+  it("handles a command with no request", () => {
+    expect(parseAdwCommand("/quality")).toEqual({ adwId: "quality", prompt: "" });
   });
 });

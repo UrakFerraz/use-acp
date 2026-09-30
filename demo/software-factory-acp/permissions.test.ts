@@ -12,7 +12,6 @@ import {
   permitted,
   snapshot,
 } from "./permissions.ts";
-import type { RoleSpec, RosterSpec } from "./roster.ts";
 
 describe("globToRegExp / matches", () => {
   it("matches a literal path", () => {
@@ -96,18 +95,13 @@ describe("changedPaths", () => {
   });
 });
 
-// permissions.enforce shells out to `git checkout` with relative paths, so these tests run with
-// the process cwd pointed at the temp repo for the duration of each one.
 let dir: string;
-let originalCwd: string;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "factory-perm-"));
-  originalCwd = process.cwd();
 });
 
 afterEach(() => {
-  process.chdir(originalCwd);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -122,41 +116,20 @@ async function initRepo(): Promise<NodeGit> {
   return git;
 }
 
-function role(overrides: Partial<RoleSpec> = {}): RoleSpec {
+function ctx(git: NodeGit) {
   return {
-    role: "builder",
-    agentId: "claude",
-    wsUrl: "ws://localhost:3003/message",
-    color: "#000",
-    purpose: "test",
-    writes: null,
-    prompts: { system: "/dev/null", user: "/dev/null" },
-    ...overrides,
+    git,
+    workspace: dir,
+    protectedFiles: ["demo/software-factory-acp/", ".env"],
+    alwaysWritable: [".factory/"],
   };
 }
 
-function roster(overrides: Partial<RosterSpec> = {}): RosterSpec {
-  return {
-    id: "test",
-    name: "Test",
-    description: "",
-    roles: {
-      planner: role(),
-      builder: role(),
-      scout: role(),
-      reviewer: role(),
-      documenter: role(),
-    },
-    protectedFiles: ["demo/software-factory-acp/", ".env"],
-    dataDir: ".factory",
-    ...overrides,
-  };
-}
+const agent = (writes: string[] | null) => ({ name: "builder", writes });
 
 describe("snapshot", () => {
   it("captures tracked edits and untracked files separately", async () => {
     const git = await initRepo();
-    process.chdir(dir);
     const before = await snapshot(git, dir);
     expect(before).toEqual({});
 
@@ -170,63 +143,62 @@ describe("snapshot", () => {
 });
 
 describe("enforce", () => {
-  it("returns the touched paths when everything the role wrote was permitted", async () => {
+  it("returns the touched paths when everything the agent wrote was permitted", async () => {
     const git = await initRepo();
-    process.chdir(dir);
     const before = await snapshot(git, dir);
-
     writeFileSync(join(dir, "tracked.ts"), "export const a = 2;\n");
-
-    const touched = await enforce(git, role({ writes: null }), roster(), before);
-    expect(touched).toEqual(["tracked.ts"]);
+    expect(await enforce(ctx(git), agent(null), before)).toEqual(["tracked.ts"]);
   });
 
-  it("rolls back a tracked edit outside a restricted role's writes, then throws", async () => {
+  it("rolls back a tracked edit outside a restricted agent's writes, then throws", async () => {
     const git = await initRepo();
-    process.chdir(dir);
     const before = await snapshot(git, dir);
-
     writeFileSync(join(dir, "tracked.ts"), "export const a = 2;\n");
 
-    await expect(
-      enforce(git, role({ writes: ["specs/"] }), roster(), before),
-    ).rejects.toBeInstanceOf(PermissionBreach);
-
+    await expect(enforce(ctx(git), agent(["specs/"]), before)).rejects.toThrow(
+      /builder is limited to \["specs\/"\] but modified 1 path\(s\):\n {2}- tracked\.ts -- rolled back/,
+    );
     expect(readFileSync(join(dir, "tracked.ts"), "utf8")).toBe("export const a = 1;\n");
   });
 
-  it("deletes a forbidden untracked file, then throws", async () => {
+  it("deletes a forbidden untracked file relative to the workspace, not the process cwd", async () => {
     const git = await initRepo();
-    process.chdir(dir);
     const before = await snapshot(git, dir);
-
     writeFileSync(join(dir, "sneaky.ts"), "export const c = 1;\n");
 
-    await expect(enforce(git, role({ writes: [] }), roster(), before)).rejects.toBeInstanceOf(
-      PermissionBreach,
-    );
+    const error = await enforce(ctx(git), agent([]), before).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PermissionBreach);
+    expect((error as PermissionBreach).outcomes).toEqual({ "sneaky.ts": "deleted" });
+    expect((error as Error).message).toMatch(/builder is read-only/);
     expect(existsSync(join(dir, "sneaky.ts"))).toBe(false);
   });
 
-  it("reports the outcome for each rolled-back path on the thrown error", async () => {
+  it("never discards the operator's uncommitted work on a path that was already dirty", async () => {
     const git = await initRepo();
-    process.chdir(dir);
+    writeFileSync(join(dir, "tracked.ts"), "export const a = 'operator';\n");
     const before = await snapshot(git, dir);
-    writeFileSync(join(dir, "tracked.ts"), "export const a = 2;\n");
+    // numstat fingerprints (upstream's): the agent's edit must change the line counts to show
+    writeFileSync(join(dir, "tracked.ts"), "export const a = 'operator';\nexport const b = 2;\n");
 
-    try {
-      await enforce(git, role({ writes: [] }), roster(), before);
-      expect.unreachable("enforce should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(PermissionBreach);
-      const breach = error as PermissionBreach;
-      expect(breach.outcomes["tracked.ts"]).toBe("reverted");
-    }
+    const error = await enforce(ctx(git), agent([]), before).catch((e: unknown) => e);
+    expect((error as PermissionBreach).outcomes).toEqual({
+      "tracked.ts": "left as-is (was already modified)",
+    });
+    expect(readFileSync(join(dir, "tracked.ts"), "utf8")).toContain("export const b = 2;");
   });
 
-  it("a role writing only to its allowed paths alongside .factory/ keeps both as touched", async () => {
+  it("names an agent that reverted the operator's uncommitted work", async () => {
     const git = await initRepo();
-    process.chdir(dir);
+    writeFileSync(join(dir, "tracked.ts"), "export const a = 'operator';\n");
+    const before = await snapshot(git, dir);
+    await git.run(["checkout", "--", "tracked.ts"]);
+
+    const error = await enforce(ctx(git), agent([]), before).catch((e: unknown) => e);
+    expect((error as PermissionBreach).outcomes["tracked.ts"]).toMatch(/^REVERTED-BY-AGENT/);
+  });
+
+  it("keeps an agent's own report under the session runtime as touched", async () => {
+    const git = await initRepo();
     mkdirSync(join(dir, "specs"), { recursive: true });
     mkdirSync(join(dir, ".factory"), { recursive: true });
     const before = await snapshot(git, dir);
@@ -234,7 +206,16 @@ describe("enforce", () => {
     writeFileSync(join(dir, "specs", "plan.md"), "the plan");
     writeFileSync(join(dir, ".factory", "state.json"), "{}");
 
-    const touched = await enforce(git, role({ writes: ["specs/"] }), roster(), before);
-    expect(touched.sort()).toEqual([".factory/state.json", "specs/plan.md"].sort());
+    expect(await enforce(ctx(git), agent(["specs/"]), before)).toEqual([
+      ".factory/state.json",
+      "specs/plan.md",
+    ]);
+  });
+
+  it("the protected files stay protected from an unrestricted agent", async () => {
+    const git = await initRepo();
+    const before = await snapshot(git, dir);
+    writeFileSync(join(dir, ".env"), "SECRET=1");
+    await expect(enforce(ctx(git), agent(null), before)).rejects.toThrow(/barred from/);
   });
 });

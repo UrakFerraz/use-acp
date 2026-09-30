@@ -1,9 +1,9 @@
 import type { SessionUpdate, Usage } from "@agentclientprotocol/sdk";
 import { AcpMember } from "../teams-acp/acp-member.ts";
-import type { RoleName } from "./adw-catalog.ts";
-import type { RoleSpec } from "./roster.ts";
+import type { AgentName } from "./adw-catalog.ts";
+import { type AgentConfig, thinkingToEffort, wsUrlFor } from "./config.ts";
 
-/** What a member reported for one delegated task, structurally compatible with AcpMember.ask()'s reply. */
+/** What a member reported for one prompt turn, structurally compatible with AcpMember.ask(). */
 export interface MemberLikeReply {
   text: string;
   toolCalls: string[];
@@ -13,7 +13,7 @@ export interface MemberLikeReply {
 }
 
 /**
- * The surface `execute.ts` needs from a role's member, satisfied structurally by AcpMember (so
+ * The surface agents.ts needs from an agent's member, satisfied structurally by AcpMember (so
  * production code never imports a fake) and trivially fakeable in tests.
  */
 export interface MemberLike {
@@ -21,19 +21,16 @@ export interface MemberLike {
   readonly started: boolean;
   readonly sessionId?: string;
   readonly lastContext?: { used: number; size: number };
-  ask(
-    task: string,
-    onText?: (text: string) => void,
-    onToolCall?: (title: string) => void,
-  ): Promise<MemberLikeReply>;
+  /** The session's cumulative cost, as its agent last reported it */
+  readonly lastCost?: number;
+  ask(task: string): Promise<MemberLikeReply>;
   cancel(): Promise<void>;
   close(): void;
 }
 
 /**
- * Adapts AcpMember (whose `started` isn't a field, just "has connected") to MemberLike, so the
- * pool below can report which roles are actually live for `cancelAll`/inspection without every
- * caller re-deriving it from `connected`.
+ * Adapts AcpMember (whose `started` is just "has connected") to MemberLike, so the pool can
+ * report which agents are actually live.
  */
 class AcpMemberAdapter implements MemberLike {
   #member: AcpMember;
@@ -52,12 +49,11 @@ class AcpMemberAdapter implements MemberLike {
   get lastContext(): { used: number; size: number } | undefined {
     return this.#member.lastContext;
   }
-  ask(
-    task: string,
-    onText?: (text: string) => void,
-    onToolCall?: (title: string) => void,
-  ): Promise<MemberLikeReply> {
-    return this.#member.ask(task, onText, onToolCall) as Promise<MemberLikeReply>;
+  get lastCost(): number | undefined {
+    return this.#member.lastCost;
+  }
+  ask(task: string): Promise<MemberLikeReply> {
+    return this.#member.ask(task) as Promise<MemberLikeReply>;
   }
   cancel(): Promise<void> {
     return this.#member.cancel();
@@ -67,60 +63,54 @@ class AcpMemberAdapter implements MemberLike {
   }
 }
 
-export type MemberFactory = (role: RoleSpec) => MemberLike;
-
-function defaultFactory(
-  role: RoleSpec,
-  workspace: string,
-  onUpdate?: (update: SessionUpdate) => void,
-) {
-  return (): MemberLike =>
-    new AcpMemberAdapter(
-      new AcpMember(
-        role.role,
-        role.wsUrl,
-        workspace,
-        { model: role.model, effort: role.effort },
-        { logTag: "software-factory-acp", onUpdate },
-      ),
-    );
-}
+export type MemberFactory = (agent: AgentConfig) => MemberLike;
 
 /**
- * One AcpMember per role, created lazily and reused across every phase of a run: the whole point
- * of the pool is that a role's session (and therefore its context) survives from `plan` through
- * `commit_build`, so a JSON-fix or gate-correction resend goes back to the same conversation.
+ * One member per agent, created lazily and reused across every phase of a run: an agent's
+ * session (and therefore its context) survives from `plan` through `commit_docs`, so a JSON-fix
+ * or gate-correction resend goes back into the same conversation -- upstream's rule that
+ * corrections continue the SAME session.
  */
 export class MemberPool {
-  #roles: Record<RoleName, RoleSpec>;
-  #make: (role: RoleSpec) => MemberLike;
-  #members = new Map<RoleName, MemberLike>();
-  #onUpdate: ((role: RoleName, update: SessionUpdate) => void) | undefined;
+  #agents: Map<AgentName, AgentConfig>;
+  #make: MemberFactory;
+  #members = new Map<AgentName, MemberLike>();
 
   constructor(
-    roles: Record<RoleName, RoleSpec>,
+    agents: AgentConfig[],
     workspace: string,
     opts: {
       factory?: MemberFactory;
-      onUpdate?: (role: RoleName, update: SessionUpdate) => void;
+      /** Every raw session update any member's agent sends, tagged with the agent's name */
+      onUpdate?: (agent: AgentName, update: SessionUpdate) => void;
     } = {},
   ) {
-    this.#roles = roles;
-    this.#onUpdate = opts.onUpdate;
+    this.#agents = new Map(agents.map((a) => [a.name, a]));
     this.#make =
       opts.factory ??
-      ((role: RoleSpec) =>
-        defaultFactory(role, workspace, (update) => this.#onUpdate?.(role.role, update))());
+      ((agent) =>
+        new AcpMemberAdapter(
+          new AcpMember(
+            agent.name,
+            wsUrlFor(agent.coding_agent) ?? "",
+            workspace,
+            { model: agent.model ?? undefined, effort: thinkingToEffort(agent.thinking) },
+            {
+              logTag: "software-factory-acp",
+              onUpdate: (update) => opts.onUpdate?.(agent.name, update),
+            },
+          ),
+        ));
   }
 
-  /** The role's member, creating (but not yet connecting) it on first use. */
-  get(role: RoleName): MemberLike {
-    let member = this.#members.get(role);
+  /** The agent's member, creating (but not yet connecting) it on first use. */
+  get(name: AgentName): MemberLike {
+    let member = this.#members.get(name);
     if (!member) {
-      const spec = this.#roles[role];
-      if (!spec) throw new Error(`MemberPool: no role "${role}" configured for this run`);
-      member = this.#make(spec);
-      this.#members.set(role, member);
+      const agent = this.#agents.get(name);
+      if (!agent) throw new Error(`MemberPool: no agent "${name}" in this run's config`);
+      member = this.#make(agent);
+      this.#members.set(name, member);
     }
     return member;
   }

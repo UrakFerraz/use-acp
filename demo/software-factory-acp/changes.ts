@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Changes } from "./data-types.ts";
 import {
   diffCounts,
   diffFiles,
@@ -7,21 +8,41 @@ import {
   diffText,
   type Git,
   isDirty,
+  isRepo,
   mergeBase,
   refExists,
   rev,
+  shortSha,
+  untrackedFiles,
 } from "./git.ts";
 
+/**
+ * Deterministic change capture: what was built, straight from git (upstream's changes.py).
+ *
+ * "What changed since main" is not a judgement call -- it is two git commands and a
+ * subtraction. So it is code, and an agent is only handed the result. The base is resolved, not
+ * assumed: off the base branch the diff covers the whole branch plus the working tree; on it, the
+ * uncommitted tree; and on a clean tree, the last commit. Whichever it picked rides along in
+ * `BaseRef.reason`, so the trace never leaves you guessing what a diff was measured against.
+ */
+
+export const DIFF_FILENAME = "changes.diff";
+
 export interface ChangeCapture {
+  /** the ref the work is measured against */
   base?: string;
+  /** the diff artifact is truncated past this */
   max_diff_lines?: number;
+  /** a brand-new file is part of the change */
   include_untracked?: boolean;
 }
 
 export interface BaseRef {
+  /** what was asked for: "main", or a pinned sha */
   ref: string;
+  /** the commit actually diffed against */
   commit: string;
-  reason?: string;
+  reason: string;
 }
 
 export interface ChangeSet {
@@ -35,128 +56,100 @@ export interface ChangeSet {
   truncated: boolean;
 }
 
-/**
- * Picks what to diff against, mirroring SSSF's rule: prefer the merge-base with the configured
- * base branch (falling back main -> master -> HEAD~1 when none of those resolve), then decide
- * what's actually being compared —
- *   - the branch is ahead of that merge-base: diff the whole branch (working tree included),
- *     since that's everything this branch has done;
- *   - the tree is dirty with no branch commits yet: diff just the uncommitted changes;
- *   - otherwise (clean tree, no branch commits): fall back to the previous commit, so a run
- *     that made no changes still has *something* to report on.
- */
-export async function resolveBase(git: Git, opts: ChangeCapture): Promise<BaseRef> {
-  const requested = opts.base ?? "main";
-  const candidates = opts.base ? [requested] : [requested, "master"];
-
-  let baseRef: string | undefined;
-  for (const candidate of candidates) {
-    if (await refExists(git, candidate)) {
-      baseRef = candidate;
-      break;
-    }
-  }
-
-  if (baseRef) {
-    const base = await mergeBase(git, "HEAD", baseRef);
-    if (base) {
-      const head = await rev(git, "HEAD");
-      if (head && head !== base) {
-        return { ref: baseRef, commit: base, reason: "branch ahead of base" };
-      }
-      if (await isDirty(git)) {
-        return { ref: baseRef, commit: base, reason: "dirty working tree" };
-      }
-      return { ref: baseRef, commit: base, reason: "clean tree, comparing to previous commit" };
-    }
-  }
-
-  // No usable base branch: dirty tree diffs itself, otherwise fall back to the prior commit.
-  if (await isDirty(git)) {
-    const head = (await rev(git, "HEAD")) ?? "HEAD";
-    return { ref: "HEAD", commit: head, reason: "dirty working tree" };
-  }
-  const previous = await rev(git, "HEAD~1");
-  if (previous) {
-    return { ref: "HEAD~1", commit: previous, reason: "clean tree, comparing to previous commit" };
-  }
-  const head = (await rev(git, "HEAD")) ?? "HEAD";
-  return { ref: "HEAD", commit: head, reason: "no base branch and no previous commit available" };
+/** Display form: a named ref as itself, a pinned raw sha shortened. */
+export function baseLabel(base: BaseRef): string {
+  return /^[0-9a-f]{40}$/.test(base.ref) ? base.ref.slice(0, 7) : base.ref;
 }
 
-const DEFAULT_MAX_DIFF_LINES = 2000;
+export function isEmpty(changes: ChangeSet): boolean {
+  return changes.files.length === 0 && changes.untracked.length === 0;
+}
 
-/** Captures the diff for a run's handoff: what changed, how much, and the full text on disk. */
+/** Picks the commit the work is measured from, and records why that one. */
+export async function resolveBase(git: Git, ref: string): Promise<BaseRef> {
+  if (!(await isRepo(git))) {
+    throw new Error(
+      "not a git repository -- change capture needs one. Run `git init` in the repo root before running an ADW that documents a change.",
+    );
+  }
+  if (!(await refExists(git, ref))) {
+    throw new Error(
+      `base ref "${ref}" does not exist in this repository -- pass --base with a ref that does (e.g. --base master, --base HEAD~1).`,
+    );
+  }
+  const commit = (await mergeBase(git, ref, "HEAD")) ?? ref;
+  const base: BaseRef = { ref, commit, reason: "" };
+  const label = baseLabel(base);
+  if ((await shortSha(git, commit)) !== (await shortSha(git, "HEAD"))) {
+    base.reason = `HEAD is ahead of ${label} -- diffing every commit since, plus the working tree`;
+  } else if (await isDirty(git)) {
+    base.reason = `HEAD is on ${label} -- diffing the uncommitted working tree`;
+  } else if (await refExists(git, "HEAD~1")) {
+    base.commit = (await rev(git, "HEAD~1")) ?? commit;
+    base.reason = `HEAD is on ${label} with a clean tree -- falling back to the last commit`;
+  } else {
+    base.reason = `HEAD is on ${label} with a clean tree and no parent commit`;
+  }
+  return base;
+}
+
+/** Diffs the working tree against the resolved base and writes the evidence into context_handoff/. */
 export async function capture(
   git: Git,
-  sessionDir: string,
-  opts: ChangeCapture = {},
+  contextHandoffDir: string,
+  params: ChangeCapture = {},
 ): Promise<ChangeSet> {
-  const base = await resolveBase(git, opts);
+  const base = await resolveBase(git, params.base ?? "main");
+  const maxLines = params.max_diff_lines ?? 2000;
   const files = await diffFiles(git, base.commit);
-  const stat = await diffStat(git, base.commit);
+  const untracked = params.include_untracked === false ? [] : await untrackedFiles(git);
   const { insertions, deletions } = await diffCounts(git, base.commit);
-  const fullDiff = await diffText(git, base.commit);
+  const stat = (await diffStat(git, base.commit)).trimEnd();
 
-  const maxLines = opts.max_diff_lines ?? DEFAULT_MAX_DIFF_LINES;
-  const lines = fullDiff.split("\n");
+  let text = await diffText(git, base.commit);
+  const lines = text.split("\n");
   const truncated = lines.length > maxLines;
-  const diffContent = truncated ? lines.slice(0, maxLines).join("\n") : fullDiff;
+  if (truncated) {
+    text = `${lines.slice(0, maxLines).join("\n")}\n\n[truncated at ${maxLines} lines of ${lines.length} -- run \`git diff ${base.commit}\` for the rest]`;
+  }
 
-  const handoffDir = join(sessionDir, "context_handoff");
-  mkdirSync(handoffDir, { recursive: true });
-  const diffPath = join(handoffDir, "changes.diff");
-  writeFileSync(diffPath, diffContent);
+  // Untracked files are absent from `git diff` by construction, so they are named here rather
+  // than silently missing from the record. The reader can open any of them.
+  const untrackedBlock = untracked.length ? untracked.map((f) => `  ${f}`).join("\n") : "  (none)";
+  mkdirSync(contextHandoffDir, { recursive: true });
+  const diffPath = join(contextHandoffDir, DIFF_FILENAME);
+  writeFileSync(
+    diffPath,
+    [
+      `# changes since ${baseLabel(base)} @ ${(await shortSha(git, base.commit)) ?? base.commit}`,
+      `# ${base.reason}`,
+      `# +${insertions} -${deletions} across ${files.length} tracked file(s)`,
+      "",
+      `## stat\n${stat || "  (no tracked changes)"}`,
+      "",
+      `## untracked files\n${untrackedBlock}`,
+      "",
+      `## diff\n${text}`,
+      "",
+    ].join("\n"),
+  );
 
-  return {
-    base,
-    files,
-    // Untracked files aren't part of a git diff; SSSF reports them separately so a build that
-    // only adds new files still shows up as a real change.
-    untracked: opts.include_untracked === false ? [] : await untrackedRelativeTo(git),
-    insertions,
-    deletions,
-    stat,
-    diff_path: diffPath,
-    truncated,
-  };
+  return { base, files, untracked, insertions, deletions, stat, diff_path: diffPath, truncated };
 }
 
-async function untrackedRelativeTo(git: Git): Promise<string[]> {
-  const result = await git.run(["ls-files", "--others", "--exclude-standard"]);
-  return result.stdout
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-}
-
-/** Shapes a ChangeSet as the envelope the changes-capture phase reports to the next agent. */
-export function asEnvelope(
-  changeset: ChangeSet,
-  notes: string,
-): {
-  status: "success";
-  summary: string;
-  base: string;
-  changed_files: string[];
-  insertions: number;
-  deletions: number;
-  stat: string;
-  diff_path: string;
-  notes_for_next_agent: string;
-  artifacts: string[];
-} {
-  const allFiles = [...changeset.files, ...changeset.untracked];
+/** Wraps a captured change so an agent can be handed it directly. */
+export function asEnvelope(changes: ChangeSet, notes = ""): Changes {
+  const total = changes.files.length + changes.untracked.length;
   return {
     status: "success",
-    summary: `${allFiles.length} file(s) changed (+${changeset.insertions}/-${changeset.deletions}) against ${changeset.base.ref}`,
-    base: changeset.base.ref,
-    changed_files: allFiles,
-    insertions: changeset.insertions,
-    deletions: changeset.deletions,
-    stat: changeset.stat,
-    diff_path: changeset.diff_path,
+    summary: `${total} file(s) changed since ${baseLabel(changes.base)} (+${changes.insertions} -${changes.deletions})`,
+    artifacts: [changes.diff_path],
     notes_for_next_agent: notes,
-    artifacts: [changeset.diff_path],
+    base: `${baseLabel(changes.base)} @ ${changes.base.commit.slice(0, 7)} -- ${changes.base.reason}`,
+    changed_files: [...changes.files, ...changes.untracked],
+    insertions: changes.insertions,
+    deletions: changes.deletions,
+    stat: changes.stat,
+    diff_path: changes.diff_path,
   };
 }

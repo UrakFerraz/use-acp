@@ -1,0 +1,291 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GateFailure, JSON_FIX_ATTEMPTS } from "./agents.ts";
+import { BuildOutput, GenericOutput, PlanOutput } from "./data-types.ts";
+import { artifactsExist, diffMatchesClaims } from "./gates.ts";
+import type { NodeGit } from "./git.ts";
+import { PermissionBreach } from "./permissions.ts";
+import { CancelledError } from "./runner.ts";
+import { envelopeText, initRepo, makeRun, reply, scriptedMember } from "./test-support.ts";
+
+let dir: string;
+let git: NodeGit;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "factory-agents-"));
+  git = await initRepo(dir);
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const buildPhase = (retries = 0) =>
+  ({
+    name: "build",
+    kind: "agent",
+    owner: "builder",
+    description: "Implement the request",
+    retries,
+  }) as const;
+const ok = (extra: Record<string, unknown> = {}) =>
+  envelopeText({ status: "success", summary: "did it", ...extra });
+
+describe("executeAgentCall", () => {
+  it("sends the system prompt wrapped around the agent's first turn only", async () => {
+    const builder = scriptedMember("builder", [ok(), ok()]);
+    const { run } = makeRun({ dir, git, members: { builder } });
+    await run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "first ask" }));
+    await run.phase({ ...buildPhase(), name: "fix_1", description: "Repair it" }, (ph) =>
+      ph.call({ output: GenericOutput, prompt: "second ask" }),
+    );
+    expect(builder.asked[0]).toMatch(/^<system_instructions>\n# Builder Agent/);
+    expect(builder.asked[0]).toContain("first ask");
+    expect(builder.asked[1]).not.toContain("<system_instructions>");
+    expect(builder.asked[1]).toContain("second ask");
+  });
+
+  it("renders the previous envelope as 2-space JSON, or (none)", async () => {
+    const builder = scriptedMember("builder", [ok(), ok()]);
+    const { run, recorder } = makeRun({ dir, git, members: { builder } });
+    await run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" }));
+    await run.phase({ ...buildPhase(), name: "fix_1", description: "Repair it" }, (ph) =>
+      ph.call({ output: GenericOutput, prompt: "p", previous: { passed: false } }),
+    );
+    expect(recorder.prompts[0]?.user_prompt).toContain("(none)");
+    expect(recorder.prompts[1]?.user_prompt).toContain('{\n  "passed": false\n}');
+    expect(existsSync(join(dir, ".factory/sessions/abc12345/builder/prompts/user.md"))).toBe(true);
+  });
+
+  it("traces agent_start, the valid envelope, handoff and agent_end with the phase's spend", async () => {
+    let cost = 0;
+    const builder = scriptedMember("builder", [
+      () => {
+        cost += 0.4;
+        return reply(ok({ artifacts: [] }), {
+          usage: { inputTokens: 100, outputTokens: 20, totalTokens: 900, cachedReadTokens: 780 },
+        });
+      },
+    ]);
+    Object.defineProperty(builder, "lastCost", { get: () => cost });
+    Object.defineProperty(builder, "lastContext", { get: () => ({ used: 900, size: 200_000 }) });
+    const { run, recorder } = makeRun({ dir, git, members: { builder } });
+    await run.phase(buildPhase(), (ph) => ph.call({ output: BuildOutput, prompt: "p" }));
+
+    const types = recorder.events.map((e) => e.type);
+    expect(types).toEqual(["phase_start", "agent_start", "handoff", "agent_end", "phase_end"]);
+    expect(recorder.events[1]?.payload).toMatchObject({
+      coding_agent: "claude",
+      thinking: "medium",
+      color: "#3987e5",
+      purpose: expect.stringContaining("Implement the plan"),
+      writes: null,
+    });
+    const end = recorder.events[3];
+    expect(end?.tokens).toBe(900);
+    expect(end?.payload).toMatchObject({
+      cost: 0.4,
+      usage: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 780, total_tokens: 900 },
+      context_tokens: 900,
+      context_window: 200_000,
+    });
+    expect(recorder.envelopes).toEqual([
+      expect.objectContaining({
+        agent: "builder",
+        output_type: "BuildOutput",
+        valid: true,
+        attempt: 1,
+      }),
+    ]);
+    expect(recorder.agents.get("builder")).toMatchObject({
+      coding_agent: "claude",
+      session_id: "session-builder",
+      context_tokens: 900,
+    });
+    expect(recorder.run).toMatchObject({ total_tokens: 900, total_cost: 0.4 });
+  });
+
+  it("corrects bad JSON in the same session, recording each invalid attempt", async () => {
+    const builder = scriptedMember("builder", ["no json here", ok()]);
+    const { run, recorder } = makeRun({ dir, git, members: { builder } });
+    await run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" }));
+
+    expect(builder.asked[1]).toMatch(
+      /^Your response was not valid JSON for the required structure/,
+    );
+    expect(builder.asked[1]).toContain("status, summary, artifacts, notes_for_next_agent");
+    expect(recorder.envelopes.map((e) => [e.valid, e.attempt])).toEqual([
+      [false, 1],
+      [true, 2],
+    ]);
+    expect(recorder.envelopes[0]?.raw).toBe("no json here");
+  });
+
+  it(`gives up after ${JSON_FIX_ATTEMPTS} JSON corrections`, async () => {
+    const builder = scriptedMember("builder", ["nope"]);
+    const { run } = makeRun({ dir, git, members: { builder } });
+    await expect(
+      run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" })),
+    ).rejects.toThrow("builder never produced valid GenericOutput JSON");
+    expect(builder.asked).toHaveLength(JSON_FIX_ATTEMPTS + 1);
+  });
+
+  it("feeds gate violations back as a correction, up to the phase's retries", async () => {
+    const builder = scriptedMember("builder", [
+      ok({ changed_files: ["missing.ts"] }),
+      () => {
+        writeFileSync(join(dir, "missing.ts"), "now it exists");
+        return ok({ changed_files: ["missing.ts"] });
+      },
+    ]);
+    const { run, recorder } = makeRun({ dir, git, members: { builder } });
+    await run.phase(buildPhase(1), (ph) =>
+      ph.call({ output: BuildOutput, prompt: "p", gates: [diffMatchesClaims] }),
+    );
+
+    expect(builder.asked[1]).toBe(
+      "Your previous response failed validation:\n- missing.ts: claimed changed file does not exist\n\nFix these problems, then re-emit ONLY your Report JSON.",
+    );
+    expect(recorder.gates.map((g) => [g.gate, g.attempt, g.passed])).toEqual([
+      ["diff_matches_claims", 1, false],
+      ["diff_matches_claims", 2, true],
+    ]);
+    expect(recorder.gates[1]?.checks).toEqual([
+      { item: "missing.ts", ok: true, note: "exists, 13B" },
+    ]);
+    expect(recorder.events.filter((e) => e.type.startsWith("gate_")).map((e) => e.type)).toEqual([
+      "gate_fail",
+      "gate_pass",
+    ]);
+    expect(recorder.phases.get("abc12345_01_build")).toMatchObject({
+      attempt: 1,
+      status: "success",
+    });
+  });
+
+  it("fails the phase with GateFailure once retries run out", async () => {
+    const builder = scriptedMember("builder", [ok({ artifacts: ["nope.md"] })]);
+    const { run } = makeRun({ dir, git, members: { builder } });
+    const error = await run
+      .phase(buildPhase(0), (ph) =>
+        ph.call({ output: PlanOutput, prompt: "p", gates: [artifactsExist] }),
+      )
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(GateFailure);
+    expect((error as Error).message).toBe(
+      "builder failed gates after 1 attempt(s):\n- nope.md: declared artifact does not exist",
+    );
+    expect(builder.asked).toHaveLength(1);
+  });
+
+  it("an envelope reporting status=fail fails the phase", async () => {
+    const builder = scriptedMember("builder", [
+      envelopeText({ status: "fail", summary: "could not" }),
+    ]);
+    const { run } = makeRun({ dir, git, members: { builder } });
+    await expect(
+      run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" })),
+    ).rejects.toThrow('builder reported status="fail": could not');
+  });
+
+  it("rolls back a write outside the agent's scope and fails with permission_breach", async () => {
+    const reviewer = scriptedMember("reviewer", [
+      () => {
+        writeFileSync(
+          join(dir, "tracked.ts"),
+          "export const a = 'quietly fixed';\nexport const b = 1;\n",
+        );
+        return ok();
+      },
+    ]);
+    const { run, recorder } = makeRun({ dir, git, members: { reviewer } });
+    const error = await run
+      .phase(
+        { name: "review_1", kind: "agent", owner: "reviewer", description: "Rule on the build" },
+        (ph) => ph.call({ output: GenericOutput, prompt: "p" }),
+      )
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PermissionBreach);
+    expect(readFileSync(join(dir, "tracked.ts"), "utf8")).toBe("export const a = 1;\n");
+    expect(recorder.events.find((e) => e.name === "permission_breach")?.payload).toMatchObject({
+      agent: "reviewer",
+      writes: [],
+    });
+  });
+
+  it("records the paths an agent legitimately touched", async () => {
+    const planner = scriptedMember("planner", [
+      () => {
+        mkdirSync(join(dir, "specs"), { recursive: true });
+        writeFileSync(join(dir, "specs", "abc12345_plan.md"), "# plan");
+        return ok({ artifacts: ["specs/abc12345_plan.md"] });
+      },
+    ]);
+    const { run, recorder } = makeRun({ dir, git, members: { planner } });
+    await run.phase(
+      { name: "plan", kind: "agent", owner: "planner", description: "Plan it" },
+      (ph) => ph.call({ output: PlanOutput, prompt: "p", gates: [artifactsExist] }),
+    );
+    expect(run.touchedPaths).toEqual(["specs/abc12345_plan.md"]);
+    expect(recorder.events.find((e) => e.name === "paths_touched")?.payload).toEqual({
+      agent: "planner",
+      paths: ["specs/abc12345_plan.md"],
+    });
+  });
+
+  it("traces a tool call the moment it ends, with its real span, against the active phase", async () => {
+    let runRef: ReturnType<typeof makeRun>["run"] | undefined;
+    const builder = scriptedMember("builder", [
+      () => {
+        runRef?.onMemberUpdate("builder", {
+          sessionUpdate: "tool_call",
+          toolCallId: "t1",
+          title: "Read tracked.ts",
+          kind: "read",
+          status: "in_progress",
+          rawInput: { path: "tracked.ts" },
+        });
+        runRef?.onMemberUpdate("builder", {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "t1",
+          status: "completed",
+        });
+        runRef?.onMemberUpdate("builder", {
+          sessionUpdate: "tool_call",
+          toolCallId: "t2",
+          title: "bash: sleep",
+          kind: "execute",
+          status: "in_progress",
+        });
+        return ok();
+      },
+    ]);
+    const { run, recorder } = makeRun({ dir, git, members: { builder } });
+    runRef = run;
+    await run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" }));
+
+    const calls = recorder.events.filter((e) => e.type === "tool_call");
+    expect(calls.map((c) => [c.name, c.payload?.ok, c.phase_id])).toEqual([
+      ["Read tracked.ts", true, "abc12345_01_build"],
+      // left open when the turn ended: closed, outcome unknown
+      ["bash: sleep", false, "abc12345_01_build"],
+    ]);
+    expect(calls[0]?.payload).toMatchObject({
+      tool: "read",
+      args: { path: "tracked.ts" },
+      agent: "builder",
+    });
+    expect(calls[0]?.ended_at).toEqual(expect.any(String));
+  });
+
+  it("a cancelled turn raises CancelledError", async () => {
+    const builder = scriptedMember("builder", [reply("", { stopReason: "cancelled" })]);
+    const { run } = makeRun({ dir, git, members: { builder } });
+    await expect(
+      run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" })),
+    ).rejects.toBeInstanceOf(CancelledError);
+  });
+});

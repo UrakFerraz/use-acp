@@ -1,0 +1,47 @@
+# sssf.claude.config.yaml — every agent on Claude Code.
+#
+# The roster that works with nothing but the Claude bridge running (port 3003). Same agents,
+# prompts, colors and write permissions as sssf.config.yaml; only where they run changes.
+# Prompts default to the built-in prompts/<agent>/{system,user}.md.
+defaults:
+  coding_agent: claude
+  thinking: medium
+  harness_engineering: []
+  tools: [read, bash, edit, write, grep, find, ls]
+  protected_files:
+    - demo/software-factory-acp/
+    - .factory/*.yaml
+    - .env
+    - .env.*
+  data_dir: .factory
+
+observability:
+  api: http://127.0.0.1:3010/api/factory/ingest
+  poll_ms: 500
+
+agents:
+  - name: planner
+    thinking: high
+    color: "#d95926"
+    purpose: Turn a request into a plan the builder can implement without asking questions.
+    writes: [specs/]
+
+  - name: builder
+    color: "#3987e5"
+    purpose: Implement the plan exactly; report every changed file in the envelope.
+
+  - name: scout
+    color: "#9085e9"
+    purpose: Find and report where things live; change nothing.
+    writes: []
+
+  - name: reviewer
+    thinking: high
+    color: "#c98500"
+    purpose: Confirm that what was built is what was asked for; change nothing.
+    writes: []
+
+  - name: documenter
+    color: "#d55181"
+    purpose: Write up the change that was just made, from the diff; document only.
+    writes: [app_docs/, docs/, "**/*.md", "*.md"]

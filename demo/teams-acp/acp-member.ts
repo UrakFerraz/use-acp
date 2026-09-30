@@ -56,6 +56,7 @@ export class AcpMember {
   #onText: ((text: string) => void) | undefined;
   #onToolCall: ((title: string) => void) | undefined;
   #lastContext: { used: number; size: number } | undefined;
+  #lastCost: number | undefined;
   #inFlight = false;
 
   constructor(
@@ -86,6 +87,14 @@ export class AcpMember {
     return this.#lastContext;
   }
 
+  /**
+   * The session's cumulative cost, as its agent last reported it (usage_update.cost), if ever.
+   * A running total: one turn's cost is the difference across it.
+   */
+  get lastCost(): number | undefined {
+    return this.#lastCost;
+  }
+
   async #connect(): Promise<{ connection: ClientSideConnection; sessionId: string }> {
     if (this.#connection && this.#sessionId) {
       return { connection: this.#connection, sessionId: this.#sessionId };
@@ -102,6 +111,7 @@ export class AcpMember {
             this.#onToolCall?.(update.title);
           } else if (update.sessionUpdate === "usage_update") {
             this.#lastContext = { used: update.used, size: update.size };
+            if (typeof update.cost?.amount === "number") this.#lastCost = update.cost.amount;
           }
           this.#onUpdate?.(update);
         },

@@ -74,9 +74,11 @@ describe("WorkspaceLock", () => {
 });
 
 describe("ensureFactoryGitignore", () => {
-  it("creates .factory/.gitignore containing '*' when missing", () => {
+  it("creates .factory/.gitignore ignoring the runtime but not a workspace config", () => {
     ensureFactoryGitignore(workspace);
-    expect(readFileSync(factoryGitignorePath(workspace), "utf8")).toBe("*\n");
+    expect(readFileSync(factoryGitignorePath(workspace), "utf8")).toBe(
+      "*\n!.gitignore\n!sssf.config.yaml\n",
+    );
   });
 
   it("leaves an existing .gitignore alone", () => {

@@ -8,6 +8,7 @@ import {
   filesNonEmpty,
   GateReport,
   jsonParses,
+  testsPass,
   verdictConsistent,
 } from "./gates.ts";
 
@@ -157,9 +158,16 @@ describe("diffMatchesClaims", () => {
 });
 
 describe("verdictConsistent", () => {
-  it("passes trivially for a non-review envelope", async () => {
-    const report = await verdictConsistent.run({ status: "success" }, { workspace });
-    expect(report.passed).toBe(true);
+  it("records upstream's three checks, with evidence, when the verdict holds", async () => {
+    const report = await verdictConsistent.run(
+      { status: "success", approved: false, blocking: ["add tests"], findings: [] },
+      { workspace },
+    );
+    expect(report.checks).toEqual([
+      { item: "approved vs blocking", ok: true, note: "1 blocking item(s), not approved" },
+      { item: "approved vs findings", ok: true, note: "every requirement met" },
+      { item: "rejection names a problem", ok: true, note: "verdict is supported" },
+    ]);
   });
 
   it("passes when approved=true and nothing blocks it", async () => {
@@ -192,5 +200,18 @@ describe("verdictConsistent", () => {
       { workspace },
     );
     expect(report.passed).toBe(false);
+  });
+});
+
+describe("testsPass", () => {
+  it("passes on exit 0 and keeps the output tail as evidence on a failure", async () => {
+    const ok = await testsPass(["node", "-e", "process.exit(0)"]).run({}, { workspace });
+    expect(ok.checks[0]).toMatchObject({ ok: true, note: "exit 0" });
+    const bad = await testsPass(["node", "-e", "console.log('boom'); process.exit(3)"]).run(
+      {},
+      { workspace },
+    );
+    expect(bad.passed).toBe(false);
+    expect(bad.checks[0]?.note).toMatch(/^exit 3\nboom/);
   });
 });

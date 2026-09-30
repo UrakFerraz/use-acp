@@ -1,5 +1,20 @@
 import { rm } from "node:fs/promises";
-import type { RoleSpec, RosterSpec } from "./roster.ts";
+import { join } from "node:path";
+import type { AgentConfig } from "./config.ts";
+
+/*
+ * What an agent may CHANGE, enforced in code after the fact (upstream's permissions.py).
+ *
+ * `tools:` is a capability list, not a sandbox: `bash` runs anything (`git checkout` included)
+ * and `write` reaches any path. So permission is verified the way every other claim is -- after
+ * the fact, against the repo itself. `snapshot()` fingerprints the working tree's change-set
+ * before an agent runs; `enforce()` compares it afterwards. Comparing change-sets rather than
+ * watching writes is what catches a `git checkout`: a path that was dirty before and is clean
+ * after has been reverted, and a reversion is a modification.
+ *
+ * A breach is NOT a gate violation. Gates are for work an agent can be asked to redo; a breach
+ * cannot be corrected by re-prompting, because the write already happened. It aborts the phase.
+ */
 
 /**
  * Turns a shell-style glob into a RegExp. `*` stays within a path segment (matches everything
@@ -69,7 +84,7 @@ export type Snapshot = Record<string, string>;
 /** The set of paths whose value differs (or exists on only one side) between two snapshots. */
 export function changedPaths(before: Snapshot, after: Snapshot): string[] {
   const paths = new Set([...Object.keys(before), ...Object.keys(after)]);
-  return [...paths].filter((path) => before[path] !== after[path]);
+  return [...paths].filter((path) => before[path] !== after[path]).sort();
 }
 
 export interface GitLike {
@@ -113,57 +128,75 @@ export class PermissionBreach extends Error {
   }
 }
 
+export interface EnforceContext {
+  git: GitLike;
+  /** The repo root: git's cwd, and what an untracked path is deleted relative to */
+  workspace: string;
+  /** Off-limits to any agent that does not name them in its own `writes` */
+  protectedFiles: string[];
+  /** The session runtime every agent may always write, e.g. `.factory/` */
+  alwaysWritable: string[];
+}
+
 /**
- * Checks what a role actually touched against what it was allowed to, rolling back anything
- * forbidden before reporting. Rollback always runs in full (even if a later path's rollback
- * would be moot after the breach is thrown) so the working tree never has "some but not all"
- * of a breach's forbidden edits left behind.
- *
- * Untracked-file deletion resolves paths against `process.cwd()`, so callers must run this
- * (or `chdir` first) from the same directory `git` operates in — matching how `git checkout`
- * below already resolves paths relative to the git process's own cwd.
+ * Undoes one unauthorized change and says what happened. Only changes the agent INTRODUCED are
+ * undone: a path that was already dirty when the agent started is left exactly as it is, since
+ * the operator had uncommitted work there and discarding it to tidy up would be the same harm
+ * this module exists to prevent.
+ */
+async function rollBack(
+  ctx: EnforceContext,
+  path: string,
+  before: Snapshot,
+  after: Snapshot,
+): Promise<string> {
+  if (path in before) {
+    return path in after
+      ? "left as-is (was already modified)"
+      : "REVERTED-BY-AGENT (uncommitted work lost, cannot restore)";
+  }
+  if (after[path] === "untracked") {
+    try {
+      await rm(join(ctx.workspace, path), { force: true });
+      return "deleted";
+    } catch (error) {
+      return `could not delete (${error instanceof Error ? error.message : String(error)})`;
+    }
+  }
+  const result = await ctx.git.run(["checkout", "--", path]);
+  return result.code === 0 ? "rolled back" : "could not roll back";
+}
+
+/**
+ * Compares the tree against `before`; undoes and throws if the agent overstepped. Returns the
+ * paths it legitimately changed, so the trace records what an agent actually touched rather than
+ * only what its envelope claimed.
  */
 export async function enforce(
-  git: GitLike,
-  role: RoleSpec,
-  roster: RosterSpec,
+  ctx: EnforceContext,
+  agent: Pick<AgentConfig, "name" | "writes">,
   before: Snapshot,
 ): Promise<string[]> {
-  const after = await snapshot(git, "");
-  const changed = changedPaths(before, after);
-
-  const touched: string[] = [];
-  const forbidden: string[] = [];
-  for (const path of changed) {
-    if (permitted(path, role.writes, roster.protectedFiles, [`${roster.dataDir}/`])) {
-      touched.push(path);
-    } else {
-      forbidden.push(path);
-    }
-  }
+  const after = await snapshot(ctx.git, ctx.workspace);
+  const touched = changedPaths(before, after);
+  const breaches = touched.filter(
+    (path) => !permitted(path, agent.writes, ctx.protectedFiles, ctx.alwaysWritable),
+  );
+  if (breaches.length === 0) return touched;
 
   const outcomes: Record<string, string> = {};
-  for (const path of forbidden) {
-    const wasUntracked = after[path] === "untracked" && before[path] === undefined;
-    try {
-      if (wasUntracked) {
-        await rm(path, { force: true });
-        outcomes[path] = "deleted (was untracked)";
-      } else {
-        const result = await git.run(["checkout", "--", path]);
-        outcomes[path] = result.code === 0 ? "reverted" : `revert failed: ${result.stderr.trim()}`;
-      }
-    } catch (error) {
-      outcomes[path] = `rollback error: ${error instanceof Error ? error.message : String(error)}`;
-    }
-  }
-
-  if (forbidden.length > 0) {
-    throw new PermissionBreach(
-      `role "${role.role}" wrote outside its permitted paths: ${forbidden.join(", ")}`,
-      outcomes,
-    );
-  }
-
-  return touched;
+  for (const path of breaches) outcomes[path] = await rollBack(ctx, path, before, after);
+  const scope =
+    agent.writes && agent.writes.length === 0
+      ? "read-only"
+      : agent.writes
+        ? `limited to ${JSON.stringify(agent.writes)}`
+        : `barred from ${JSON.stringify(ctx.protectedFiles)}`;
+  const detail = Object.entries(outcomes)
+    .map(([path, outcome]) => `  - ${path} -- ${outcome}`)
+    .join("\n");
+  throw new PermissionBreach(
+    `${agent.name} is ${scope} but modified ${breaches.length} path(s):\n${detail}`,
+    outcomes,
+  );
 }

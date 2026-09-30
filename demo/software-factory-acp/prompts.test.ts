@@ -2,8 +2,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { firstMessage, loadRolePrompts, render, saveAudit } from "./prompts.ts";
-import { rosterById } from "./roster.ts";
+import { CONFIG_PRESETS } from "./adw-catalog.ts";
+import { loadConfig } from "./config.ts";
+import { firstMessage, loadAgentPrompts, render, saveAudit } from "./prompts.ts";
 
 let dir: string;
 
@@ -29,22 +30,31 @@ describe("render", () => {
   });
 });
 
-describe("loadRolePrompts", () => {
+describe("loadAgentPrompts", () => {
   const vars = {
     prompt: "rename getUser",
     previous_envelope: "(none)",
-    context_handoff_dir: "/tmp/handoff",
-    adw_id: "plan_build",
+    context_handoff_dir: "/tmp/sessions/ab12cd34/context_handoff",
   };
 
-  it("reads and renders every role's system and user prompts", () => {
-    const roster = rosterById("claude-only");
-    for (const role of Object.values(roster?.roles ?? {})) {
-      const { system, user } = loadRolePrompts(role, vars);
-      expect(system).toContain("plan_build");
+  it.each(
+    CONFIG_PRESETS.map((preset) => preset.id),
+  )("renders every agent's prompts in the %s config", (id) => {
+    for (const agent of loadConfig(id).agents) {
+      const { system, user } = loadAgentPrompts(agent, vars);
+      expect(system).toMatch(/^# /);
       expect(user).toContain("rename getUser");
-      // The instruction to end with a fenced JSON envelope must survive in every role's prompt
+      expect(user).toContain("/tmp/sessions/ab12cd34/context_handoff");
+      expect(user).not.toMatch(/\{\{\w+\}\}/);
+      // Every agent ends with a JSON Report the envelope parser reads
       expect(user).toContain("```json");
+    }
+  });
+
+  it("keeps no pi-only tool names in the ported prompts", () => {
+    for (const agent of loadConfig("sssf").agents) {
+      const { system } = loadAgentPrompts(agent, vars);
+      expect(system).not.toContain("subagent_create");
     }
   });
 });

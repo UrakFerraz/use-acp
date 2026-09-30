@@ -104,10 +104,13 @@ export function factoryGitignorePath(workspace: string): string {
   return `${workspace}/.factory/.gitignore`;
 }
 
-/** Ensures `.factory/.gitignore` exists and ignores everything, so .factory never enters a commit. */
+/**
+ * Ensures `.factory/.gitignore` exists and ignores the runtime (sessions, lock, logs), so it never
+ * enters a commit -- everything but a workspace's own sssf.config.yaml, which is worth versioning.
+ */
 export function ensureFactoryGitignore(workspace: string): void {
   const path = factoryGitignorePath(workspace);
   if (existsSync(path)) return;
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, "*\n");
+  writeFileSync(path, "*\n!.gitignore\n!sssf.config.yaml\n");
 }

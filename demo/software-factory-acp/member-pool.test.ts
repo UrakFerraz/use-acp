@@ -1,17 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import type { RoleName } from "./adw-catalog.ts";
+import type { AgentConfig } from "./config.ts";
 import { type MemberLike, MemberPool } from "./member-pool.ts";
-import type { RoleSpec } from "./roster.ts";
 
-function fakeRole(role: RoleName): RoleSpec {
+function fakeRole(name: string): AgentConfig {
   return {
-    role,
-    agentId: "claude",
-    wsUrl: "ws://localhost:1/message",
+    name,
+    coding_agent: "claude",
+    thinking: "medium",
     color: "#000",
     purpose: "test",
+    prompt_engineering: { system: "sys.md", user: "user.md" },
+    harness_engineering: [],
+    tools: null,
     writes: null,
-    prompts: { system: "sys.md", user: "user.md" },
   };
 }
 
@@ -31,18 +32,14 @@ function fakeMember(id: string): MemberLike {
 }
 
 describe("MemberPool", () => {
-  it("creates a member lazily per role and reuses it across calls", () => {
+  it("creates a member lazily per agent and reuses it across calls", () => {
     const made: string[] = [];
-    const pool = new MemberPool(
-      { planner: fakeRole("planner"), builder: fakeRole("builder") } as Record<RoleName, RoleSpec>,
-      "/workspace",
-      {
-        factory: (role) => {
-          made.push(role.role);
-          return fakeMember(role.role);
-        },
+    const pool = new MemberPool([fakeRole("planner"), fakeRole("builder")], "/workspace", {
+      factory: (role) => {
+        made.push(role.name);
+        return fakeMember(role.name);
       },
-    );
+    });
 
     const first = pool.get("planner");
     const second = pool.get("planner");
@@ -51,11 +48,11 @@ describe("MemberPool", () => {
     expect(pool.active()).toHaveLength(1);
   });
 
-  it("throws a clear error for a role the roster doesn't have", () => {
-    const pool = new MemberPool({} as Record<RoleName, RoleSpec>, "/workspace", {
+  it("throws a clear error for an agent the config doesn't have", () => {
+    const pool = new MemberPool([], "/workspace", {
       factory: () => fakeMember("x"),
     });
-    expect(() => pool.get("builder")).toThrow(/no role "builder"/);
+    expect(() => pool.get("builder")).toThrow(/no agent "builder"/);
   });
 
   it("cancelAll cancels every created member, tolerating one that rejects", async () => {
@@ -63,16 +60,12 @@ describe("MemberPool", () => {
     const bad = fakeMember("bad");
     (bad.cancel as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("nope"));
     let calls = 0;
-    const pool = new MemberPool(
-      { planner: fakeRole("planner"), builder: fakeRole("builder") } as Record<RoleName, RoleSpec>,
-      "/workspace",
-      {
-        factory: () => {
-          calls++;
-          return calls === 1 ? ok : bad;
-        },
+    const pool = new MemberPool([fakeRole("planner"), fakeRole("builder")], "/workspace", {
+      factory: () => {
+        calls++;
+        return calls === 1 ? ok : bad;
       },
-    );
+    });
     pool.get("planner");
     pool.get("builder");
     await expect(pool.cancelAll()).resolves.toBeUndefined();
@@ -82,16 +75,12 @@ describe("MemberPool", () => {
 
   it("closeAll closes and forgets every member, so a later get() makes a fresh one", () => {
     let created = 0;
-    const pool = new MemberPool(
-      { planner: fakeRole("planner") } as Record<RoleName, RoleSpec>,
-      "/workspace",
-      {
-        factory: () => {
-          created++;
-          return fakeMember(`m${created}`);
-        },
+    const pool = new MemberPool([fakeRole("planner")], "/workspace", {
+      factory: () => {
+        created++;
+        return fakeMember(`m${created}`);
       },
-    );
+    });
     const first = pool.get("planner");
     pool.closeAll();
     expect(first.close).toHaveBeenCalled();

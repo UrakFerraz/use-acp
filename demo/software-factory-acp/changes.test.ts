@@ -1,12 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { asEnvelope, capture, resolveBase } from "./changes.ts";
-import { NodeGit } from "./git.ts";
+import { asEnvelope, baseLabel, capture, isEmpty, resolveBase } from "./changes.ts";
+import { NodeGit, rev } from "./git.ts";
 
 let dir: string;
-let sessionDir: string;
+let handoffDir: string;
 let git: NodeGit;
 
 async function commitFile(name: string, content: string, message: string): Promise<void> {
@@ -17,7 +17,7 @@ async function commitFile(name: string, content: string, message: string): Promi
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "factory-changes-"));
-  sessionDir = mkdtempSync(join(tmpdir(), "factory-changes-session-"));
+  handoffDir = join(mkdtempSync(join(tmpdir(), "factory-changes-session-")), "context_handoff");
   git = new NodeGit(dir);
   await git.run(["init", "-q", "-b", "main"]);
   await git.run(["config", "user.email", "test@example.com"]);
@@ -26,111 +26,115 @@ beforeEach(async () => {
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
-  rmSync(sessionDir, { recursive: true, force: true });
+  rmSync(join(handoffDir, ".."), { recursive: true, force: true });
 });
 
 describe("resolveBase", () => {
-  it("reports a dirty working tree when there are uncommitted changes, comparing against main", async () => {
+  it("on the base branch with a dirty tree, diffs the uncommitted working tree", async () => {
     await commitFile("a.txt", "1", "first");
     writeFileSync(join(dir, "a.txt"), "2");
-    const base = await resolveBase(git, {});
+    const base = await resolveBase(git, "main");
     expect(base.ref).toBe("main");
-    expect(base.reason).toBe("dirty working tree");
+    expect(base.commit).toBe(await rev(git, "HEAD"));
+    expect(base.reason).toBe("HEAD is on main -- diffing the uncommitted working tree");
   });
 
-  it("falls back to HEAD~1 on a clean tree with no base branch resolvable at all", async () => {
-    // Detach HEAD so "main" (the only branch) can't be found as a ref to merge-base against
-    // from a *different* branch, forcing the true no-base-branch fallback path.
+  it("on the base branch with a clean tree, falls back to the last commit", async () => {
     await commitFile("a.txt", "1", "first");
     await commitFile("b.txt", "2", "second");
-    const head = await git.run(["rev-parse", "HEAD"]).then((r) => r.stdout.trim());
-    await git.run(["checkout", "-q", "--detach", head]);
-    await git.run(["branch", "-D", "main"]);
-    const base = await resolveBase(git, {});
-    expect(base.ref).toBe("HEAD~1");
-    expect(base.reason).toContain("clean tree");
+    const base = await resolveBase(git, "main");
+    expect(base.commit).toBe(await rev(git, "HEAD~1"));
+    expect(base.reason).toBe(
+      "HEAD is on main with a clean tree -- falling back to the last commit",
+    );
   });
 
-  it("dirties without any base branch falls back to diffing HEAD itself", async () => {
+  it("with no parent commit to fall back to, says so", async () => {
     await commitFile("a.txt", "1", "first");
-    const head = await git.run(["rev-parse", "HEAD"]).then((r) => r.stdout.trim());
-    await git.run(["checkout", "-q", "--detach", head]);
-    await git.run(["branch", "-D", "main"]);
-    writeFileSync(join(dir, "a.txt"), "2");
-    const base = await resolveBase(git, {});
-    expect(base.ref).toBe("HEAD");
-    expect(base.reason).toBe("dirty working tree");
+    const base = await resolveBase(git, "main");
+    expect(base.reason).toBe("HEAD is on main with a clean tree and no parent commit");
   });
 
-  it("diffs the whole branch when it is ahead of the configured base", async () => {
+  it("diffs the whole branch when HEAD is ahead of the base", async () => {
     await commitFile("a.txt", "1", "base commit");
-    const baseCommit = await git.run(["rev-parse", "HEAD"]).then((r) => r.stdout.trim());
-    await git.run(["branch", "feature"]);
-    await git.run(["checkout", "-q", "feature"]);
+    const baseCommit = await rev(git, "HEAD");
+    await git.run(["checkout", "-q", "-b", "feature"]);
     await commitFile("b.txt", "2", "feature work");
 
-    const base = await resolveBase(git, { base: "main" });
-    expect(base.ref).toBe("main");
+    const base = await resolveBase(git, "main");
     expect(base.commit).toBe(baseCommit);
-    expect(base.reason).toBe("branch ahead of base");
+    expect(base.reason).toBe(
+      "HEAD is ahead of main -- diffing every commit since, plus the working tree",
+    );
   });
 
-  it("falls back from main to master when main doesn't exist", async () => {
-    await git.run(["branch", "-m", "main", "master"]);
+  it("accepts a pinned sha and labels it short", async () => {
     await commitFile("a.txt", "1", "first");
+    const pinned = (await rev(git, "HEAD")) ?? "";
     await commitFile("b.txt", "2", "second");
-    const base = await resolveBase(git, {});
-    // main doesn't exist, so master is picked; HEAD is master itself here, so it's a clean
-    // comparison against master's own current commit (merge-base(HEAD, master) === HEAD).
-    expect(base.ref).toBe("master");
-    expect(base.reason).toBe("clean tree, comparing to previous commit");
+    const base = await resolveBase(git, pinned);
+    expect(baseLabel(base)).toBe(pinned.slice(0, 7));
+    expect(base.reason).toMatch(/^HEAD is ahead of [0-9a-f]{7}/);
+  });
+
+  it("rejects a base ref that does not exist, naming the flag to fix it", async () => {
+    await commitFile("a.txt", "1", "first");
+    await expect(resolveBase(git, "nope")).rejects.toThrow(/--base/);
   });
 });
 
 describe("capture", () => {
-  it("writes the diff to context_handoff/changes.diff and reports files/counts", async () => {
+  it("writes the diff with its base and untracked files into context_handoff/", async () => {
     await commitFile("a.txt", "line1\n", "first");
     writeFileSync(join(dir, "a.txt"), "line1\nline2\n");
     writeFileSync(join(dir, "new.txt"), "brand new");
 
-    const changeset = await capture(git, sessionDir, {});
+    const changeset = await capture(git, handoffDir, {});
     expect(changeset.files).toEqual(["a.txt"]);
     expect(changeset.untracked).toEqual(["new.txt"]);
     expect(changeset.insertions).toBe(1);
-    expect(existsSync(changeset.diff_path)).toBe(true);
-    expect(readFileSync(changeset.diff_path, "utf8")).toContain("+line2");
-    expect(changeset.diff_path).toBe(join(sessionDir, "context_handoff", "changes.diff"));
+    expect(changeset.diff_path).toBe(join(handoffDir, "changes.diff"));
+    const text = readFileSync(changeset.diff_path, "utf8");
+    expect(text).toMatch(/^# changes since main @ [0-9a-f]{7}\n# HEAD is on main/);
+    expect(text).toContain("## untracked files\n  new.txt");
+    expect(text).toContain("+line2");
+    expect(isEmpty(changeset)).toBe(false);
   });
 
-  it("truncates the diff and marks it truncated when it exceeds max_diff_lines", async () => {
+  it("truncates the diff past max_diff_lines and says how to see the rest", async () => {
     await commitFile("a.txt", "line\n", "first");
-    const many = Array.from({ length: 50 }, (_, i) => `line${i}`).join("\n");
-    writeFileSync(join(dir, "a.txt"), many);
+    writeFileSync(join(dir, "a.txt"), Array.from({ length: 50 }, (_, i) => `line${i}`).join("\n"));
 
-    const changeset = await capture(git, sessionDir, { max_diff_lines: 5 });
+    const changeset = await capture(git, handoffDir, { max_diff_lines: 5 });
     expect(changeset.truncated).toBe(true);
-    expect(readFileSync(changeset.diff_path, "utf8").split("\n").length).toBeLessThanOrEqual(5);
+    expect(readFileSync(changeset.diff_path, "utf8")).toMatch(/\[truncated at 5 lines of \d+/);
   });
 
-  it("does not truncate a small diff", async () => {
-    await commitFile("a.txt", "line1\n", "first");
-    writeFileSync(join(dir, "a.txt"), "line1\nline2\n");
-    const changeset = await capture(git, sessionDir, {});
-    expect(changeset.truncated).toBe(false);
+  it("an unchanged tree is an empty change set", async () => {
+    await commitFile("a.txt", "1", "first");
+    await commitFile("b.txt", "2", "second");
+    await git.run(["reset", "-q", "--hard", "HEAD"]);
+    const changeset = await capture(git, handoffDir, { base: "HEAD" });
+    // HEAD vs its own merge-base is clean, so the fallback is the last commit: b.txt
+    expect(changeset.files).toEqual(["b.txt"]);
   });
 });
 
 describe("asEnvelope", () => {
-  it("shapes a ChangeSet as a success envelope with the diff as its artifact", async () => {
+  it("shapes a ChangeSet as upstream's ChangesOutput", async () => {
     await commitFile("a.txt", "line1\n", "first");
     writeFileSync(join(dir, "a.txt"), "line1\nline2\n");
-    const changeset = await capture(git, sessionDir, {});
+    const changeset = await capture(git, handoffDir, {});
 
-    const envelope = asEnvelope(changeset, "ready for review");
-    expect(envelope.status).toBe("success");
-    expect(envelope.changed_files).toEqual(["a.txt"]);
-    expect(envelope.artifacts).toEqual([changeset.diff_path]);
-    expect(envelope.notes_for_next_agent).toBe("ready for review");
-    expect(envelope.summary).toContain("1 file(s) changed");
+    const envelope = asEnvelope(changeset, "read diff_path in full");
+    expect(envelope).toMatchObject({
+      status: "success",
+      summary: "1 file(s) changed since main (+1 -0)",
+      changed_files: ["a.txt"],
+      artifacts: [changeset.diff_path],
+      diff_path: changeset.diff_path,
+      notes_for_next_agent: "read diff_path in full",
+    });
+    expect(envelope.base).toMatch(/^main @ [0-9a-f]{7} -- HEAD is on main/);
   });
 });

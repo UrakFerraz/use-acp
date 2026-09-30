@@ -117,8 +117,13 @@ export async function diffText(git: Git, base: string): Promise<string> {
  * sweep up unrelated changes another process left in the same working tree.
  */
 export async function commitPaths(git: Git, message: string, paths: string[]): Promise<string> {
+  if (!(await isRepo(git))) {
+    throw new Error(
+      "not a git repository -- a commit phase needs one. Run `git init` in the repo root (and make a first commit) before running an ADW that commits.",
+    );
+  }
   if (paths.length === 0) {
-    throw new Error("commitPaths: no paths given, nothing to stage");
+    throw new Error("nothing to commit -- the preceding phases changed no files");
   }
   const add = await git.run(["add", "--", ...paths]);
   if (add.code !== 0) {

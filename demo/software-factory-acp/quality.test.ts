@@ -1,159 +1,161 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { asEnvelope, runCommand, runTests, testCommand } from "./quality.ts";
+import type { QualityConfig } from "./config.ts";
+import {
+  asEnvelope,
+  detectQuality,
+  type QualityCheckResult,
+  type QualityContext,
+  qualityCommands,
+  runQuality,
+  runTests,
+  TAIL_CHARS,
+} from "./quality.ts";
 
-let workspace: string;
-let sessionDir: string;
+let dir: string;
 
 beforeEach(() => {
-  workspace = mkdtempSync(join(tmpdir(), "factory-quality-ws-"));
-  sessionDir = mkdtempSync(join(tmpdir(), "factory-quality-session-"));
+  dir = mkdtempSync(join(tmpdir(), "factory-quality-"));
 });
 
 afterEach(() => {
-  rmSync(workspace, { recursive: true, force: true });
-  rmSync(sessionDir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true });
 });
 
-describe("testCommand", () => {
-  it("prefers FACTORY_TEST_CMD over everything else", () => {
-    writeFileSync(join(workspace, "pnpm-lock.yaml"), "");
-    expect(testCommand(workspace, { FACTORY_TEST_CMD: "custom test" })).toBe("custom test");
-  });
+function quality(overrides: Partial<QualityConfig>): QualityConfig {
+  return {
+    test: null,
+    lint: null,
+    typecheck: null,
+    build: null,
+    timeout_seconds: 30,
+    test_timeout_seconds: 30,
+    ...overrides,
+  };
+}
 
-  it("prefers .factory/config.json's testCommand over lockfile detection", () => {
-    mkdirSync(join(workspace, ".factory"), { recursive: true });
+function ctx(config: QualityConfig | null, seen: QualityCheckResult[] = []): QualityContext {
+  return {
+    workspace: dir,
+    logDir: (name) => join(dir, ".factory", "quality", `03_${name}`),
+    config,
+    onCheck: (result) => seen.push(result),
+  };
+}
+
+const node = (code: string) => ["node", "-e", code];
+
+describe("detectQuality", () => {
+  it("reads package.json scripts with the lockfile's package manager, preferring lint:ci", () => {
     writeFileSync(
-      join(workspace, ".factory", "config.json"),
-      JSON.stringify({ testCommand: "make test" }),
+      join(dir, "package.json"),
+      JSON.stringify({
+        scripts: {
+          test: "vitest",
+          lint: "biome check --write",
+          "lint:ci": "biome check",
+          typecheck: "tsc",
+        },
+      }),
     );
-    writeFileSync(join(workspace, "pnpm-lock.yaml"), "");
-    expect(testCommand(workspace, {})).toBe("make test");
-  });
-
-  it("tolerates a malformed config.json and falls through to lockfile detection", () => {
-    mkdirSync(join(workspace, ".factory"), { recursive: true });
-    writeFileSync(join(workspace, ".factory", "config.json"), "{not json");
-    writeFileSync(join(workspace, "yarn.lock"), "");
-    expect(testCommand(workspace, {})).toBe("yarn test");
-  });
-
-  it("detects pnpm, yarn and npm by lockfile", () => {
-    writeFileSync(join(workspace, "pnpm-lock.yaml"), "");
-    expect(testCommand(workspace, {})).toBe("pnpm test --run");
-  });
-
-  it("defaults to npm test with no lockfile at all", () => {
-    expect(testCommand(workspace, {})).toBe("npm test");
-  });
-});
-
-describe("runCommand", () => {
-  it("reports a passing command", async () => {
-    const check = await runCommand({
-      name: "ok",
-      command: "echo hello",
-      timeoutMs: 5000,
-      cwd: workspace,
-      logDir: join(sessionDir, "ok"),
+    writeFileSync(join(dir, "pnpm-lock.yaml"), "");
+    expect(detectQuality(dir)).toEqual({
+      test: ["pnpm", "run", "test"],
+      lint: ["pnpm", "run", "lint:ci"],
+      typecheck: ["pnpm", "run", "typecheck"],
+      build: null,
     });
-    expect(check.passed).toBe(true);
-    expect(check.returncode).toBe(0);
-    expect(check.outputTail).toContain("hello");
-    expect(existsSync(check.outputArtifact)).toBe(true);
-    expect(readFileSync(check.outputArtifact, "utf8")).toContain("hello");
   });
 
-  it("reports a failing command's exit code", async () => {
-    const check = await runCommand({
-      name: "fail",
-      command: "exit 3",
-      timeoutMs: 5000,
-      cwd: workspace,
-      logDir: join(sessionDir, "fail"),
-    });
-    expect(check.passed).toBe(false);
-    expect(check.returncode).toBe(3);
+  it("finds nothing without a package.json", () => {
+    expect(detectQuality(dir)).toEqual({ test: null, lint: null, typecheck: null, build: null });
   });
 
-  it("uses exit code 127 for a command that doesn't exist", async () => {
-    const check = await runCommand({
-      name: "missing",
-      command: "definitely-not-a-real-command-xyz",
-      timeoutMs: 5000,
-      cwd: workspace,
-      logDir: join(sessionDir, "missing"),
-    });
-    expect(check.returncode).toBe(127);
-    expect(check.passed).toBe(false);
-  });
-
-  it("uses exit code 124 when the command times out", async () => {
-    const check = await runCommand({
-      name: "slow",
-      command: "sleep 5",
-      timeoutMs: 100,
-      cwd: workspace,
-      logDir: join(sessionDir, "slow"),
-    });
-    expect(check.returncode).toBe(124);
-    expect(check.passed).toBe(false);
-  }, 10000);
-
-  it("tails only the last 4000 characters of a long output", async () => {
-    const check = await runCommand({
-      name: "long",
-      command: "node -e \"process.stdout.write('x'.repeat(5000))\"",
-      timeoutMs: 5000,
-      cwd: workspace,
-      logDir: join(sessionDir, "long"),
-    });
-    expect(check.outputTail.length).toBe(4000);
-    expect(readFileSync(check.outputArtifact, "utf8").length).toBe(5000);
+  it("a configured command wins over the detected one", () => {
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { test: "jest" } }));
+    expect(
+      qualityCommands({ workspace: dir, config: quality({ test: ["bun", "test"] }) }).test,
+    ).toEqual(["bun", "test"]);
   });
 });
 
 describe("runTests", () => {
-  it("runs the resolved test command and logs under context_handoff/quality/01_test", async () => {
-    const result = await runTests({
-      workspace,
-      sessionDir,
-      env: { FACTORY_TEST_CMD: "echo all good" },
-      timeoutMs: 5000,
-    });
+  it("passes on exit 0 and logs the run to command.log", async () => {
+    const seen: QualityCheckResult[] = [];
+    const result = await runTests(ctx(quality({ test: node("console.log('ok')") }), seen));
     expect(result.passed).toBe(true);
-    expect(result.checks).toHaveLength(1);
-    expect(result.checks[0]?.outputArtifact).toBe(
-      join(sessionDir, "context_handoff", "quality", "01_test", "command.log"),
-    );
+    expect(result.failures).toEqual([]);
+    expect(seen).toHaveLength(1);
+    const log = readFileSync(result.artifacts[0] ?? "", "utf8");
+    expect(log).toMatch(/^\$ node -e 'console\.log\('\\''ok'\\''\)'\nexit: 0\n/);
   });
 
-  it("reports a failure list when the test command fails", async () => {
-    const result = await runTests({
-      workspace,
-      sessionDir,
-      env: { FACTORY_TEST_CMD: "exit 1" },
-      timeoutMs: 5000,
-    });
+  it("a failure carries the command, exit code and verbatim output tail", async () => {
+    const result = await runTests(
+      ctx(quality({ test: node("console.error('AssertionError: 1 !== 2'); process.exit(1)") })),
+    );
     expect(result.passed).toBe(false);
-    expect(result.failures[0]).toContain("exit code 1");
+    expect(result.failures[0]).toMatch(/^test: `node -e .*` exited 1\nAssertionError: 1 !== 2$/);
+  });
+
+  it("keeps only the last TAIL_CHARS of a long output", async () => {
+    const result = await runTests(
+      ctx(quality({ test: node("process.stdout.write('x'.repeat(9000)); process.exit(2)") })),
+    );
+    expect(result.checks[0]?.output_tail).toHaveLength(TAIL_CHARS);
+  });
+
+  it("a missing binary is exit 127, not a crash", async () => {
+    const result = await runTests(ctx(quality({ test: ["definitely-not-a-binary-xyz"] })));
+    expect(result.checks[0]?.returncode).toBe(127);
+  });
+
+  it("an unconfigured suite is skipped and says how to configure it", async () => {
+    const result = await runTests(ctx(null));
+    expect(result.passed).toBe(true);
+    expect(result.checks[0]).toMatchObject({ skipped: true, command: "(not configured)" });
+    expect(result.checks[0]?.output_tail).toMatch(/set quality\.test in the config/);
+  });
+});
+
+describe("runQuality", () => {
+  it("runs every block and collects ALL failures in one pass", async () => {
+    const result = await runQuality(
+      ctx(
+        quality({
+          test: node("process.exit(0)"),
+          lint: node("console.log('lint broke'); process.exit(1)"),
+          typecheck: node("console.log('type broke'); process.exit(2)"),
+        }),
+      ),
+    );
+    expect(result.checks.map((c) => c.name)).toEqual(["test", "lint", "typecheck", "build"]);
+    expect(result.passed).toBe(false);
+    expect(result.failures).toHaveLength(2);
+    expect(result.checks[3]?.skipped).toBe(true);
   });
 });
 
 describe("asEnvelope", () => {
-  it("reports success when the quality result passed", async () => {
-    const result = await runTests({ workspace, sessionDir, env: { FACTORY_TEST_CMD: "true" } });
-    const envelope = asEnvelope(result, "unit tests");
-    expect(envelope.status).toBe("success");
-    expect(envelope.summary).toBe("unit tests: passed");
+  it("shapes a red result as a VerifyOutput the builder is handed", async () => {
+    const result = await runTests(ctx(quality({ test: node("process.exit(1)") })));
+    expect(asEnvelope(result, "tests")).toMatchObject({
+      status: "fail",
+      summary: "tests: 1 of 1 check(s) failed",
+      passed: false,
+      failures: result.failures,
+      notes_for_next_agent: expect.stringContaining("verbatim"),
+    });
   });
 
-  it("reports fail with the failure reasons in the summary", async () => {
-    const result = await runTests({ workspace, sessionDir, env: { FACTORY_TEST_CMD: "false" } });
-    const envelope = asEnvelope(result, "unit tests");
-    expect(envelope.status).toBe("fail");
-    expect(envelope.summary).toContain("unit tests: failed");
+  it("shapes a green result as a success", async () => {
+    const result = await runTests(ctx(quality({ test: node("0") })));
+    expect(asEnvelope(result, "tests")).toMatchObject({
+      status: "success",
+      summary: "tests: all 1 check(s) passed",
+      notes_for_next_agent: "",
+    });
   });
 });

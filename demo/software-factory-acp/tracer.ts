@@ -8,23 +8,31 @@ import type {
   FactoryGateRow,
   FactoryIngestBody,
   FactoryPhaseRow,
+  FactoryPromptRow,
   FactoryRunRow,
 } from "../../backend/src/contract.ts";
 
 /**
- * "code disposes" also means the ADW pipeline can never be brought down by its own tracing: a
- * dropped backend, a flaky network, or a full ingest queue must never throw into `execute.ts` or
- * `runner.ts`. Every public method here is fire-and-forget from the caller's point of view; the
- * queue, retries and the jsonl mirror are this module's own problem.
+ * Tracer: every event lands in JSONL and the backend AS IT HAPPENS (upstream's tracer.py, whose
+ * SQLite is our Postgres behind /api/factory/ingest). Files are the raw record; the backend is
+ * the queryable mirror the UI polls.
+ *
+ * "Code disposes" also means an ADW can never be brought down by its own tracing: a dropped
+ * backend, a flaky network or a full queue never throws into the runner. Every method is
+ * fire-and-forget; the queue, retries and the jsonl mirror are this module's own problem.
  */
 export interface FactoryTracer {
   run(row: Omit<FactoryRunRow, "adw_id" | "rev">): void;
   phase(row: Omit<FactoryPhaseRow, "adw_id" | "rev">): void;
-  agent(row: Omit<FactoryAgentSessionRow, "adw_id" | "rev">): void;
-  event(row: Omit<FactoryEventRow, "id" | "adw_id" | "occurred_at">): void;
-  envelope(row: Omit<FactoryEnvelopeRow, "id" | "adw_id" | "rev">): void;
-  gate(row: Omit<FactoryGateRow, "id" | "adw_id" | "rev">): void;
-  /** Sends whatever is queued right now, retrying on failure per the tracer's own backoff. */
+  agentSession(row: Omit<FactoryAgentSessionRow, "adw_id" | "rev">): void;
+  prompt(row: Omit<FactoryPromptRow, "id" | "adw_id" | "rev">): void;
+  /** Records an event, stamping `started_at` now unless given; returns its id. */
+  event(
+    row: Omit<FactoryEventRow, "event_id" | "adw_id" | "started_at"> & { started_at?: string },
+  ): string;
+  envelope(row: Omit<FactoryEnvelopeRow, "envelope_id" | "adw_id" | "created_at">): void;
+  gate(row: Omit<FactoryGateRow, "id" | "adw_id" | "created_at">): void;
+  /** Sends whatever is queued right now; a failure stays queued for the next flush. */
   flush(): Promise<void>;
   /** Flushes with a deadline, so a shutdown path can't hang forever on a dead backend. */
   close(timeoutMs?: number): Promise<void>;
@@ -32,28 +40,32 @@ export interface FactoryTracer {
 
 export interface CreateTracerOptions {
   adwId: string;
-  /** Defaults to FACTORY_API_URL ?? "http://127.0.0.1:3010/api/factory/ingest" */
+  /** Defaults to FACTORY_API_URL, else the local backend */
   apiUrl?: string;
-  /** Append-only mirror of every event, always written regardless of the backend's health */
+  /** Append-only mirror of every event, written whatever the backend's health */
   eventsLogPath: string;
-  /** How many queued rows (across all kinds) to keep before dropping the oldest */
+  /** How many append-only rows (events/envelopes/gates) to keep queued before dropping the oldest */
   maxQueue?: number;
-  /** How often to auto-flush the queue on a timer, ms. 0 disables the timer (tests drive flush()) */
+  /** Auto-flush cadence, ms. 0 disables the timer (tests drive flush()) */
   intervalMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => Date;
-  /** Initial retry delay after a failed send, ms. Configurable so tests don't wait 250ms+ per retry. */
   backoffStartMs?: number;
   backoffMaxMs?: number;
 }
 
-const DEFAULT_API_URL = "http://127.0.0.1:3010/api/factory/ingest";
+export const DEFAULT_API_URL = "http://127.0.0.1:3010/api/factory/ingest";
 const DEFAULT_MAX_QUEUE = 2000;
-const DEFAULT_INTERVAL_MS = 1000;
+const DEFAULT_INTERVAL_MS = 500;
 const DEFAULT_BACKOFF_START_MS = 250;
 const DEFAULT_BACKOFF_MAX_MS = 10_000;
+/** The ingest route's per-array caps */
+const BATCH_LIMITS = { events: 500, envelopes: 100, gates: 200 } as const;
+/** An event that ends something the UI waits on is sent at once, not on the next tick. */
+const URGENT_EVENTS = new Set(["phase_start", "phase_end", "agent_end", "error", "gate_fail"]);
 
-type QueueKind = "runs" | "phases" | "agents" | "events" | "envelopes" | "gates";
+type UpsertKind = "runs" | "phases" | "agents" | "prompts";
+type AppendKind = "events" | "envelopes" | "gates";
 
 function randomHex(bytes: number): string {
   return randomBytes(bytes).toString("hex");
@@ -63,13 +75,23 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** `{...a, ...b}` where an undefined value in `b` never erases what `a` said. */
+function mergeDefined<T extends object>(a: T | undefined, b: Partial<T>): T {
+  const out = { ...(a ?? {}) } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(b)) if (value !== undefined) out[key] = value;
+  return out as T;
+}
+
 /**
- * Batches run/phase/agent/event/envelope/gate rows into POSTs against `/api/factory/ingest`,
- * matching FactoryIngestBody's shape exactly. Never throws into the caller: every failure is
- * caught, logged, and retried with exponential backoff on the next flush. A `maxQueue` cap drops
- * the oldest queued row (per kind) with a warning, so a wedged backend degrades gracefully
- * instead of growing this process's memory without bound. Every event is also mirrored to
- * `eventsLogPath` (jsonl, append-only) as the durable record when the backend is unreachable.
+ * Batches rows into POSTs against /api/factory/ingest.
+ *
+ * Upsert rows (run, phases, agent sessions, prompts) are coalesced per key: the tracer keeps each
+ * key's full merged state and sends that, so a phase-end call that only says `status` still ships
+ * the phase's `started_at`, and ten updates to one phase between flushes are one row. Every send
+ * carries a fresh `rev`, so the backend never lets an older state overwrite a newer one.
+ *
+ * Append-only rows (events, envelopes, gates) queue in order, capped at `maxQueue` so a wedged
+ * backend degrades instead of growing memory without bound.
  */
 export function createTracer(opts: CreateTracerOptions): FactoryTracer {
   const apiUrl = opts.apiUrl ?? process.env.FACTORY_API_URL ?? DEFAULT_API_URL;
@@ -77,115 +99,141 @@ export function createTracer(opts: CreateTracerOptions): FactoryTracer {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const now = opts.now ?? (() => new Date());
   const adwId = opts.adwId;
-
-  let rev = 0;
-  const nextRev = () => ++rev;
-
-  const queues: Record<QueueKind, unknown[]> = {
-    runs: [],
-    phases: [],
-    agents: [],
-    events: [],
-    envelopes: [],
-    gates: [],
-  };
-
   const backoffStartMs = opts.backoffStartMs ?? DEFAULT_BACKOFF_START_MS;
   const backoffMaxMs = opts.backoffMaxMs ?? DEFAULT_BACKOFF_MAX_MS;
-  let flushing = false;
+
+  let rev = 0;
+  const state: Record<UpsertKind, Map<string, Record<string, unknown>>> = {
+    runs: new Map(),
+    phases: new Map(),
+    agents: new Map(),
+    prompts: new Map(),
+  };
+  const dirty: Record<UpsertKind, Set<string>> = {
+    runs: new Set(),
+    phases: new Set(),
+    agents: new Set(),
+    prompts: new Set(),
+  };
+  const queues: Record<AppendKind, unknown[]> = { events: [], envelopes: [], gates: [] };
+
+  let flushing: Promise<void> | undefined;
+  let again = false;
   let backoffMs = backoffStartMs;
   let closed = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   if (opts.intervalMs !== 0) {
-    timer = setInterval(() => {
-      void flush();
-    }, opts.intervalMs ?? DEFAULT_INTERVAL_MS);
+    timer = setInterval(() => void flush(), opts.intervalMs ?? DEFAULT_INTERVAL_MS);
     timer.unref?.();
   }
 
-  function push(kind: QueueKind, row: unknown): void {
+  function upsert(kind: UpsertKind, key: string, row: Record<string, unknown>): void {
+    const merged = mergeDefined(state[kind].get(key), row);
+    merged.rev = ++rev;
+    state[kind].set(key, merged);
+    dirty[kind].add(key);
+  }
+
+  function append(kind: AppendKind, row: unknown): void {
     const queue = queues[kind];
     queue.push(row);
     if (queue.length > maxQueue) {
       queue.shift();
-      console.error(`[factory-tracer] ${kind} queue exceeded ${maxQueue}, dropped oldest row`);
+      console.error(`[factory-tracer] ${kind} queue exceeded ${maxQueue}, dropped the oldest row`);
     }
   }
 
-  function totalQueued(): number {
-    return Object.values(queues).reduce((sum, q) => sum + q.length, 0);
+  function pending(): number {
+    return (
+      Object.values(dirty).reduce((sum, keys) => sum + keys.size, 0) +
+      Object.values(queues).reduce((sum, rows) => sum + rows.length, 0)
+    );
   }
 
-  function drainBody(): { body: FactoryIngestBody; counts: Record<QueueKind, number> } | undefined {
-    const counts = {} as Record<QueueKind, number>;
-    const body: FactoryIngestBody = {};
-    let any = false;
-    for (const kind of Object.keys(queues) as QueueKind[]) {
-      const queue = queues[kind];
-      counts[kind] = queue.length;
-      if (queue.length > 0) {
-        (body as Record<string, unknown>)[kind] = queue;
-        any = true;
-      }
+  /** Takes one request's worth of rows out of the queues, and a way to put them back. */
+  function take(): { body: FactoryIngestBody; restore: () => void } | undefined {
+    const body: Record<string, unknown[]> = {};
+    const takenKeys: Array<[UpsertKind, string[]]> = [];
+    for (const kind of Object.keys(dirty) as UpsertKind[]) {
+      if (dirty[kind].size === 0) continue;
+      const keys = [...dirty[kind]];
+      dirty[kind].clear();
+      takenKeys.push([kind, keys]);
+      body[kind] = keys.map((key) => state[kind].get(key));
     }
-    return any ? { body, counts } : undefined;
-  }
-
-  function requeue(body: FactoryIngestBody): void {
-    for (const kind of Object.keys(queues) as QueueKind[]) {
-      const rows = (body as Record<string, unknown[] | undefined>)[kind];
-      if (!rows) continue;
-      queues[kind] = [...rows, ...queues[kind]];
+    const takenRows: Array<[AppendKind, unknown[]]> = [];
+    for (const kind of Object.keys(queues) as AppendKind[]) {
+      if (queues[kind].length === 0) continue;
+      const rows = queues[kind].splice(0, BATCH_LIMITS[kind]);
+      takenRows.push([kind, rows]);
+      body[kind] = rows;
     }
+    if (Object.keys(body).length === 0) return undefined;
+    return {
+      body: body as FactoryIngestBody,
+      restore: () => {
+        // A key updated since is already dirty with its newer state; re-marking it is harmless.
+        for (const [kind, keys] of takenKeys) for (const key of keys) dirty[kind].add(key);
+        for (const [kind, rows] of takenRows) queues[kind].unshift(...rows);
+      },
+    };
   }
 
-  async function flush(): Promise<void> {
-    if (flushing) return;
-    flushing = true;
-    try {
-      // Loop until the queue is empty or a send fails (leaving what failed queued for later).
-      for (;;) {
-        const drained = drainBody();
-        if (!drained) return;
-        // Rows are cleared from the live queues now; a failure requeues them (see catch below),
-        // preserving order relative to anything pushed while this send was in flight.
-        for (const kind of Object.keys(queues) as QueueKind[]) queues[kind] = [];
-
-        try {
-          const res = await fetchImpl(apiUrl, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(drained.body),
-          });
-          if (!res.ok) {
-            if (res.status >= 400 && res.status < 500) {
-              // A 4xx means the backend rejected these rows as malformed; retrying verbatim
-              // would just fail again, so they're dropped rather than requeued.
-              console.error(
-                `[factory-tracer] ingest rejected (${res.status}): dropping ${JSON.stringify(drained.counts)}`,
-              );
-              backoffMs = backoffStartMs;
-              continue;
-            }
-            throw new Error(`ingest failed with status ${res.status}`);
+  async function send(): Promise<void> {
+    for (;;) {
+      const batch = take();
+      if (!batch) return;
+      try {
+        const res = await fetchImpl(apiUrl, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(batch.body),
+        });
+        if (!res.ok) {
+          if (res.status >= 400 && res.status < 500) {
+            // The backend rejected these rows as malformed: resending them verbatim would only
+            // fail again, so they are dropped (the jsonl mirror still has the events).
+            const detail = await res.text().catch(() => "");
+            console.error(
+              `[factory-tracer] ingest rejected (${res.status}): ${detail.slice(0, 500)}`,
+            );
+            backoffMs = backoffStartMs;
+            continue;
           }
-          backoffMs = backoffStartMs;
-          // Sent successfully; loop again in case more was queued while awaiting fetch.
-        } catch (error) {
-          requeue(drained.body);
-          const message = error instanceof Error ? error.message : String(error);
-          console.error(`[factory-tracer] ingest error, will retry: ${message}`);
-          await sleep(backoffMs);
-          backoffMs = Math.min(backoffMs * 2, backoffMaxMs);
-          return;
+          throw new Error(`ingest failed with status ${res.status}`);
         }
+        backoffMs = backoffStartMs;
+      } catch (error) {
+        batch.restore();
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`[factory-tracer] ingest error, will retry: ${message}`);
+        await sleep(backoffMs);
+        backoffMs = Math.min(backoffMs * 2, backoffMaxMs);
+        return;
       }
-    } finally {
-      flushing = false;
     }
   }
 
-  function mirrorEvent(row: FactoryEventRow): void {
+  function flush(): Promise<void> {
+    if (flushing) {
+      // Rows queued while a send is in flight go out right after it, not a tick later.
+      again = true;
+      return flushing;
+    }
+    flushing = (async () => {
+      try {
+        do {
+          again = false;
+          await send();
+        } while (again);
+      } finally {
+        flushing = undefined;
+      }
+    })();
+    return flushing;
+  }
+
+  function mirror(row: FactoryEventRow): void {
     try {
       mkdirSync(dirname(opts.eventsLogPath), { recursive: true });
       appendFileSync(opts.eventsLogPath, `${JSON.stringify(row)}\n`);
@@ -196,38 +244,44 @@ export function createTracer(opts: CreateTracerOptions): FactoryTracer {
 
   return {
     run(row) {
-      push("runs", { ...row, adw_id: adwId, rev: nextRev() } satisfies FactoryRunRow);
+      upsert("runs", adwId, { ...row, adw_id: adwId });
     },
     phase(row) {
-      push("phases", { ...row, adw_id: adwId, rev: nextRev() } satisfies FactoryPhaseRow);
+      upsert("phases", row.phase_id, { ...row, adw_id: adwId });
     },
-    agent(row) {
-      push("agents", { ...row, adw_id: adwId, rev: nextRev() } satisfies FactoryAgentSessionRow);
+    agentSession(row) {
+      upsert("agents", row.agent, { ...row, adw_id: adwId });
+    },
+    prompt(row) {
+      const id = `${row.phase_id}:${row.agent}`;
+      upsert("prompts", id, { ...row, id, adw_id: adwId });
     },
     event(row) {
       const full: FactoryEventRow = {
         ...row,
-        id: `evt_${randomHex(6)}`,
+        event_id: `evt_${randomHex(6)}`,
         adw_id: adwId,
-        occurred_at: now().toISOString(),
+        started_at: row.started_at ?? now().toISOString(),
       };
-      push("events", full);
-      mirrorEvent(full);
+      append("events", full);
+      mirror(full);
+      if (URGENT_EVENTS.has(full.type) && timer) void flush();
+      return full.event_id;
     },
     envelope(row) {
-      push("envelopes", {
+      append("envelopes", {
         ...row,
-        id: `env_${randomHex(6)}`,
+        envelope_id: `env_${randomHex(6)}`,
         adw_id: adwId,
-        rev: nextRev(),
+        created_at: now().toISOString(),
       } satisfies FactoryEnvelopeRow);
     },
     gate(row) {
-      push("gates", {
+      append("gates", {
         ...row,
-        id: `gate_${randomHex(6)}`,
+        id: `${row.phase_id}:${row.gate}:${row.attempt ?? 1}`,
         adw_id: adwId,
-        rev: nextRev(),
+        created_at: now().toISOString(),
       } satisfies FactoryGateRow);
     },
     flush,
@@ -236,9 +290,9 @@ export function createTracer(opts: CreateTracerOptions): FactoryTracer {
       closed = true;
       if (timer) clearInterval(timer);
       const deadline = Date.now() + timeoutMs;
-      while (totalQueued() > 0 && Date.now() < deadline) {
+      while (pending() > 0 && Date.now() < deadline) {
         await flush();
-        if (totalQueued() > 0) await sleep(Math.min(100, Math.max(0, deadline - Date.now())));
+        if (pending() > 0) await sleep(Math.min(100, Math.max(0, deadline - Date.now())));
       }
     },
   };

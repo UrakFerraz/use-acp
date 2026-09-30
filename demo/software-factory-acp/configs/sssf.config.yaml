@@ -1,0 +1,104 @@
+# sssf.config.yaml — the factory's agent roster. One agent, one prompt, one purpose.
+#
+# Ported from super-simple-software-factory (branch `example`). Upstream runs every agent on the
+# `pi` coding agent with `provider/model` ids; here each agent runs on one of the demo's ACP
+# agents instead. `coding_agent` is that agent's id (claude | codex | opencode | agy), and
+# `model`/`thinking` are preferences matched against what the agent offers — one it doesn't offer
+# leaves it on its own default. Upstream's model routing, re-cast by provider:
+#   google/gemini-*  -> agy        openai/gpt-*  -> codex
+#   fireworks/kimi-* -> opencode   anthropic/*   -> claude
+defaults:
+  coding_agent: agy                # upstream default: google/gemini-3.6-flash
+  thinking: medium                 # off | minimal | low | medium | high | xhigh | max
+  harness_engineering: []
+  # Roster-wide allowlist; any agent may override with its own list. Over ACP the agent decides
+  # which tools it has, so this is recorded in the trace but not enforced -- `writes` is.
+  tools: [read, bash, edit, write, grep, find, ls]
+  # Off-limits to every agent that does not name them in its own `writes`. `tools` alone cannot
+  # protect these: bash runs `git checkout`, and write reaches any path. An agent must not be able
+  # to edit the machinery that decides whether its own work passed.
+  #
+  # `writes:` per agent says what it may change IN THE REPO. It never restricts the session
+  # runtime under data_dir -- context_handoff/, prompts, envelopes. `writes: []` means read-only
+  # with respect to the repo, not mute.
+  protected_files:
+    - demo/software-factory-acp/
+    - .factory/*.yaml
+    - .env
+    - .env.*
+  data_dir: .factory               # runtime home: {data_dir}/sessions/{adw_id}/{agent}/
+
+observability:
+  api: http://127.0.0.1:3010/api/factory/ingest   # the tracer POSTs here; the UI polls the backend
+  poll_ms: 500
+
+# Deterministic quality blocks (argv lists, never shell strings). Left out, the factory detects
+# them from the workspace's package.json scripts and lockfile.
+# quality:
+#   test: [pnpm, test, --run]
+#   lint: [pnpm, lint]
+#   typecheck: [pnpm, typecheck]
+#   build: [pnpm, build]
+
+# `color` is the hex the trace records for an agent. The Software Factory view draws the five
+# agents below in its own validated, theme-aware palette (demo/lib/factory-palette.ts); an agent
+# it doesn't know is drawn in the color given here.
+agents:
+  - name: planner
+    coding_agent: opencode         # upstream: fireworks/.../kimi-k3
+    thinking: high
+    color: "#d95926"
+    purpose: Turn a request into a plan the builder can implement without asking questions.
+    prompt_engineering:
+      system: ../prompts/planner/system.md
+      user: ../prompts/planner/user.md
+    writes:                        # the plan is the only thing it may leave in the repo
+      - specs/
+    tools: [read, grep, find, ls, bash, write]
+
+  - name: builder
+    color: "#3987e5"
+    purpose: Implement the plan exactly; report every changed file in the envelope.
+    prompt_engineering:
+      system: ../prompts/builder/system.md
+      user: ../prompts/builder/user.md
+    # No `writes` key: unrestricted, and the only agent that is. It still cannot touch
+    # defaults.protected_files -- the builder does not get to edit its own grader.
+    tools: [read, grep, find, ls, bash, edit, write]
+
+  - name: scout
+    color: "#9085e9"
+    purpose: Find and report where things live; change nothing.
+    prompt_engineering:
+      system: ../prompts/scout/system.md
+      user: ../prompts/scout/user.md
+    writes: []                     # read-only: its findings go to context_handoff/, not the repo
+    tools: [read, grep, find, ls, bash, write]
+
+  # No tester agent: running the suite is a known command, so it is a kind="code" phase over
+  # quality.ts.
+
+  - name: reviewer
+    coding_agent: codex            # upstream: openai/gpt-5.6-terra
+    thinking: high
+    color: "#c98500"
+    purpose: Confirm that what was built is what was asked for; change nothing.
+    prompt_engineering:
+      system: ../prompts/reviewer/system.md
+      user: ../prompts/reviewer/user.md
+    writes: []                     # a reviewer that cannot fix cannot quietly fix
+    tools: [read, grep, find, ls, bash, write]
+
+  - name: documenter
+    coding_agent: codex            # upstream: openai/gpt-5.6-luna
+    color: "#d55181"
+    purpose: Write up the change that was just made, from the diff; document only.
+    prompt_engineering:
+      system: ../prompts/documenter/system.md
+      user: ../prompts/documenter/user.md
+    writes:                        # documentation only -- a rule, not a line in a prompt
+      - app_docs/
+      - docs/
+      - "**/*.md"
+      - "*.md"
+    tools: [read, grep, find, ls, bash, write, edit]

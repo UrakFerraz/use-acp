@@ -20,195 +20,192 @@ function okResponse(): Response {
   return new Response(JSON.stringify({ ok: true }), { status: 200 });
 }
 
+function recordingFetch(responses: Array<() => Response | Promise<Response>> = []) {
+  const bodies: Array<Record<string, Array<Record<string, unknown>> | undefined>> = [];
+  const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    bodies.push(JSON.parse((init?.body as string) ?? "{}"));
+    const next = responses.shift();
+    return next ? next() : okResponse();
+  });
+  return { bodies, fetchImpl };
+}
+
+const quiet = { intervalMs: 0, backoffStartMs: 1, backoffMaxMs: 2 };
+const ISO = "2026-09-20T10:00:00.000Z";
+
 describe("createTracer", () => {
-  it("batches queued rows into a single POST matching FactoryIngestBody", async () => {
-    const calls: unknown[] = [];
-    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      calls.push(JSON.parse((init?.body as string) ?? "{}"));
-      return okResponse();
-    });
-    const tracer = createTracer({ adwId: "abc123", eventsLogPath, intervalMs: 0, fetchImpl });
+  it("batches every kind of row into one POST matching FactoryIngestBody", async () => {
+    const { bodies, fetchImpl } = recordingFetch();
+    const tracer = createTracer({ adwId: "abc123", eventsLogPath, fetchImpl, ...quiet });
 
-    tracer.run({ adw: "scout", status: "running", started_at: new Date().toISOString() });
+    tracer.run({ adw_name: "adw_scout", status: "running", started_at: ISO });
+    tracer.phase({ phase_id: "abc123_01_request", seq: 1, name: "request", kind: "engineer" });
+    tracer.agentSession({ agent: "scout", coding_agent: "claude" });
+    tracer.prompt({
+      phase_id: "abc123_02_scout",
+      agent: "scout",
+      system_prompt: "s",
+      user_prompt: "u",
+    });
+    tracer.event({ type: "phase_start", phase_id: "abc123_01_request" });
+    tracer.envelope({ phase_id: "p", agent: "scout", output_type: "ScoutOutput", valid: true });
+    tracer.gate({ phase_id: "p", gate: "artifacts_exist", attempt: 1, passed: true });
+
+    await tracer.flush();
+
+    expect(bodies).toHaveLength(1);
+    const body = bodies[0] ?? {};
+    expect(body.runs?.[0]).toMatchObject({ adw_id: "abc123", adw_name: "adw_scout" });
+    expect(body.phases?.[0]).toMatchObject({ phase_id: "abc123_01_request", adw_id: "abc123" });
+    expect(body.agents?.[0]).toMatchObject({ agent: "scout", adw_id: "abc123" });
+    expect(body.prompts?.[0]).toMatchObject({ id: "abc123_02_scout:scout" });
+    expect(body.events?.[0]?.event_id).toMatch(/^evt_/);
+    expect(body.envelopes?.[0]?.envelope_id).toMatch(/^env_/);
+    expect(body.gates?.[0]?.id).toBe("p:artifacts_exist:1");
+  });
+
+  it("coalesces a key's updates into its full latest state, with a newer rev", async () => {
+    const { bodies, fetchImpl } = recordingFetch();
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+
     tracer.phase({
-      id: "abc123_00_scout",
-      seq: 0,
-      name: "scout",
-      kind: "scout",
+      phase_id: "a_01_plan",
+      seq: 1,
+      name: "plan",
       status: "running",
+      started_at: ISO,
     });
-    tracer.event({ type: "run_start", payload: {} });
-
+    tracer.phase({ phase_id: "a_01_plan", attempt: 1 });
+    await tracer.flush();
+    // a later end-of-phase update that only says what changed still ships the start time
+    tracer.phase({ phase_id: "a_01_plan", status: "success", ended_at: ISO, error: undefined });
     await tracer.flush();
 
-    expect(calls).toHaveLength(1);
-    const body = calls[0] as Record<string, unknown[] | undefined>;
-    expect(body.runs).toHaveLength(1);
-    expect(body.phases).toHaveLength(1);
-    expect(body.events).toHaveLength(1);
-    expect(body.runs?.[0]).toMatchObject({ adw_id: "abc123", adw: "scout", rev: 1 });
+    expect(bodies[0]?.phases).toEqual([
+      expect.objectContaining({ status: "running", attempt: 1, rev: 2 }),
+    ]);
+    expect(bodies[1]?.phases).toEqual([
+      expect.objectContaining({
+        status: "success",
+        started_at: ISO,
+        name: "plan",
+        attempt: 1,
+        rev: 3,
+      }),
+    ]);
   });
 
-  it("assigns monotonically increasing rev per call and evt_/env_ ids", async () => {
-    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-      okResponse(),
-    );
-    const tracer = createTracer({ adwId: "abc", eventsLogPath, intervalMs: 0, fetchImpl });
-
-    tracer.run({ adw: "scout", status: "running", started_at: "2024-01-01T00:00:00.000Z" });
-    tracer.run({ adw: "scout", status: "success", started_at: "2024-01-01T00:00:00.000Z" });
-    tracer.event({ type: "log", payload: {} });
-    tracer.envelope({
-      phase_id: "p1",
-      role: "scout",
-      valid: true,
-      data: {},
-    });
-
+  it("sends nothing when nothing changed since the last flush", async () => {
+    const { fetchImpl } = recordingFetch();
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+    tracer.run({ status: "running" });
     await tracer.flush();
-    const body = JSON.parse((fetchImpl.mock.calls[0]?.[1] as RequestInit).body as string);
-    expect(body.runs.map((r: { rev: number }) => r.rev)).toEqual([1, 2]);
-    expect(body.events[0].id).toMatch(/^evt_[0-9a-f]{12}$/);
-    expect(body.envelopes[0].id).toMatch(/^env_[0-9a-f]{12}$/);
-  });
-
-  it("retries with backoff on a network rejection, keeping rows queued in order", async () => {
-    let attempt = 0;
-    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
-      attempt++;
-      if (attempt === 1) throw new Error("ECONNREFUSED");
-      return okResponse();
-    });
-    const tracer = createTracer({
-      adwId: "abc",
-      eventsLogPath,
-      intervalMs: 0,
-      fetchImpl,
-      backoffStartMs: 5,
-      backoffMaxMs: 20,
-    });
-
-    tracer.event({ type: "log", payload: { n: 1 } });
-    await tracer.flush(); // fails, requeues, sleeps briefly
+    await tracer.flush();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-
-    tracer.event({ type: "log", payload: { n: 2 } }); // queued alongside the retry
-    await tracer.flush(); // succeeds this time
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-
-    const body = JSON.parse((fetchImpl.mock.calls[1]?.[1] as RequestInit).body as string);
-    // The row that failed to send stays ahead of the one queued afterward
-    expect(body.events.map((e: { payload: { n: number } }) => e.payload.n)).toEqual([1, 2]);
   });
 
-  it("retries with backoff on a 5xx response", async () => {
-    let attempt = 0;
-    const fetchImpl = vi.fn(async () => {
-      attempt++;
-      return attempt === 1 ? new Response("boom", { status: 503 }) : okResponse();
-    });
+  it("stamps an event's started_at unless it carries its own span", async () => {
+    const { bodies, fetchImpl } = recordingFetch();
     const tracer = createTracer({
-      adwId: "abc",
+      adwId: "a",
       eventsLogPath,
-      intervalMs: 0,
       fetchImpl,
-      backoffStartMs: 5,
+      now: () => new Date(ISO),
+      ...quiet,
     });
-    tracer.event({ type: "log", payload: {} });
+    tracer.event({ type: "log" });
+    tracer.event({
+      type: "tool_call",
+      started_at: "2026-09-20T09:00:00.000Z",
+      ended_at: "2026-09-20T09:00:02.000Z",
+    });
     await tracer.flush();
+    expect(bodies[0]?.events?.map((e) => e.started_at)).toEqual([ISO, "2026-09-20T09:00:00.000Z"]);
+  });
+
+  it("keeps rows queued in order across a network failure and resends them", async () => {
+    const { bodies, fetchImpl } = recordingFetch([
+      () => {
+        throw new Error("ECONNREFUSED");
+      },
+    ]);
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+    tracer.event({ type: "log", name: "first" });
+    tracer.phase({ phase_id: "p", status: "running" });
     await tracer.flush();
+    tracer.event({ type: "log", name: "second" });
+    await tracer.flush();
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]?.events?.map((e) => e.name)).toEqual(["first", "second"]);
+    expect(bodies[1]?.phases).toHaveLength(1);
+  });
+
+  it("retries a 5xx but drops a 4xx the backend will never accept", async () => {
+    const { fetchImpl } = recordingFetch([
+      () => new Response("down", { status: 503 }),
+      () => new Response("bad", { status: 400 }),
+    ]);
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+    tracer.event({ type: "log" });
+    await tracer.flush(); // 503: kept
+    await tracer.flush(); // 400: dropped
+    await tracer.flush(); // nothing left
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it("drops rows on a 4xx response instead of retrying", async () => {
-    const fetchImpl = vi.fn(async () => new Response("bad", { status: 422 }));
-    const tracer = createTracer({ adwId: "abc", eventsLogPath, intervalMs: 0, fetchImpl });
-    tracer.event({ type: "log", payload: {} });
+  it("drops the oldest append-only row past maxQueue", async () => {
+    const { bodies, fetchImpl } = recordingFetch();
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, maxQueue: 2, ...quiet });
+    for (const name of ["a", "b", "c"]) tracer.event({ type: "log", name });
     await tracer.flush();
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-
-    // Nothing left queued to retry: a second flush sends nothing (no further fetch call)
-    await tracer.flush();
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(bodies[0]?.events?.map((e) => e.name)).toEqual(["b", "c"]);
   });
 
-  it("drops the oldest row once a queue exceeds maxQueue", async () => {
-    const fetchImpl = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-      okResponse(),
-    );
-    const tracer = createTracer({
-      adwId: "abc",
-      eventsLogPath,
-      intervalMs: 0,
-      fetchImpl,
-      maxQueue: 2,
-    });
-    tracer.event({ type: "log", message: "1", payload: {} });
-    tracer.event({ type: "log", message: "2", payload: {} });
-    tracer.event({ type: "log", message: "3", payload: {} });
+  it("splits events past the ingest route's 500-row cap across requests", async () => {
+    const { bodies, fetchImpl } = recordingFetch();
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+    for (let i = 0; i < 501; i++) tracer.event({ type: "log" });
     await tracer.flush();
-    const body = JSON.parse((fetchImpl.mock.calls[0]?.[1] as RequestInit).body as string);
-    expect(body.events.map((e: { message: string }) => e.message)).toEqual(["2", "3"]);
+    expect(bodies.map((b) => b.events?.length)).toEqual([500, 1]);
   });
 
   it("never throws into the caller even when fetch always rejects", async () => {
     const fetchImpl = vi.fn(async () => {
-      throw new Error("network down");
+      throw new Error("down");
     });
-    const tracer = createTracer({
-      adwId: "abc",
-      eventsLogPath,
-      intervalMs: 0,
-      fetchImpl,
-      backoffStartMs: 1,
-    });
-    tracer.event({ type: "log", payload: {} });
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+    expect(() => tracer.event({ type: "log" })).not.toThrow();
     await expect(tracer.flush()).resolves.toBeUndefined();
-    await expect(tracer.close(50)).resolves.toBeUndefined();
   });
 
-  it("mirrors every event to events.jsonl regardless of the backend's health", async () => {
+  it("mirrors every event to events.jsonl regardless of the backend's health", () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error("down");
     });
-    const tracer = createTracer({
-      adwId: "abc",
-      eventsLogPath,
-      intervalMs: 0,
-      fetchImpl,
-      backoffStartMs: 1,
-    });
-    tracer.event({ type: "log", message: "first", payload: {} });
-    tracer.event({ type: "log", message: "second", payload: {} });
-
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+    tracer.event({ type: "log", name: "one" });
+    tracer.event({ type: "error", name: "two" });
     const lines = readFileSync(eventsLogPath, "utf8").trim().split("\n");
-    expect(lines).toHaveLength(2);
-    expect(JSON.parse(lines[0] ?? "").message).toBe("first");
-    expect(JSON.parse(lines[1] ?? "").message).toBe("second");
+    expect(lines.map((l) => JSON.parse(l).name)).toEqual(["one", "two"]);
   });
 
-  it("close() flushes within its timeout even if the backend never recovers", async () => {
+  it("close() gives up at its deadline when the backend never recovers", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error("down");
     });
-    const tracer = createTracer({
-      adwId: "abc",
-      eventsLogPath,
-      intervalMs: 0,
-      fetchImpl,
-      backoffStartMs: 5,
-    });
-    tracer.event({ type: "log", payload: {} });
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+    tracer.event({ type: "log" });
     const started = Date.now();
-    await tracer.close(60);
-    expect(Date.now() - started).toBeLessThan(500);
+    await tracer.close(50);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
-  it("close() flushes queued rows once the backend is healthy", async () => {
-    const fetchImpl = vi.fn(async () => okResponse());
-    const tracer = createTracer({ adwId: "abc", eventsLogPath, intervalMs: 0, fetchImpl });
-    tracer.run({ adw: "scout", status: "success", started_at: "2024-01-01T00:00:00.000Z" });
-    await tracer.close(1000);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  it("close() flushes what is queued", async () => {
+    const { bodies, fetchImpl } = recordingFetch();
+    const tracer = createTracer({ adwId: "a", eventsLogPath, fetchImpl, ...quiet });
+    tracer.run({ status: "success" });
+    await tracer.close();
+    expect(bodies).toHaveLength(1);
   });
 });
