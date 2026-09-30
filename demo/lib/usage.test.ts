@@ -11,6 +11,7 @@ import {
   formatDuration,
   formatTokenCount,
   globalMetrics,
+  type SessionAggregates,
   sessionAggregates,
   usageReporting,
 } from "./usage.js";
@@ -210,31 +211,63 @@ describe("globalMetrics", () => {
     expect(m.costsByCurrency).toEqual({ USD: 1, EUR: 2 });
   });
 
-  it("reports no context percentage when no agent reported a window", () => {
+  it("counts no window near its limit when no agent reported a window", () => {
     // every agent in the room is agy or opencode
     const stats = rows([[session("s1")], { [sid("s1")]: window(18_000, 0) }, {}]);
-    expect(globalMetrics(stats).maxContextPercent).toBeNull();
+    expect(globalMetrics(stats)).toMatchObject({ contextsTotal: 1, contextsNearLimit: 0 });
   });
 
-  it("takes the fullest window across sessions", () => {
+  it("counts the sessions whose fullest window is critical", () => {
     const stats = rows(
       [[session("s1")], { [sid("s1")]: window(20, 100) }, {}],
       [[session("s2")], { [sid("s2")]: window(90, 100) }, {}],
     );
-    expect(globalMetrics(stats).maxContextPercent).toBe(90);
+    expect(globalMetrics(stats)).toMatchObject({ contextsTotal: 2, contextsNearLimit: 1 });
   });
 
-  it("reports cache efficiency as the cached share of input", () => {
+  it("a team session counts every window, and its fullest one, from the server", () => {
+    const [team] = rows([[session("s1")], { [sid("s1")]: window(10, 100) }, {}]);
+    const stats = [{ ...(team as SessionAggregates), contexts: 3, peakContextPercent: 85 }];
+    expect(globalMetrics(stats)).toMatchObject({ contextsTotal: 3, contextsNearLimit: 1 });
+  });
+
+  it("given every window's view, counts the windows themselves", () => {
+    const stats = rows([[session("s1")], {}, {}]);
+    const m = globalMetrics(stats, [
+      { percent: 95 },
+      { percent: 81 },
+      { percent: 10 },
+      { percent: null },
+    ]);
+    expect(m).toMatchObject({ contextsTotal: 4, contextsNearLimit: 2 });
+  });
+
+  it("estimates the cache hit rate from input + cached reads when offline, and says so", () => {
     const stats = rows([
       [session("s1")],
       {},
       { [sid("s1")]: [turn({ inputTokens: 300, cachedReadTokens: 100 })] },
     ]);
-    expect(globalMetrics(stats).cacheEfficiency).toBe(25);
+    expect(globalMetrics(stats)).toMatchObject({
+      promptTokens: 400,
+      cacheHitRate: 25,
+      cacheEstimated: true,
+    });
   });
 
-  it("is zero, not NaN, when nothing has been read or cached", () => {
-    expect(globalMetrics([]).cacheEfficiency).toBe(0);
+  it("takes the server's prompt tokens, which know the vendor", () => {
+    const [openai] = rows([
+      [session("s1", "codex")],
+      {},
+      { [sid("s1")]: [turn({ inputTokens: 100, cachedReadTokens: 25 })] },
+    ]);
+    // OpenAI's input already holds the cached reads: the prompt was 100, not 125
+    const m = globalMetrics([{ ...(openai as SessionAggregates), promptTokens: 100 }]);
+    expect(m).toMatchObject({ promptTokens: 100, cacheHitRate: 25, cacheEstimated: false });
+  });
+
+  it("has no rate, rather than NaN, when nothing was prompted", () => {
+    expect(globalMetrics([]).cacheHitRate).toBeNull();
     expect(globalMetrics([]).totalCost).toBeNull();
     expect(globalMetrics([]).activeSessionsCount).toBe(0);
   });

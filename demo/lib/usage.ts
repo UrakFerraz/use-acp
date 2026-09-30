@@ -152,6 +152,18 @@ export interface SessionAggregates extends AggregatedUsage {
   hasUsage: boolean;
   /** Client-side timing, which every agent has whether or not it reports tokens */
   latency: LatencyStats;
+  /**
+   * From the server only: the cache hit rate's denominator, which depends on the vendor (see
+   * migration 004's observability_spend). Absent when the numbers come from this tab alone.
+   */
+  promptTokens?: number;
+  /** Context windows the session spans: its own plus team members' and factory agents' */
+  contexts?: number;
+  /** The fullest of those windows (each at its latest snapshot), 0-100 */
+  peakContextPercent?: number | null;
+  harness?: string;
+  vendor?: string | null;
+  effort?: string | null;
 }
 
 /**
@@ -200,10 +212,20 @@ export interface GlobalMetrics extends AggregatedUsage {
   costsByCurrency: Record<string, number>;
   /** The single total when every session reported one currency, `null` when they disagree */
   totalCost: Cost | null;
-  /** The fullest context window seen, or `null` when no agent reported one */
-  maxContextPercent: number | null;
-  /** Share of input that came from cache, 0-100 */
-  cacheEfficiency: number;
+  /** Context windows across the sessions (a team session has several) */
+  contextsTotal: number;
+  /** Of those, the ones at the critical level of `contextLevel` */
+  contextsNearLimit: number;
+  /** The hit rate's denominator: prompt tokens, cached or not */
+  promptTokens: number;
+  /** Cached reads as a share of prompt tokens, 0-100; null when nothing was prompted */
+  cacheHitRate: number | null;
+  /**
+   * The rate is partly this tab's own estimate (input + cached reads), which is right for
+   * Anthropic's accounting and not for vendors whose input already includes the cache. The
+   * server's figure knows the vendor; the tab's does not.
+   */
+  cacheEstimated: boolean;
   activeSessionsCount: number;
   /** Median turn latency across every session that has finished one */
   medianLatencyMs: number | null;
@@ -211,11 +233,21 @@ export interface GlobalMetrics extends AggregatedUsage {
   errors: number;
 }
 
-export function globalMetrics(stats: SessionAggregates[]): GlobalMetrics {
+/**
+ * One set of KPIs over the sessions shown. `contexts`, when the caller has every window's view,
+ * counts near-limit windows exactly; without it each session counts by its fullest window.
+ */
+export function globalMetrics(
+  stats: SessionAggregates[],
+  contexts?: Array<{ percent: number | null }>,
+): GlobalMetrics {
   const totals = { ...EMPTY_USAGE };
   const costsByCurrency: Record<string, number> = {};
-  let maxContextPercent: number | null = null;
   let activeSessionsCount = 0;
+  let sessionWindows = 0;
+  let sessionsNearLimit = 0;
+  let promptTokens = 0;
+  let cacheEstimated = false;
 
   for (const s of stats) {
     totals.inputTokens += s.inputTokens;
@@ -225,16 +257,24 @@ export function globalMetrics(stats: SessionAggregates[]): GlobalMetrics {
     totals.cachedWriteTokens += s.cachedWriteTokens;
     totals.totalTokens += s.totalTokens;
 
+    if (s.promptTokens !== undefined) {
+      promptTokens += s.promptTokens;
+    } else {
+      const estimate = s.inputTokens + s.cachedReadTokens;
+      promptTokens += estimate;
+      if (estimate > 0) cacheEstimated = true;
+    }
+
     if (s.cost && Number.isFinite(s.cost.amount)) {
       const currency = s.cost.currency || "USD";
       costsByCurrency[currency] = (costsByCurrency[currency] ?? 0) + s.cost.amount;
     }
 
-    if (s.contextPercent !== null) {
-      maxContextPercent = Math.max(maxContextPercent ?? 0, s.contextPercent);
-    }
-
-    if (s.hasUsage || s.latency.turns > 0) activeSessionsCount += 1;
+    const active = s.hasUsage || s.latency.turns > 0;
+    if (active) activeSessionsCount += 1;
+    sessionWindows += s.contexts ?? (active ? 1 : 0);
+    const fullest = s.peakContextPercent ?? s.contextPercent;
+    if (fullest !== null && contextLevel(fullest) === "critical") sessionsNearLimit += 1;
   }
 
   // Median of medians, not of every turn: a chatty session should not outvote a quiet one.
@@ -250,8 +290,6 @@ export function globalMetrics(stats: SessionAggregates[]): GlobalMetrics {
   const currencies = Object.keys(costsByCurrency);
   const soleCurrency = currencies.length === 1 ? currencies[0] : undefined;
 
-  const cacheInput = totals.inputTokens + totals.cachedReadTokens;
-
   return {
     ...totals,
     costsByCurrency,
@@ -259,8 +297,14 @@ export function globalMetrics(stats: SessionAggregates[]): GlobalMetrics {
       soleCurrency !== undefined
         ? { amount: costsByCurrency[soleCurrency] as number, currency: soleCurrency }
         : null,
-    maxContextPercent,
-    cacheEfficiency: cacheInput > 0 ? Math.round((totals.cachedReadTokens / cacheInput) * 100) : 0,
+    contextsTotal: contexts ? contexts.length : sessionWindows,
+    contextsNearLimit: contexts
+      ? contexts.filter((c) => c.percent !== null && contextLevel(c.percent) === "critical").length
+      : sessionsNearLimit,
+    promptTokens,
+    cacheHitRate:
+      promptTokens > 0 ? Math.round((totals.cachedReadTokens / promptTokens) * 100) : null,
+    cacheEstimated,
     activeSessionsCount,
     medianLatencyMs,
     toolCalls: stats.reduce((sum, s) => sum + s.latency.toolCalls, 0),

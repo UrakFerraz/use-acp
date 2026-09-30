@@ -281,6 +281,20 @@ describe("createObservabilityClient", () => {
     ]);
   });
 
+  test("reads a session's contexts, and a context's timeline by its escaped id", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({}));
+    const client = createObservabilityClient({ fetchImpl: fetchMock });
+    await client.contexts({ sessionId: "s1", harness: "teams", vendor: "", limit: 20 });
+    await client.contextTimeline("s1:geo/1", { limit: 100, after: "cur" });
+    await client.contextTimeline("s1");
+
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      "/api/observability/contexts?sessionId=s1&harness=teams&limit=20",
+      "/api/observability/contexts/s1%3Ageo%2F1/timeline?limit=100&after=cur",
+      "/api/observability/contexts/s1/timeline",
+    ]);
+  });
+
   test("a non-2xx response rejects with its status", async () => {
     const client = createObservabilityClient({
       fetchImpl: vi.fn<typeof fetch>(async () => json({ error: "internal_error" }, 500)),

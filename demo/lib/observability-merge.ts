@@ -57,7 +57,25 @@ export function aggregateFromRollup(
     cost: rollup.cost,
     hasUsage: rollup.hasUsage,
     latency: { ...rollup.latency },
+    promptTokens: rollup.promptTokens,
+    contexts: rollup.contexts,
+    peakContextPercent: rollup.peakContextPercent,
+    harness: rollup.harness ?? undefined,
+    vendor: rollup.vendor,
+    effort: rollup.effort,
   };
+}
+
+/**
+ * The prompt tokens a row adds, by the rule of migration 004's observability_spend: OpenAI's
+ * input already includes its cached reads (an assumption about codex-acp's mapping), everyone
+ * else's does not.
+ */
+export function promptTokensOf(
+  vendor: string | null | undefined,
+  row: { input: number; cachedRead: number; cachedWrite: number },
+): number {
+  return vendor === "openai" ? row.input : row.input + row.cachedRead + row.cachedWrite;
 }
 
 function emptyAggregate(
@@ -146,6 +164,14 @@ export function overlayPending(
       agg.cachedWriteTokens += row.cached_write_tokens ?? 0;
       agg.totalTokens += row.total_tokens ?? 0;
       if (row.total_tokens !== null) agg.hasUsage = true;
+      // A session the server has never seen has no server figure to add to: it stays an estimate
+      if (agg.promptTokens !== undefined) {
+        agg.promptTokens += promptTokensOf(row.vendor ?? agg.vendor, {
+          input: row.input_tokens ?? 0,
+          cachedRead: row.cached_read_tokens ?? 0,
+          cachedWrite: row.cached_write_tokens ?? 0,
+        });
+      }
       if (row.kind === "agent_turn") continue;
 
       agg.turnsCount += 1;
@@ -299,7 +325,7 @@ export interface TurnRow {
   error: string | null;
   interrupted: boolean;
   /** An Agents Teams turn's members. Their tokens are inside `usage`, not extra. */
-  teammates: ChildTurnView[];
+  children: ChildTurnView[];
 }
 
 /**
@@ -310,7 +336,7 @@ export interface TurnRow {
 export function turnRows(
   turnUsages: TurnUsage[],
   turnTimings: TurnTiming[],
-  teammates: Record<string, ChildTurnView[]> = {},
+  children: Record<string, ChildTurnView[]> = {},
 ): TurnRow[] {
   const usageById = new Map(turnUsages.map((u) => [u.id, u]));
   const seen = new Set<string>();
@@ -328,7 +354,7 @@ export function turnRows(
       stopReason: timing.stopReason ?? usage?.stopReason ?? null,
       error: timing.error ?? null,
       interrupted: timing.interrupted ?? false,
-      teammates: teammates[timing.id] ?? [],
+      children: children[timing.id] ?? [],
     });
   }
   // Usage with no timing to pair it with (an id that was never a turn): still worth showing
@@ -343,14 +369,14 @@ export function turnRows(
       stopReason: usage.stopReason ?? null,
       error: null,
       interrupted: false,
-      teammates: teammates[usage.id] ?? [],
+      children: children[usage.id] ?? [],
     });
   }
   return rows.sort((a, b) => a.timestamp - b.timestamp);
 }
 
 /** A team turn's members by the id of the turn they belong to, for the inspector's sub-rows. */
-export function teammatesByTurn(turns: TurnView[]): Record<string, ChildTurnView[]> {
+export function childrenByTurn(turns: TurnView[]): Record<string, ChildTurnView[]> {
   const byTurn: Record<string, ChildTurnView[]> = {};
   for (const turn of turns) {
     if (turn.children.length > 0) byTurn[turn.id] = turn.children;

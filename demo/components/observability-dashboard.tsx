@@ -38,15 +38,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { Session } from "@/lib/agents";
 import {
   aggregateFromRollup,
+  childrenByTurn,
   mergeSessionView,
   overlayPending,
   type TurnRow,
-  teammatesByTurn,
   turnRows,
   withKnownSessions,
 } from "@/lib/observability-merge";
 import {
-  contextLevel,
   formatAgo,
   formatCost,
   formatDuration,
@@ -72,12 +71,6 @@ interface ObservabilityDashboardProps {
   onSelectSession: (sessionId: string) => void;
   onBackToChat: () => void;
 }
-
-const LEVEL_BAR = {
-  ok: "bg-success",
-  warn: "bg-warning",
-  critical: "bg-destructive",
-} as const;
 
 const tokens = (value: number | undefined) => (value === undefined ? "—" : formatTokenCount(value));
 
@@ -130,7 +123,7 @@ function TurnInspectorRow({ turn, index }: { turn: TurnRow; index: number }) {
           )}
         </td>
       </tr>
-      {turn.teammates.map((member) => (
+      {turn.children.map((member) => (
         <tr key={member.id} className="border-b bg-muted/20 text-muted-foreground last:border-b-0">
           <td />
           <td className="px-4 py-1.5" colSpan={2}>
@@ -399,7 +392,7 @@ export function ObservabilityDashboard({
     return turnRows(
       view.turnUsages,
       view.turnTimings,
-      teammatesByTurn(sessionHistory.history?.turns ?? []),
+      childrenByTurn(sessionHistory.history?.turns ?? []),
     );
   }, [inspectedSessionId, sessionHistory.history, sessionUsageMap, turnUsagesMap, turnTimingsMap]);
 
@@ -588,31 +581,17 @@ export function ObservabilityDashboard({
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <CardTitle className="text-xs font-medium text-muted-foreground sm:text-sm">
-                  Peak Context
+                  Contexts
                 </CardTitle>
                 <Layers className="size-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
                 <div className="text-xl font-bold tabular-nums sm:text-2xl">
-                  {globalMetrics.maxContextPercent === null
-                    ? "—"
-                    : `${globalMetrics.maxContextPercent}%`}
+                  {globalMetrics.contextsTotal}
                 </div>
-                {globalMetrics.maxContextPercent === null ? (
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    No agent reported a context window
-                  </p>
-                ) : (
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                    <div
-                      className={cn(
-                        "h-full rounded-full transition-all",
-                        LEVEL_BAR[contextLevel(globalMetrics.maxContextPercent)],
-                      )}
-                      style={{ width: `${Math.min(globalMetrics.maxContextPercent, 100)}%` }}
-                    />
-                  </div>
-                )}
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {globalMetrics.contextsNearLimit} near the limit
+                </p>
               </CardContent>
             </Card>
 
@@ -637,13 +616,14 @@ export function ObservabilityDashboard({
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <CardTitle className="text-xs font-medium text-muted-foreground sm:text-sm">
-                  Cache Efficiency
+                  Cache Hit Rate
                 </CardTitle>
                 <Database className="size-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
                 <div className="text-xl font-bold tabular-nums sm:text-2xl">
-                  {globalMetrics.cacheEfficiency}%
+                  {globalMetrics.cacheHitRate === null ? "—" : `${globalMetrics.cacheHitRate}%`}
+                  {globalMetrics.cacheEstimated && " (est.)"}
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   {formatTokenCount(globalMetrics.cachedReadTokens)} cached read

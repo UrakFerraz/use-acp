@@ -109,6 +109,12 @@ describe("aggregateFromRollup", () => {
       cost: { amount: 0.3, currency: "USD" },
       hasUsage: true,
       latency: { turns: 2, medianMs: 2000, toolCalls: 3, errors: 1 },
+      promptTokens: 0,
+      contexts: 1,
+      peakContextPercent: null,
+      harness: "direct",
+      vendor: "anthropic",
+      effort: null,
     });
   });
 
@@ -256,6 +262,24 @@ describe("overlayPending", () => {
     expect(agg?.inputTokens).toBe(22);
     expect(agg?.turnsCount).toBe(2);
     expect(agg?.latency.turns).toBe(2);
+  });
+
+  test("adds a pending turn's prompt tokens by the session's vendor", () => {
+    const tokens = { input_tokens: 10, cached_read_tokens: 30, cached_write_tokens: 5 };
+    const [first] = base();
+    const [anthropic] = overlayPending([{ ...first, promptTokens: 100 } as never], [row(tokens)]);
+    expect(anthropic?.promptTokens).toBe(145);
+    const [openai] = overlayPending(
+      [{ ...first, promptTokens: 100, vendor: "openai" } as never],
+      [row(tokens)],
+    );
+    expect(openai?.promptTokens).toBe(110);
+    // Offline: no server figure to add to, so it stays an estimate
+    const [offline] = overlayPending(
+      [{ ...first, promptTokens: undefined } as never],
+      [row(tokens)],
+    );
+    expect(offline?.promptTokens).toBeUndefined();
   });
 
   test("a child context's snapshot is not the session's window", () => {
@@ -596,15 +620,15 @@ describe("turnRows", () => {
     ]);
   });
 
-  test("carries errors, interruptions and teammates", () => {
-    const teammates = { a: [{ id: "a:geo", agentId: "claude" } as never] };
+  test("carries errors, interruptions and a team turn's members", () => {
+    const children = { a: [{ id: "a:geo", agentId: "claude" } as never] };
     const [row] = turnRows(
       [],
       [timing("a", 1, { error: "boom", interrupted: true, stopReason: undefined })],
-      teammates,
+      children,
     );
     expect(row).toMatchObject({ error: "boom", interrupted: true, stopReason: null });
-    expect(row?.teammates).toHaveLength(1);
+    expect(row?.children).toHaveLength(1);
   });
 
   test("orders rows by time", () => {

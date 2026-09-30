@@ -1,4 +1,7 @@
 import type {
+  ContextKind,
+  ContextsResponse,
+  ContextTimelineResponse,
   FiltersResponse,
   GroupBy,
   SessionsResponse,
@@ -38,6 +41,11 @@ export interface ObservabilityFilters {
   agentId?: string;
   model?: string;
   sessionId?: string;
+  harness?: string;
+  vendor?: string;
+  effort?: string;
+  contextId?: string;
+  contextKind?: ContextKind;
 }
 
 export class ObservabilityApiError extends Error {
@@ -69,6 +77,17 @@ export interface ObservabilityClient {
     signal?: AbortSignal,
   ): Promise<TurnsResponse>;
   filters(signal?: AbortSignal): Promise<FiltersResponse>;
+  /** One view per context window matching the filters; typically `{ sessionId }` */
+  contexts(
+    filters?: ObservabilityFilters & { limit?: number },
+    signal?: AbortSignal,
+  ): Promise<ContextsResponse>;
+  /** A context's snapshots and turns, oldest first; pass `nextCursor` as `after` for more */
+  contextTimeline(
+    contextId: string,
+    page?: { limit?: number; after?: string },
+    signal?: AbortSignal,
+  ): Promise<ContextTimelineResponse>;
 }
 
 function queryString(params: Record<string, string | number | undefined>): string {
@@ -104,6 +123,9 @@ export function createObservabilityClient(
     sessions: (filters = {}, signal) => get(`/sessions${queryString({ ...filters })}`, signal),
     turns: (filters = {}, signal) => get(`/turns${queryString({ ...filters })}`, signal),
     filters: (signal) => get("/filters", signal),
+    contexts: (filters = {}, signal) => get(`/contexts${queryString({ ...filters })}`, signal),
+    contextTimeline: (contextId, page = {}, signal) =>
+      get(`/contexts/${encodeURIComponent(contextId)}/timeline${queryString(page)}`, signal),
   };
 }
 
