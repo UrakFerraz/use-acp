@@ -20,7 +20,11 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
 
   test("creates the observability table and its indexes", async () => {
     const applied = await migrate(db);
-    expect(applied).toEqual(["001_observability_events.sql", "002_factory.sql"]);
+    expect(applied).toEqual([
+      "001_observability_events.sql",
+      "002_factory.sql",
+      "003_factory_v2.sql",
+    ]);
 
     const columns = await db.query(
       `SELECT column_name FROM information_schema.columns

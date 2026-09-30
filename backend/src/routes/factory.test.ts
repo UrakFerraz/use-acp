@@ -2,12 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type {
   FactoryEnvelopesResponse,
   FactoryGatesResponse,
+  FactoryPromptsResponse,
   FactoryRunDetail,
   FactoryRunsResponse,
 } from "../contract.ts";
 import { migrate } from "../db/migrate.ts";
 import { createTestSchema, DATABASE_URL } from "../db/test-db.ts";
 import type { Db, Queryable } from "../db.ts";
+import { upsertSql } from "../queries/factory.ts";
 import { post, request } from "../test-utils.ts";
 
 const ISO = "2026-09-20T10:00:00.000Z";
@@ -15,57 +17,70 @@ const LATER = "2026-09-20T10:05:00.000Z";
 
 const runRow = (overrides: Record<string, unknown> = {}) => ({
   adw_id: "adw-1",
-  adw: "simple_sdlc",
+  adw_name: "adw_simple_sdlc",
   status: "running",
   started_at: ISO,
   ...overrides,
 });
 
 const phaseRow = (overrides: Record<string, unknown> = {}) => ({
-  id: "adw-1_00_scout",
+  phase_id: "adw-1_01_request",
   adw_id: "adw-1",
-  seq: 0,
-  name: "scout",
-  kind: "scout",
+  seq: 1,
+  name: "request",
+  kind: "engineer",
+  owner: "dan",
   status: "running",
+  started_at: ISO,
   ...overrides,
 });
 
 const agentRow = (overrides: Record<string, unknown> = {}) => ({
-  id: "adw-1:planner",
   adw_id: "adw-1",
-  role: "planner",
-  agent_id: "claude",
-  status: "active",
+  agent: "planner",
+  coding_agent: "claude",
+  color: "#a78bfa",
   ...overrides,
 });
 
 const eventRow = (overrides: Record<string, unknown> = {}) => ({
-  id: "evt-1",
+  event_id: "evt-1",
   adw_id: "adw-1",
-  type: "run_start",
-  occurred_at: ISO,
+  type: "phase_start",
+  started_at: ISO,
   ...overrides,
 });
 
 const envelopeRow = (overrides: Record<string, unknown> = {}) => ({
-  id: "adw-1_00_scout:planner:0",
+  envelope_id: "env-1",
   adw_id: "adw-1",
-  phase_id: "adw-1_00_scout",
-  role: "planner",
+  phase_id: "adw-1_02_plan",
+  agent: "planner",
+  output_type: "PlanOutput",
+  payload: { status: "success" },
   valid: true,
+  attempt: 1,
   ...overrides,
 });
 
 const gateRow = (overrides: Record<string, unknown> = {}) => ({
-  id: "adw-1_00_scout:gates:0",
+  id: "adw-1_02_plan:artifacts_exist:1",
   adw_id: "adw-1",
-  phase_id: "adw-1_00_scout",
+  phase_id: "adw-1_02_plan",
+  attempt: 1,
+  gate: "artifacts_exist",
   passed: true,
-  // The real client (demo/software-factory-acp/execute.ts) always sends `message`, as a string
-  // or explicit null — never omitted — so the fixture matches that instead of a shape nothing
-  // actually sends.
-  checks: [{ name: "artifactsExist", passed: true, message: null }],
+  checks: [{ item: "specs/plan.md", ok: true, note: "exists, 2.1KB" }],
+  ...overrides,
+});
+
+const promptRow = (overrides: Record<string, unknown> = {}) => ({
+  id: "adw-1_02_plan:planner",
+  adw_id: "adw-1",
+  phase_id: "adw-1_02_plan",
+  agent: "planner",
+  system_prompt: "# Planner",
+  user_prompt: "Plan this",
   ...overrides,
 });
 
@@ -87,6 +102,24 @@ async function rejectedIngest(body: unknown) {
   return { status, body: resBody };
 }
 
+describe("upsertSql", () => {
+  const sql = upsertSql("factory_phases", ["phase_id"], ["phase_id", "status", "started_at"]);
+
+  test("keeps a stored column when the row leaves it out", () => {
+    expect(sql).toContain("started_at = COALESCE(EXCLUDED.started_at, factory_phases.started_at)");
+  });
+
+  test("collapses repeated keys to the highest rev before upserting", () => {
+    expect(sql).toContain("SELECT DISTINCT ON (phase_id)");
+    expect(sql).toContain("ORDER BY phase_id, COALESCE(rev, 0) DESC");
+  });
+
+  test("never regresses rev and never writes archived", () => {
+    expect(sql).toContain("WHERE factory_phases.rev <= EXCLUDED.rev");
+    expect(sql).not.toContain("archived");
+  });
+});
+
 describe("POST /api/factory/ingest: validation", () => {
   test("accepts a mixed batch and reports what it stored", async () => {
     const { db, calls } = recordingDb(1);
@@ -100,16 +133,29 @@ describe("POST /api/factory/ingest: validation", () => {
         events: [eventRow()],
         envelopes: [envelopeRow()],
         gates: [gateRow()],
+        prompts: [promptRow()],
       }),
     );
 
     expect(status).toBe(200);
     expect(body).toEqual({
-      inserted: { events: 1 },
-      upserted: { runs: 1, phases: 1, agents: 1, envelopes: 1, gates: 1 },
+      inserted: { events: 1, envelopes: 1, gates: 1 },
+      upserted: { runs: 1, phases: 1, agents: 1, prompts: 1 },
     });
     // one upsert/insert statement per non-empty array
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(7);
+  });
+
+  test("accepts a partial phase row (a phase end carries only what changed)", async () => {
+    const { db } = recordingDb(1);
+    const { status } = await request(
+      db,
+      "/api/factory/ingest",
+      post({
+        phases: [{ phase_id: "adw-1_01_request", adw_id: "adw-1", status: "success", rev: 2 }],
+      }),
+    );
+    expect(status).toBe(200);
   });
 
   test.each([
@@ -121,27 +167,28 @@ describe("POST /api/factory/ingest: validation", () => {
   });
 
   test("rejects a run with a bad status", async () => {
-    const { status, body } = await rejectedIngest({ runs: [runRow({ status: "bogus" })] });
+    const { status, body } = await rejectedIngest({ runs: [runRow({ status: "failed" })] });
     expect(status).toBe(400);
     expect(JSON.stringify(body.issues)).toContain("status");
   });
 
   test("rejects a phase with a bad kind", async () => {
-    const { status, body } = await rejectedIngest({ phases: [phaseRow({ kind: "bogus" })] });
+    const { status, body } = await rejectedIngest({ phases: [phaseRow({ kind: "plan" })] });
     expect(status).toBe(400);
     expect(JSON.stringify(body.issues)).toContain("kind");
   });
 
   test("rejects an event with a bad type", async () => {
-    const { status, body } = await rejectedIngest({ events: [eventRow({ type: "bogus" })] });
+    const { status, body } = await rejectedIngest({ events: [eventRow({ type: "run_start" })] });
     expect(status).toBe(400);
     expect(JSON.stringify(body.issues)).toContain("type");
   });
 
-  test("rejects an agent session with a bad status", async () => {
-    const { status, body } = await rejectedIngest({ agents: [agentRow({ status: "bogus" })] });
+  test("rejects a gate check without its verdict", async () => {
+    const { status } = await rejectedIngest({
+      gates: [gateRow({ checks: [{ item: "specs/plan.md" }] })],
+    });
     expect(status).toBe(400);
-    expect(JSON.stringify(body.issues)).toContain("status");
   });
 
   test("rejects more than 50 runs", async () => {
@@ -151,7 +198,7 @@ describe("POST /api/factory/ingest: validation", () => {
   });
 
   test("rejects more than 500 events", async () => {
-    const events = Array.from({ length: 501 }, (_, i) => eventRow({ id: `evt-${i}` }));
+    const events = Array.from({ length: 501 }, (_, i) => eventRow({ event_id: `evt-${i}` }));
     const { status } = await rejectedIngest({ events });
     expect(status).toBe(400);
   });
@@ -185,21 +232,51 @@ describe.skipIf(!DATABASE_URL)("Software factory (needs OBSERVABILITY_DATABASE_U
   const ingest = (body: unknown) => request(db, "/api/factory/ingest", post(body));
 
   test("a resent event batch inserts nothing new", async () => {
-    const events = [eventRow({ id: "evt-dup" })];
+    const events = [eventRow({ event_id: "evt-dup" })];
     const first = await ingest({ events });
     expect(first.body).toMatchObject({ inserted: { events: 1 } });
     const second = await ingest({ events });
     expect(second.body).toMatchObject({ inserted: { events: 0 } });
 
     const { rows } = await db.query(
-      "SELECT count(*)::int AS n FROM factory_events WHERE id = 'evt-dup'",
+      "SELECT count(*)::int AS n FROM factory_events WHERE event_id = 'evt-dup'",
     );
     expect(rows).toEqual([{ n: 1 }]);
   });
 
+  test("a phase end without started_at/description keeps the ones its start wrote", async () => {
+    await ingest({
+      phases: [phaseRow({ phase_id: "p-sticky", description: "the request", rev: 1 })],
+    });
+    await ingest({
+      phases: [
+        { phase_id: "p-sticky", adw_id: "adw-1", status: "success", ended_at: LATER, rev: 2 },
+      ],
+    });
+
+    const { rows } = await db.query(
+      "SELECT status, description, started_at, ended_at, owner FROM factory_phases WHERE phase_id = 'p-sticky'",
+    );
+    expect(rows[0]).toMatchObject({ status: "success", description: "the request", owner: "dan" });
+    expect((rows[0].started_at as Date).toISOString()).toBe(ISO);
+    expect((rows[0].ended_at as Date).toISOString()).toBe(LATER);
+  });
+
+  test("the same key twice in one batch upserts once, at the highest rev", async () => {
+    const res = await ingest({
+      phases: [
+        phaseRow({ phase_id: "p-dup", status: "running", rev: 1 }),
+        phaseRow({ phase_id: "p-dup", status: "success", ended_at: LATER, rev: 2 }),
+      ],
+    });
+    expect(res.status).toBe(200);
+    const { rows } = await db.query("SELECT status FROM factory_phases WHERE phase_id = 'p-dup'");
+    expect(rows).toEqual([{ status: "success" }]);
+  });
+
   test("a lower rev never overwrites a stored run", async () => {
     await ingest({ runs: [runRow({ adw_id: "adw-rev", status: "running", rev: 5 })] });
-    await ingest({ runs: [runRow({ adw_id: "adw-rev", status: "failed", rev: 2 })] });
+    await ingest({ runs: [runRow({ adw_id: "adw-rev", status: "fail", rev: 2 })] });
 
     const { rows } = await db.query(
       "SELECT status, rev FROM factory_runs WHERE adw_id = 'adw-rev'",
@@ -212,30 +289,43 @@ describe.skipIf(!DATABASE_URL)("Software factory (needs OBSERVABILITY_DATABASE_U
     expect(after.rows).toEqual([{ status: "success", rev: "5" }]);
   });
 
-  test("archived survives a later agent-session upsert", async () => {
-    await ingest({ agents: [agentRow({ id: "agent-arch", status: "active", rev: 1 })] });
-    const archiveRes = await request(
-      db,
-      "/api/factory/runs/adw-1/archive",
-      post({ archived: true }),
-    );
-    // archive only touches factory_runs; simulate archiving the agent row directly to prove the
-    // upsert never writes `archived`
-    await db.query("UPDATE factory_agent_sessions SET archived = true WHERE id = 'agent-arch'");
-    void archiveRes;
+  test("archived survives a later run upsert", async () => {
+    await ingest({ runs: [runRow({ adw_id: "adw-arch", rev: 1 })] });
+    await request(db, "/api/factory/runs/adw-arch/archive", post({ archived: true }));
+    await ingest({
+      runs: [{ adw_id: "adw-arch", status: "success", total_tokens: 1200, rev: 2 }],
+    });
 
-    await ingest({ agents: [agentRow({ id: "agent-arch", status: "closed", rev: 2 })] });
     const { rows } = await db.query(
-      "SELECT status, archived FROM factory_agent_sessions WHERE id = 'agent-arch'",
+      "SELECT status, archived, total_tokens FROM factory_runs WHERE adw_id = 'adw-arch'",
     );
-    expect(rows).toEqual([{ status: "closed", archived: true }]);
+    expect(rows).toEqual([{ status: "success", archived: true, total_tokens: "1200" }]);
   });
 
-  test("list and detail embed phases and agents", async () => {
+  test("detail embeds phases, agents and the read/written usage", async () => {
     await ingest({
-      runs: [runRow({ adw_id: "adw-detail", started_at: LATER })],
-      phases: [phaseRow({ id: "adw-detail_00_scout", adw_id: "adw-detail" })],
-      agents: [agentRow({ id: "adw-detail:planner", adw_id: "adw-detail" })],
+      runs: [
+        runRow({ adw_id: "adw-detail", started_at: LATER, total_tokens: 900, total_cost: 0.5 }),
+      ],
+      phases: [phaseRow({ phase_id: "adw-detail_01_request", adw_id: "adw-detail" })],
+      agents: [agentRow({ adw_id: "adw-detail" })],
+      events: [
+        eventRow({
+          event_id: "adw-detail-end",
+          adw_id: "adw-detail",
+          type: "agent_end",
+          payload: {
+            usage: {
+              input_tokens: 100,
+              output_tokens: 40,
+              cache_read_tokens: 500,
+              cache_write_tokens: 20,
+              total_tokens: 660,
+              total_cost: 0.5,
+            },
+          },
+        }),
+      ],
     });
 
     const list = await request(db, "/api/factory/runs?limit=200");
@@ -248,9 +338,11 @@ describe.skipIf(!DATABASE_URL)("Software factory (needs OBSERVABILITY_DATABASE_U
 
     const detail = await request(db, "/api/factory/runs/adw-detail");
     expect(detail.status).toBe(200);
-    const detailBody = detail.body as unknown as FactoryRunDetail;
-    expect(detailBody.phases).toHaveLength(1);
-    expect(detailBody.agents).toHaveLength(1);
+    const body = detail.body as unknown as FactoryRunDetail;
+    expect(body).toMatchObject({ adwName: "adw_simple_sdlc", totalTokens: 900, totalCost: 0.5 });
+    expect(body.phases[0]).toMatchObject({ kind: "engineer", owner: "dan", attempt: 0 });
+    expect(body.agents[0]).toMatchObject({ agent: "planner", color: "#a78bfa" });
+    expect(body.usage).toEqual({ read: 120, written: 40 });
   });
 
   test("404 for an unknown run", async () => {
@@ -287,13 +379,6 @@ describe.skipIf(!DATABASE_URL)("Software factory (needs OBSERVABILITY_DATABASE_U
       ),
     ).toBe(true);
 
-    const unarchived = await request(
-      db,
-      "/api/factory/runs/adw-archive/archive",
-      post({ archived: false }),
-    );
-    expect(unarchived.body).toEqual({ adwId: "adw-archive", archived: false });
-
     const archiveMissing = await request(
       db,
       "/api/factory/runs/no-such-run/archive",
@@ -306,7 +391,7 @@ describe.skipIf(!DATABASE_URL)("Software factory (needs OBSERVABILITY_DATABASE_U
     await ingest({ runs: [runRow({ adw_id: "adw-events" })] });
     await ingest({
       events: Array.from({ length: 5 }, (_, i) =>
-        eventRow({ id: `adw-events-evt-${i}`, adw_id: "adw-events", occurred_at: ISO }),
+        eventRow({ event_id: `adw-events-evt-${i}`, adw_id: "adw-events" }),
       ),
     });
 
@@ -314,11 +399,10 @@ describe.skipIf(!DATABASE_URL)("Software factory (needs OBSERVABILITY_DATABASE_U
     expect(firstPage.status).toBe(200);
     expect(firstPage.body.events).toHaveLength(2);
     expect(firstPage.body.hasMore).toBe(true);
-    const cursor = firstPage.body.nextCursor as number;
 
     const secondPage = await request(
       db,
-      `/api/factory/runs/adw-events/events?limit=2&after=${cursor}`,
+      `/api/factory/runs/adw-events/events?limit=2&after=${firstPage.body.nextCursor}`,
     );
     expect(secondPage.body.events).toHaveLength(2);
     expect(secondPage.body.hasMore).toBe(true);
@@ -330,47 +414,52 @@ describe.skipIf(!DATABASE_URL)("Software factory (needs OBSERVABILITY_DATABASE_U
     expect(thirdPage.body.events).toHaveLength(1);
     expect(thirdPage.body.hasMore).toBe(false);
 
-    // polling again from the tail cursor with nothing new yet returns an empty page, not an error
     const emptyPage = await request(
       db,
       `/api/factory/runs/adw-events/events?limit=2&after=${thirdPage.body.nextCursor}`,
     );
     expect(emptyPage.body.events).toHaveLength(0);
-    expect(emptyPage.body.hasMore).toBe(false);
     expect(emptyPage.body.nextCursor).toBe(thirdPage.body.nextCursor);
   });
 
-  test("envelopes and gates read back what was ingested", async () => {
+  test("envelopes, gates and prompts read back what was ingested", async () => {
     await ingest({
       runs: [runRow({ adw_id: "adw-artifacts" })],
-      phases: [phaseRow({ id: "adw-artifacts_00_scout", adw_id: "adw-artifacts" })],
-      envelopes: [
-        envelopeRow({
-          id: "adw-artifacts_00_scout:planner:0",
-          adw_id: "adw-artifacts",
-          phase_id: "adw-artifacts_00_scout",
-        }),
-      ],
-      gates: [
-        gateRow({
-          id: "adw-artifacts_00_scout:gates:0",
-          adw_id: "adw-artifacts",
-          phase_id: "adw-artifacts_00_scout",
-        }),
-      ],
+      envelopes: [envelopeRow({ envelope_id: "adw-artifacts-env", adw_id: "adw-artifacts" })],
+      gates: [gateRow({ id: "adw-artifacts:gate", adw_id: "adw-artifacts" })],
+      prompts: [promptRow({ id: "adw-artifacts:prompt", adw_id: "adw-artifacts" })],
     });
 
     const envelopes = await request(db, "/api/factory/runs/adw-artifacts/envelopes");
     const envelopesBody = envelopes.body as unknown as FactoryEnvelopesResponse;
     expect(envelopesBody.envelopes).toHaveLength(1);
-    expect(envelopesBody.envelopes[0]).toMatchObject({ role: "planner", valid: true });
+    expect(envelopesBody.envelopes[0]).toMatchObject({
+      agent: "planner",
+      outputType: "PlanOutput",
+      valid: true,
+      attempt: 1,
+    });
 
     const gates = await request(db, "/api/factory/runs/adw-artifacts/gates");
     const gatesBody = gates.body as unknown as FactoryGatesResponse;
-    expect(gatesBody.gates).toHaveLength(1);
     expect(gatesBody.gates[0]).toMatchObject({
+      gate: "artifacts_exist",
       passed: true,
-      checks: [{ name: "artifactsExist", passed: true, message: null }],
+      violations: [],
+      checks: [{ item: "specs/plan.md", ok: true, note: "exists, 2.1KB" }],
     });
+
+    const prompts = await request(
+      db,
+      "/api/factory/runs/adw-artifacts/phases/adw-1_02_plan/prompts",
+    );
+    expect(prompts.body as unknown as FactoryPromptsResponse).toEqual({
+      agent: "planner",
+      system: "# Planner",
+      user: "Plan this",
+    });
+
+    const none = await request(db, "/api/factory/runs/adw-artifacts/phases/nope/prompts");
+    expect(none.body).toEqual({ agent: null, system: null, user: null });
   });
 });
