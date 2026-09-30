@@ -215,12 +215,12 @@ export function AppSidebar({
               baseProfile="tiny"
               id="Layer_1"
               xmlns="http://www.w3.org/2000/svg"
-              xmlns:xlink="http://www.w3.org/1999/xlink"
+              xmlnsXlink="http://www.w3.org/1999/xlink"
               x="0px"
               y="0px"
               viewBox="0 0 705 369.8"
               overflow="visible"
-              xml:space="preserve"
+              xmlSpace="preserve"
               aria-hidden="true"
             >
               <polygon fill="#1C75BC" points="245.8,0 134.6,0 0,369.8 111.3,369.8 " />
