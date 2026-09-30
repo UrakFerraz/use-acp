@@ -1,23 +1,19 @@
-import { GenericOutput } from "../envelopes.ts";
-import { kindForRole } from "./steps.ts";
+import { GenericOutput } from "../data-types.ts";
+import { request } from "./helpers.ts";
 import type { AdwFn } from "./types.ts";
 
-/** Sends one message straight to a single agent role. No plan, no gates. */
-export const prompt: AdwFn = async (run, userPrompt, opts) => {
-  const role = opts.agent ?? "builder";
-  await run.phase(
+/** ADW Prompt -- the smallest ADW: one agent, one prompt, traced end to end. */
+export const prompt: AdwFn = async (env, input) => {
+  const agent = input.agent ?? "builder";
+  await request(env, input);
+  await env.run.phase(
     {
       name: "prompt",
-      kind: kindForRole(role),
-      description: `Sends the request straight to ${role}, with no plan or gates`,
+      kind: "agent",
+      owner: agent,
+      description: `Send the request straight to ${agent} and parse its envelope`,
     },
-    (ph) =>
-      ph.call({
-        role,
-        purpose: "Answer the request directly",
-        output: { name: "generic", schema: GenericOutput },
-        prompt: userPrompt,
-      }),
+    (ph) => ph.call({ output: GenericOutput, prompt: input.prompt }),
   );
   return { accepted: true };
 };

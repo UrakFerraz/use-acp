@@ -1,18 +1,48 @@
-import type { RoleName } from "../adw-catalog.ts";
+import type { ChangeCapture, ChangeSet } from "../changes.ts";
+import type { QualityResult } from "../quality.ts";
 import type { Run } from "../runner.ts";
 
+/** What the engineer asked for, and the ADW's own flags. */
+export interface AdwInput {
+  /** The request, inline text (a prompt file's contents once resolved) */
+  prompt: string;
+  /** adw_prompt's --agent: the agent the request goes straight to */
+  agent?: string;
+  /** adw_document's --base: the ref the change is measured against */
+  base?: string;
+}
+
+/**
+ * Everything an ADW reaches outside the run itself, injected so an ADW's control flow can be
+ * tested without a real test suite or git history behind it.
+ */
+export interface AdwEnv {
+  run: Run;
+  quality: {
+    runTests(): Promise<QualityResult>;
+    runQuality(): Promise<QualityResult>;
+  };
+  changes: {
+    capture(params: ChangeCapture): Promise<ChangeSet>;
+  };
+  git: {
+    /** The full sha a ref resolves to */
+    rev(ref: string): Promise<string>;
+  };
+}
+
 export interface AdwResult {
+  /** The ADW's own acceptance test (the suite came back green, the reviewer approved) */
   accepted: boolean;
-  /** Why the run wasn't accepted (tests still red, review not approved, etc). Unset on success. */
+  /** Why the run wasn't accepted; ignored when it was */
   reason?: string;
 }
 
 /**
- * One ADW's whole logic: given a run (already wired to its git/members/tracer) and the user's
- * request text, drives whatever phases that ADW needs and reports whether the work was accepted.
- * A thrown error (GateFailure, PermissionBreach, a phase description bug, cancellation, ...) is a
- * pipeline malfunction and is left to propagate to index.ts, which maps it to `run.finish(false,
- * message)`. Returning `{accepted: false}` is instead a legitimate business outcome — tests still
- * red, or a reviewer still not satisfied, after every retry budget is spent.
+ * One ADW's whole logic (upstream's `main`): drives its phases through `env.run` and reports
+ * whether the work was accepted. A thrown error (a failed phase, a gate that never passed, a
+ * permission breach, cancellation) propagates to index.ts, which finishes the run as failed.
+ * Returning `{accepted: false}` is instead a legitimate outcome -- tests still red, or a reviewer
+ * still unsatisfied, after every retry budget is spent.
  */
-export type AdwFn = (run: Run, prompt: string, opts: { agent?: RoleName }) => Promise<AdwResult>;
+export type AdwFn = (env: AdwEnv, input: AdwInput) => Promise<AdwResult>;

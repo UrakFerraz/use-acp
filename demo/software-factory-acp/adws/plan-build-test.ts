@@ -1,33 +1,84 @@
-import { buildStep, commitMessage, commitStep, fixStep, planStep, testStep } from "./steps.ts";
+import { MAX_FIX_LOOPS } from "../adw-catalog.ts";
+import { type Build, BuildOutput, PlanOutput } from "../data-types.ts";
+import { artifactsExist, filesNonEmpty } from "../gates.ts";
+import { asEnvelope, type QualityResult } from "../quality.ts";
+import { commit, record, request, TEST_DESCRIPTION } from "./helpers.ts";
 import type { AdwFn } from "./types.ts";
 
-/** Bounded fix/retest loop shared by plan_build_test and simple_sdlc's build stage. */
-export const MAX_FIX_LOOPS = 3;
+/**
+ * ADW Plan Build Test -- plan, build, test with bounded fixes; only tested work is committed.
+ * (Upstream gates the build and its fixes with artifacts_exist here, not diff_matches_claims;
+ * kept as it is.)
+ */
+export const planBuildTest: AdwFn = async (env, input) => {
+  const { run } = env;
+  await request(env, input);
+  const plan = await run.phase(
+    {
+      name: "plan",
+      kind: "agent",
+      owner: "planner",
+      description: "Turn the request into an implementable plan",
+    },
+    (ph) =>
+      ph.call({ output: PlanOutput, prompt: input.prompt, gates: [artifactsExist, filesNonEmpty] }),
+  );
+  let previous: Build = await run.phase(
+    { name: "build", kind: "agent", owner: "builder", description: "Implement the plan exactly" },
+    (ph) =>
+      ph.call({
+        output: BuildOutput,
+        prompt: input.prompt,
+        previous: plan,
+        gates: [artifactsExist],
+      }),
+  );
 
-/** Plans, builds, then runs the test suite with up to three fix/retest rounds. Commits only if green. */
-export const planBuildTest: AdwFn = async (run, userPrompt) => {
-  const planEnvelope = await planStep(run, userPrompt);
-  await commitStep(run, "commit_plan", commitMessage(run.adwId, planEnvelope));
-
-  let buildEnvelope = await buildStep(run, userPrompt, planEnvelope);
-
-  let verify = await testStep(run, "test_1");
-  let round = 0;
-  while (!verify.passed && round < MAX_FIX_LOOPS) {
-    round++;
-    buildEnvelope = await fixStep(
-      run,
-      `fix_${round}`,
-      `Fix the failing tests:\n${verify.failures.join("\n")}`,
-      verify,
+  let test: QualityResult | undefined;
+  for (let i = 1; i <= MAX_FIX_LOOPS; i++) {
+    test = await run.phase(
+      { name: `test_${i}`, kind: "code", owner: "quality", description: TEST_DESCRIPTION },
+      async (ph) => {
+        const result = await env.quality.runTests();
+        record(ph, result);
+        return result;
+      },
     );
-    verify = await testStep(run, `test_${round + 1}`);
+    if (test.passed) break;
+    const failing = test;
+    previous = await run.phase(
+      {
+        name: `fix_${i}`,
+        kind: "agent",
+        owner: "builder",
+        retries: 1,
+        description: "Repair what the suite reported, from its verbatim output",
+      },
+      (ph) =>
+        ph.call({
+          output: BuildOutput,
+          prompt: input.prompt,
+          previous: asEnvelope(failing, "tests"),
+          gates: [artifactsExist],
+        }),
+    );
   }
 
-  if (!verify.passed) {
-    return { accepted: false, reason: `tests still failing after ${MAX_FIX_LOOPS} fix attempt(s)` };
+  // Only tested work gets committed -- a red suite leaves the tree uncommitted.
+  if (test?.passed) {
+    const built = previous;
+    await run.phase(
+      {
+        name: "commit",
+        kind: "code",
+        owner: "git",
+        description: "Land the code only after the suite came back green",
+      },
+      (ph) => commit(env, ph, built),
+    );
   }
-
-  await commitStep(run, "commit_build", commitMessage(run.adwId, buildEnvelope));
-  return { accepted: true };
+  return {
+    accepted: test?.passed === true,
+    reason: `the suite still failed after ${MAX_FIX_LOOPS} fix attempt(s)`,
+  };
 };
