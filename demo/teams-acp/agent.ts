@@ -16,11 +16,25 @@ import {
   type TeamSpec,
   toolNameFor,
 } from "./teams.ts";
+import type { MemberContext } from "./turn-usage.ts";
 
 /** What one delegated task cost. Tokens are optional; the duration always exists. */
-export interface MemberSpend {
+export interface MemberSpend extends MemberContext {
   usage?: Usage;
   durationMs: number;
+}
+
+/** What the member's own ACP session says about itself, for the usage breakdown. */
+function memberContext(client: AcpMember): MemberContext {
+  const amount = client.lastCost;
+  return {
+    sessionId: client.sessionId,
+    wsUrl: client.wsUrl,
+    model: client.running.model ?? client.preferences.model,
+    effort: client.running.effort ?? client.preferences.effort,
+    context: client.lastContext,
+    cost: amount === undefined ? undefined : { amount, currency: client.lastCostCurrency ?? "USD" },
+  };
 }
 
 /** Reported while a member works, so the ACP server can stream the delegation. */
@@ -95,7 +109,10 @@ export class Team {
         } catch (error) {
           // One teammate failing (a rate limit, a dropped agent) must not lose the rest of
           // the team's work: report it and let the supervisor carry on without it.
-          events.onMemberSpend?.(member, { durationMs: Date.now() - started });
+          events.onMemberSpend?.(member, {
+            ...memberContext(client),
+            durationMs: Date.now() - started,
+          });
           const message = error instanceof Error ? error.message : String(error);
           client.close();
           this.#members.delete(member.id);
@@ -104,7 +121,11 @@ export class Team {
           return `${member.name} could not finish: ${message}. Continue without it, and say so in your answer. [filed in ${failure}]`;
         }
 
-        events.onMemberSpend?.(member, { usage: reply.usage, durationMs: reply.durationMs });
+        events.onMemberSpend?.(member, {
+          ...memberContext(client),
+          usage: reply.usage,
+          durationMs: reply.durationMs,
+        });
         const note = this.#fileNote(member, task, reply.text, reply.toolCalls);
         events.onMemberDone?.(member, reply.text, note);
 

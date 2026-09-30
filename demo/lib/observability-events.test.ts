@@ -159,9 +159,9 @@ describe("toObservabilityEvents: team turns", () => {
       },
     });
 
-  test("expands each member into a teammate row linked to the turn", () => {
+  test("expands each member into an agent turn inside the team turn", () => {
     const rows = toObservabilityEvents(team(), { id: "teams", name: "Agents Teams" }, members);
-    expect(rows.map((r) => r.kind)).toEqual(["turn", "teammate", "teammate", "teammate"]);
+    expect(rows.map((r) => r.kind)).toEqual(["turn", "agent_turn", "agent_turn", "agent_turn"]);
 
     const geo = rows.find((r) => r.id === "turn-1:geo-visibility");
     expect(geo).toMatchObject({
@@ -170,6 +170,13 @@ describe("toObservabilityEvents: team turns", () => {
       model: "sonnet",
       session_id: "sess-1",
       connection_url: "ws://localhost:3003/message",
+      // A v1 breakdown has no member session id: the one migration 004 gave stored rows
+      context_id: "sess-1:geo-visibility",
+      context_parent_id: "sess-1",
+      context_kind: "teammate",
+      context_label: "GEO AI Visibility",
+      harness: "teams",
+      included_in_parent: true,
       input_tokens: 10,
       output_tokens: 20,
       total_tokens: 30,
@@ -205,8 +212,116 @@ describe("toObservabilityEvents: team turns", () => {
       CLAUDE,
       members,
     );
-    expect(rows.map((r) => r.kind)).toEqual(["turn", "teammate"]);
+    expect(rows.map((r) => r.kind)).toEqual(["turn", "agent_turn"]);
     expect(rows[1]).toMatchObject({ input_tokens: null, total_tokens: null });
+  });
+
+  test("a v2 breakdown carries the member's own session, model, effort, window and cost", () => {
+    const rows = toObservabilityEvents(
+      turn({
+        connectionUrl: "ws://localhost:3008/message",
+        meta: {
+          "use-acp/usage": {
+            supervisor: tally(5),
+            members: {
+              "geo-visibility": {
+                ...tally(10),
+                cachedWriteTokens: 4,
+                sessionId: "member-sess",
+                wsUrl: "ws://localhost:3007/message",
+                model: "gemini-3.1-pro-high",
+                context: { used: 5000, size: 100000 },
+                cost: { amount: 0.02, currency: "USD" },
+              },
+            },
+          },
+        },
+      }),
+      { id: "teams", name: "Agents Teams" },
+      members,
+    );
+    expect(rows.map((r) => r.id)).toEqual([
+      "turn-1",
+      "turn-1:geo-visibility",
+      "turn-1:geo-visibility:ctx",
+    ]);
+    const scope = {
+      agent_id: "agy",
+      model: "gemini-3.1-pro",
+      effort: "high",
+      context_id: "member-sess",
+      context_parent_id: "sess-1",
+      context_kind: "teammate",
+      harness: "teams",
+      included_in_parent: true,
+    };
+    expect(rows[1]).toMatchObject({ ...scope, cached_write_tokens: 4, total_tokens: 30 });
+    expect(rows[2]).toMatchObject({
+      ...scope,
+      kind: "context",
+      parent_id: null,
+      context_used: 5000,
+      context_size: 100000,
+      cost_amount: 0.02,
+      cost_currency: "USD",
+      input_tokens: null,
+      attributes: { turnId: "turn-1:geo-visibility" },
+    });
+  });
+
+  test("a member's window without a currency keeps the window and drops the cost", () => {
+    const rows = toObservabilityEvents(
+      turn({
+        meta: {
+          "use-acp/usage": {
+            members: {
+              opencode: { ...tally(1), context: { used: 1, size: 2 }, cost: { amount: 1 } },
+            },
+          },
+        },
+      }),
+      CLAUDE,
+      members,
+    );
+    expect(rows[2]).toMatchObject({ context_used: 1, cost_amount: null, cost_currency: null });
+  });
+});
+
+describe("toObservabilityEvents: dimensions", () => {
+  test("a direct session's row is its own root context", () => {
+    const [row] = toObservabilityEvents(turn({ effort: "medium" }), CLAUDE);
+    expect(row).toMatchObject({
+      context_id: "sess-1",
+      context_parent_id: null,
+      context_kind: "session",
+      context_label: null,
+      harness: "direct",
+      vendor: null,
+      model: "sonnet",
+      effort: "medium",
+      included_in_parent: false,
+    });
+  });
+
+  test("the harness comes from the orchestrating agent", () => {
+    const harness = (id: string) => toObservabilityEvents(turn(), { id, name: id })[0]?.harness;
+    expect(harness("teams")).toBe("teams");
+    expect(harness("software-factory")).toBe("software-factory");
+    expect(harness("custom")).toBe("custom");
+    expect(harness("codex")).toBe("direct");
+  });
+
+  test("an effort folded into the model id is split out", () => {
+    const [row] = toObservabilityEvents(turn({ model: "gemini-3.1-pro-high" }), CLAUDE);
+    expect(row).toMatchObject({ model: "gemini-3.1-pro", effort: "high" });
+  });
+
+  test("an effort the agent reported wins over the model id", () => {
+    const [row] = toObservabilityEvents(
+      turn({ model: "gemini-3.1-pro-high", effort: "low" }),
+      CLAUDE,
+    );
+    expect(row).toMatchObject({ model: "gemini-3.1-pro-high", effort: "low" });
   });
 });
 
@@ -222,7 +337,7 @@ describe("toObservabilityEvents: context", () => {
         model: null,
         effort: null,
         agentInfo: null,
-        turnId: null,
+        turnId: "turn-7",
         usage: {
           used: 1200,
           size: 200000,
@@ -241,6 +356,8 @@ describe("toObservabilityEvents: context", () => {
       cost_currency: "USD",
       input_tokens: null,
       started_at: null,
+      context_id: "sess-1",
+      attributes: { turnId: "turn-7" },
     });
   });
 });

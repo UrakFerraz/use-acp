@@ -18,7 +18,7 @@ describe("tallyFromUsageMetadata", () => {
         input_tokens: 8,
         output_tokens: 304,
         total_tokens: 312,
-        input_token_details: { cache_read: 4 },
+        input_token_details: { cache_read: 4, cache_creation: 6 },
         output_token_details: { reasoning: 256 },
       }),
     ).toEqual({
@@ -26,6 +26,7 @@ describe("tallyFromUsageMetadata", () => {
       outputTokens: 304,
       thoughtTokens: 256,
       cachedReadTokens: 4,
+      cachedWriteTokens: 6,
       totalTokens: 312,
     });
   });
@@ -52,6 +53,7 @@ describe("tallyFromTokenUsage", () => {
       outputTokens: 20,
       thoughtTokens: 0,
       cachedReadTokens: 0,
+      cachedWriteTokens: 0,
       totalTokens: 120,
     });
   });
@@ -88,12 +90,14 @@ describe("tallyFromUsage", () => {
       outputTokens: 30,
       thoughtTokens: 5,
       cachedReadTokens: 2,
+      cachedWriteTokens: 9,
     };
     expect(tallyFromUsage(usage)).toEqual({
       inputTokens: 300,
       outputTokens: 30,
       thoughtTokens: 5,
       cachedReadTokens: 2,
+      cachedWriteTokens: 9,
       totalTokens: 330,
     });
   });
@@ -134,6 +138,41 @@ describe("TurnUsage", () => {
     expect(members.agy).toBeUndefined();
   });
 
+  it("sums cache writes, and keeps what the member last said about its session", () => {
+    const turn = new TurnUsage();
+    const withWrites = (writes: number): Usage => ({
+      ...acp(10, 1, 11),
+      cachedWriteTokens: writes,
+    });
+    turn.addMember("claude", tallyFromUsage(withWrites(4)), {
+      sessionId: "m-1",
+      model: "sonnet",
+      context: { used: 100, size: 1000 },
+      cost: { amount: 0.01, currency: "USD" },
+    });
+    // A second task in the same turn: new window and cost, and no model this time
+    turn.addMember("claude", tallyFromUsage(withWrites(6)), {
+      sessionId: "m-1",
+      model: undefined,
+      context: { used: 300, size: 1000 },
+      cost: { amount: 0.03, currency: "USD" },
+    });
+
+    expect(turn.breakdown.members.claude).toEqual({
+      inputTokens: 20,
+      outputTokens: 2,
+      thoughtTokens: 0,
+      cachedReadTokens: 0,
+      cachedWriteTokens: 10,
+      totalTokens: 22,
+      sessionId: "m-1",
+      model: "sonnet",
+      context: { used: 300, size: 1000 },
+      cost: { amount: 0.03, currency: "USD" },
+    });
+    expect(turn.total.cachedWriteTokens).toBe(10);
+  });
+
   it("reports nothing rather than zeroes when no one reported", () => {
     // a team of opencode members, against a gateway that returns no usage
     const turn = new TurnUsage();
@@ -153,6 +192,7 @@ describe("toAcpUsage", () => {
           outputTokens: 2,
           thoughtTokens: 1,
           cachedReadTokens: 3,
+          cachedWriteTokens: 4,
           totalTokens: 7,
         }),
       ),
@@ -162,6 +202,7 @@ describe("toAcpUsage", () => {
       outputTokens: 2,
       thoughtTokens: 1,
       cachedReadTokens: 3,
+      cachedWriteTokens: 4,
     });
   });
 });

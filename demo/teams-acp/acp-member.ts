@@ -56,7 +56,8 @@ export class AcpMember {
   #onText: ((text: string) => void) | undefined;
   #onToolCall: ((title: string) => void) | undefined;
   #lastContext: { used: number; size: number } | undefined;
-  #lastCost: number | undefined;
+  #lastCost: { amount: number; currency: string } | undefined;
+  #running: { model?: string; effort?: string } = {};
   #inFlight = false;
 
   constructor(
@@ -92,7 +93,20 @@ export class AcpMember {
    * A running total: one turn's cost is the difference across it.
    */
   get lastCost(): number | undefined {
-    return this.#lastCost;
+    return this.#lastCost?.amount;
+  }
+
+  /** The currency of `lastCost`, as the agent reported it. */
+  get lastCostCurrency(): string | undefined {
+    return this.#lastCost?.currency;
+  }
+
+  /**
+   * The model and effort the agent said it runs on once the preferences were applied, which is
+   * not always what was asked for. Empty until connected, or when the agent offers neither.
+   */
+  get running(): { model?: string; effort?: string } {
+    return this.#running;
   }
 
   async #connect(): Promise<{ connection: ClientSideConnection; sessionId: string }> {
@@ -111,7 +125,9 @@ export class AcpMember {
             this.#onToolCall?.(update.title);
           } else if (update.sessionUpdate === "usage_update") {
             this.#lastContext = { used: update.used, size: update.size };
-            if (typeof update.cost?.amount === "number") this.#lastCost = update.cost.amount;
+            if (typeof update.cost?.amount === "number") {
+              this.#lastCost = { amount: update.cost.amount, currency: update.cost.currency };
+            }
           }
           this.#onUpdate?.(update);
         },
@@ -152,6 +168,7 @@ export class AcpMember {
     initial: SessionConfigOption[] | null | undefined,
   ): Promise<void> {
     const { model, effort } = this.preferences;
+    this.#running = currentValues(initial);
     if (!model && !effort) return;
 
     let options = initial;
@@ -170,6 +187,7 @@ export class AcpMember {
       await apply(modelChange(options, model));
       await apply(effortChange(options, effort));
       const now = currentValues(options);
+      this.#running = now;
       console.error(
         `[${this.#logTag}] ${this.id}: model=${now.model ?? "default"} effort=${now.effort ?? "default"}`,
       );

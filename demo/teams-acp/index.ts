@@ -465,7 +465,8 @@ class TeamsAgent implements Agent {
       // A teammate's tokens and its wall-clock time, folded into the turn in flight
       onMemberSpend: (member, spend) => {
         const session = this.#sessions.get(sessionId);
-        session?.spend?.addMember(member.id, tallyFromUsage(spend.usage));
+        const { usage, durationMs: _, ...about } = spend;
+        session?.spend?.addMember(member.id, tallyFromUsage(usage), about);
         const id = callIds.get(member.id);
         if (!id) return;
         void this.#notifyById(sessionId, {

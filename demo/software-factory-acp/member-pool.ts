@@ -23,6 +23,10 @@ export interface MemberLike {
   readonly lastContext?: { used: number; size: number };
   /** The session's cumulative cost, as its agent last reported it */
   readonly lastCost?: number;
+  /** The currency of `lastCost` */
+  readonly lastCostCurrency?: string;
+  /** The model and effort the agent says it runs on, once connected */
+  readonly running?: { model?: string; effort?: string };
   ask(task: string): Promise<MemberLikeReply>;
   cancel(): Promise<void>;
   close(): void;
@@ -51,6 +55,12 @@ class AcpMemberAdapter implements MemberLike {
   }
   get lastCost(): number | undefined {
     return this.#member.lastCost;
+  }
+  get lastCostCurrency(): string | undefined {
+    return this.#member.lastCostCurrency;
+  }
+  get running(): { model?: string; effort?: string } {
+    return this.#member.running;
   }
   ask(task: string): Promise<MemberLikeReply> {
     return this.#member.ask(task) as Promise<MemberLikeReply>;

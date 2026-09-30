@@ -9,7 +9,14 @@ import { artifactsExist, diffMatchesClaims } from "./gates.ts";
 import type { NodeGit } from "./git.ts";
 import { PermissionBreach } from "./permissions.ts";
 import { CancelledError } from "./runner.ts";
-import { envelopeText, initRepo, makeRun, reply, scriptedMember } from "./test-support.ts";
+import {
+  envelopeText,
+  initRepo,
+  makeRun,
+  recordingObservability,
+  reply,
+  scriptedMember,
+} from "./test-support.ts";
 
 let dir: string;
 let git: NodeGit;
@@ -58,6 +65,48 @@ describe("executeAgentCall", () => {
     expect(recorder.prompts[0]?.user_prompt).toContain("(none)");
     expect(recorder.prompts[1]?.user_prompt).toContain('{\n  "passed": false\n}');
     expect(existsSync(join(dir, ".factory/sessions/abc12345/builder/prompts/user.md"))).toBe(true);
+  });
+
+  it("records every send, JSON fixes included, for the chat session's observability", async () => {
+    const builder = scriptedMember("builder", [
+      reply("not json", { usage: { inputTokens: 5, outputTokens: 1, totalTokens: 6 } }),
+      ok(),
+    ]);
+    const { observability, sends } = recordingObservability();
+    const { run } = makeRun({
+      dir,
+      git,
+      members: { builder },
+      observability,
+      acpSessionId: "chat-1",
+    });
+    await run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" }));
+
+    expect(sends.map((s) => [s.phaseId, s.agent.name, s.n])).toEqual([
+      ["abc12345_01_build", "builder", 1],
+      ["abc12345_01_build", "builder", 2],
+    ]);
+    expect(sends[0]).toMatchObject({
+      adwId: "abc12345",
+      acpSessionId: "chat-1",
+      attempt: 0,
+      agent: { coding_agent: "claude", thinking: "medium" },
+      member: { sessionId: "session-builder" },
+      reply: { usage: { totalTokens: 6 } },
+    });
+  });
+
+  it("records nothing for a send the member never answered", async () => {
+    const builder = scriptedMember("builder", []);
+    builder.ask = async () => {
+      throw new Error("socket closed");
+    };
+    const { observability, sends } = recordingObservability();
+    const { run } = makeRun({ dir, git, members: { builder }, observability });
+    await run
+      .phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" }))
+      .catch(() => {});
+    expect(sends).toEqual([]);
   });
 
   it("traces agent_start, the valid envelope, handoff and agent_end with the phase's spend", async () => {

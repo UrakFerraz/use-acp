@@ -10,6 +10,7 @@ import { BlockedError } from "./errors.ts";
 import { commitPaths, type Git } from "./git.ts";
 import { type ToolCallSpan, ToolCallTracker } from "./member-events.ts";
 import type { MemberPool } from "./member-pool.ts";
+import type { FactoryObservability } from "./observability.ts";
 import type { QualityContext } from "./quality.ts";
 import type { FactoryTracer } from "./tracer.ts";
 
@@ -55,6 +56,8 @@ export interface RunDeps {
   git: Git;
   members: MemberPool;
   tracer: FactoryTracer;
+  /** Agents' spend, as rows for the demo's observability; left out, nothing is recorded */
+  observability?: FactoryObservability;
   /** {data_dir}/sessions/{adw_id}: prompts, envelopes, context_handoff/ */
   sessionDir: string;
   engineer: string;
@@ -86,6 +89,7 @@ export class Run {
   readonly git: Git;
   readonly members: MemberPool;
   readonly tracer: FactoryTracer;
+  readonly observability: FactoryObservability | undefined;
   readonly sessionDir: string;
   /** Where agents hand work to each other: plan.md, review.md, changes.diff, quality logs */
   readonly contextHandoffDir: string;
@@ -101,6 +105,7 @@ export class Run {
   #finished: FactoryRunStatus | undefined;
   #touched = new Set<string>();
   #sent = new Set<AgentName>();
+  #sends = new Map<string, number>();
   #trackers = new Map<AgentName, ToolCallTracker>();
   #activePhase = new Map<AgentName, Phase>();
   #onPhaseStart: RunDeps["onPhaseStart"];
@@ -115,6 +120,7 @@ export class Run {
     this.git = deps.git;
     this.members = deps.members;
     this.tracer = deps.tracer;
+    this.observability = deps.observability;
     this.sessionDir = deps.sessionDir;
     this.contextHandoffDir = join(deps.sessionDir, "context_handoff");
     this.engineer = deps.engineer;
@@ -288,6 +294,14 @@ export class Run {
 
   markSent(agent: AgentName): void {
     this.#sent.add(agent);
+  }
+
+  /** Numbers an agent's sends within a phase, from 1, so each gets its own observability row. */
+  nextSend(phaseId: string, agent: AgentName): number {
+    const key = `${phaseId}:${agent}`;
+    const n = (this.#sends.get(key) ?? 0) + 1;
+    this.#sends.set(key, n);
+    return n;
   }
 
   /** Routes the agent's tool calls to this phase until `deactivate`. */

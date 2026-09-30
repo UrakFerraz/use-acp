@@ -16,7 +16,7 @@ export const MODEL_EFFORT_CONFIG_ID = "model-effort";
 
 const LEVEL_NAMES: Record<Level, string> = { low: "Low", medium: "Medium", high: "High" };
 
-function parseModelId(value: string): { base: string; level?: Level } {
+export function parseModelId(value: string): { base: string; level?: Level } {
   const match = /^(.+)-(low|medium|high)$/.exec(value);
   return match ? { base: match[1] as string, level: match[2] as Level } : { base: value };
 }

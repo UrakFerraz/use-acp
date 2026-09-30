@@ -62,6 +62,14 @@ function row(overrides: Partial<ObservabilityEventRow>): ObservabilityEventRow {
     model: "sonnet",
     session_id: "s1",
     connection_url: null,
+    context_id: "s1",
+    context_parent_id: null,
+    context_kind: "session",
+    context_label: null,
+    harness: "direct",
+    vendor: null,
+    effort: null,
+    included_in_parent: false,
     input_tokens: null,
     output_tokens: null,
     thought_tokens: null,
@@ -225,12 +233,36 @@ describe("overlayPending", () => {
     expect(agg?.contextUsed).toBe(300);
   });
 
-  test("teammate rows are never counted, since their turn already holds their tokens", () => {
+  test("a team member's turn is never counted, since its turn already holds its tokens", () => {
     const [agg] = overlayPending(base(), [
-      row({ kind: "teammate", parent_id: "t", input_tokens: 999, total_tokens: 999 }),
+      row({
+        kind: "agent_turn",
+        parent_id: "t",
+        context_id: "s1:geo",
+        included_in_parent: true,
+        input_tokens: 999,
+        total_tokens: 999,
+      }),
     ]);
     expect(agg?.totalTokens).toBe(40);
     expect(agg?.turnsCount).toBe(2);
+  });
+
+  test("a factory agent's turn adds its tokens to the session, but is not a root turn", () => {
+    const [agg] = overlayPending(base(), [
+      row({ kind: "agent_turn", context_id: "s1:planner", input_tokens: 7, total_tokens: 10 }),
+    ]);
+    expect(agg?.totalTokens).toBe(50);
+    expect(agg?.inputTokens).toBe(22);
+    expect(agg?.turnsCount).toBe(2);
+    expect(agg?.latency.turns).toBe(2);
+  });
+
+  test("a child context's snapshot is not the session's window", () => {
+    const [agg] = overlayPending(base(), [
+      row({ kind: "context", context_id: "s1:geo", context_used: 999, context_size: 1000 }),
+    ]);
+    expect(agg).toEqual(base()[0]);
   });
 
   test("a pending row for an unseen session creates it", () => {

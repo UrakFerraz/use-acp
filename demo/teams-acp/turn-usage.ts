@@ -17,6 +17,7 @@ export interface TokenTally {
   outputTokens: number;
   thoughtTokens: number;
   cachedReadTokens: number;
+  cachedWriteTokens: number;
   totalTokens: number;
 }
 
@@ -25,6 +26,7 @@ export const EMPTY_TALLY: TokenTally = {
   outputTokens: 0,
   thoughtTokens: 0,
   cachedReadTokens: 0,
+  cachedWriteTokens: 0,
   totalTokens: 0,
 };
 
@@ -38,7 +40,8 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 /**
  * Reads LangChain's `AIMessage.usage_metadata`: `input_tokens`, `output_tokens`,
- * `total_tokens`, with `input_token_details.cache_read` and `output_token_details.reasoning`.
+ * `total_tokens`, with `input_token_details.cache_read`/`cache_creation` and
+ * `output_token_details.reasoning`.
  */
 export function tallyFromUsageMetadata(value: unknown): TokenTally | null {
   const meta = record(value);
@@ -56,6 +59,7 @@ export function tallyFromUsageMetadata(value: unknown): TokenTally | null {
     outputTokens,
     thoughtTokens: count(outputDetails.reasoning),
     cachedReadTokens: count(inputDetails.cache_read),
+    cachedWriteTokens: count(inputDetails.cache_creation),
     totalTokens: total || inputTokens + outputTokens,
   };
 }
@@ -77,6 +81,7 @@ export function tallyFromTokenUsage(value: unknown): TokenTally | null {
     outputTokens,
     thoughtTokens: 0,
     cachedReadTokens: 0,
+    cachedWriteTokens: 0,
     totalTokens: total || inputTokens + outputTokens,
   };
 }
@@ -94,6 +99,7 @@ export function tallyFromUsage(usage: Usage | null | undefined): TokenTally | nu
     outputTokens,
     thoughtTokens: count(usage.thoughtTokens),
     cachedReadTokens: count(usage.cachedReadTokens),
+    cachedWriteTokens: count(usage.cachedWriteTokens),
     totalTokens: total || inputTokens + outputTokens,
   };
 }
@@ -105,6 +111,7 @@ export function addTally(a: TokenTally, b: TokenTally | null): TokenTally {
     outputTokens: a.outputTokens + b.outputTokens,
     thoughtTokens: a.thoughtTokens + b.thoughtTokens,
     cachedReadTokens: a.cachedReadTokens + b.cachedReadTokens,
+    cachedWriteTokens: a.cachedWriteTokens + b.cachedWriteTokens,
     totalTokens: a.totalTokens + b.totalTokens,
   };
 }
@@ -116,27 +123,51 @@ export function toAcpUsage(tally: TokenTally): Usage {
     outputTokens: tally.outputTokens,
     thoughtTokens: tally.thoughtTokens,
     cachedReadTokens: tally.cachedReadTokens,
+    cachedWriteTokens: tally.cachedWriteTokens,
   };
 }
+
+/**
+ * What is known about the member beyond its tokens: its own ACP session (its context window), the
+ * model and effort it ran on, the agent behind it, and what its agent last reported about the
+ * window and the session's running cost.
+ */
+export interface MemberContext {
+  sessionId?: string;
+  wsUrl?: string;
+  model?: string;
+  effort?: string;
+  context?: { used: number; size: number };
+  cost?: { amount: number; currency: string };
+}
+
+export type MemberUsage = TokenTally & MemberContext;
 
 /** Who spent what, for the `_meta` breakdown that rides with the turn's usage. */
 export interface UsageBreakdown {
   supervisor: TokenTally;
-  members: Record<string, TokenTally>;
+  members: Record<string, MemberUsage>;
 }
 
 /** Collects a turn's spending as it happens. One per prompt. */
 export class TurnUsage {
   #supervisor: TokenTally = EMPTY_TALLY;
-  #members = new Map<string, TokenTally>();
+  #members = new Map<string, MemberUsage>();
 
   addSupervisor(tally: TokenTally | null): void {
     this.#supervisor = addTally(this.#supervisor, tally);
   }
 
-  addMember(memberId: string, tally: TokenTally | null): void {
+  /** Tokens add up across a member's tasks in the turn; what it reported last wins otherwise. */
+  addMember(memberId: string, tally: TokenTally | null, about: MemberContext = {}): void {
     if (!tally) return;
-    this.#members.set(memberId, addTally(this.#members.get(memberId) ?? EMPTY_TALLY, tally));
+    const previous = this.#members.get(memberId);
+    const known = Object.fromEntries(Object.entries(about).filter(([, v]) => v !== undefined));
+    this.#members.set(memberId, {
+      ...previous,
+      ...known,
+      ...addTally(previous ?? EMPTY_TALLY, tally),
+    });
   }
 
   get total(): TokenTally {

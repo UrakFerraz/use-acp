@@ -62,6 +62,7 @@ import { ADW_FUNCTIONS, adwEnv } from "./adws/index.ts";
 import { ConfigError, listConfigs, loadConfig, type SssfConfig, validateConfig } from "./config.ts";
 import { NodeGit } from "./git.ts";
 import { MemberPool } from "./member-pool.ts";
+import { createFactoryObservability, observabilityEndpoint } from "./observability.ts";
 import {
   createActivityThrottle,
   interruptedUpdate,
@@ -349,10 +350,14 @@ class FactoryAgent implements Agent {
     const abort = new AbortController();
     const git = new NodeGit(session.workspace);
     const sessionDir = join(session.workspace, cfg.defaults.data_dir, "sessions", adwRunId);
+    const tracerApi = process.env.FACTORY_API_URL ?? cfg.observability.api;
     const tracer = createTracer({
       adwId: adwRunId,
-      apiUrl: process.env.FACTORY_API_URL ?? cfg.observability.api,
+      apiUrl: tracerApi,
       eventsLogPath: join(sessionDir, "events.jsonl"),
+    });
+    const observability = createFactoryObservability({
+      endpoint: observabilityEndpoint(tracerApi),
     });
 
     // The pool's onUpdate needs `run`, which needs the pool: `run` is assigned right below, and
@@ -420,6 +425,7 @@ class FactoryAgent implements Agent {
       git,
       members,
       tracer,
+      observability,
       sessionDir,
       engineer: await engineerName(git),
       acpSessionId: session.id,
@@ -474,7 +480,7 @@ class FactoryAgent implements Agent {
       closeOpen("interrupted");
       members.closeAll();
       lock.release();
-      await tracer.close(5000);
+      await Promise.all([tracer.close(5000), observability.close(5000)]);
       session.active = undefined;
     }
 
@@ -557,6 +563,7 @@ class FactoryAgent implements Agent {
       session.active.run.members.closeAll();
       session.active.lock.release();
       void session.active.run.tracer.close(2000);
+      void session.active.run.observability?.close(2000);
     }
   }
 }

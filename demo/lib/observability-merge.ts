@@ -105,7 +105,9 @@ export interface OverlayFilters {
  * until the refetch replaces it (within seconds). A session with no finished turns yet takes the
  * pending turn's own numbers, which is exact.
  *
- * Teammate rows are skipped: their tokens are already inside their turn's.
+ * Child contexts: an `agent_turn` inside its parent's figures (a team member) is skipped, since
+ * its turn already holds its tokens; one that is not (a factory agent) adds its tokens to the
+ * session. A child's window snapshot is not the session's window, so it is left out here.
  */
 export function overlayPending(
   aggregates: SessionAggregates[],
@@ -121,7 +123,8 @@ export function overlayPending(
   const ordered = [...rows].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
 
   for (const row of ordered) {
-    if (row.kind === "teammate") continue;
+    if (row.kind === "agent_turn" && row.included_in_parent) continue;
+    if (row.kind === "context" && row.context_id !== row.session_id) continue;
     if (filters.agentId && row.agent_id !== filters.agentId) continue;
     if (filters.model && row.model !== filters.model) continue;
 
@@ -135,8 +138,7 @@ export function overlayPending(
       );
     bySession.set(row.session_id, agg);
 
-    if (row.kind === "turn") {
-      agg.turnsCount += 1;
+    if (row.kind === "turn" || row.kind === "agent_turn") {
       agg.inputTokens += row.input_tokens ?? 0;
       agg.outputTokens += row.output_tokens ?? 0;
       agg.thoughtTokens += row.thought_tokens ?? 0;
@@ -144,7 +146,9 @@ export function overlayPending(
       agg.cachedWriteTokens += row.cached_write_tokens ?? 0;
       agg.totalTokens += row.total_tokens ?? 0;
       if (row.total_tokens !== null) agg.hasUsage = true;
+      if (row.kind === "agent_turn") continue;
 
+      agg.turnsCount += 1;
       const latency = agg.latency;
       if (row.duration_ms !== null) {
         if (latency.turns === 0) latency.medianMs = row.duration_ms;

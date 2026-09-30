@@ -143,6 +143,17 @@ export async function executeAgentCall<S extends z.ZodObject>(
     const cost = Math.max(0, (member.lastCost ?? costBefore) - costBefore);
     spent.addTurn(reply.usage, cost);
     run.addUsage(reply.usage?.totalTokens ?? 0, cost);
+    run.observability?.agentSend({
+      adwId: run.adwId,
+      phaseId: phase.phaseId,
+      n: run.nextSend(phase.phaseId, agent.name),
+      attempt: phase.attempt,
+      acpSessionId: run.acpSessionId,
+      agent,
+      member,
+      reply,
+      endedAt: new Date(),
+    });
     run.checkCancelled();
     return reply.text;
   };

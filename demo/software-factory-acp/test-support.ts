@@ -10,6 +10,7 @@ import { loadConfig, type SssfConfig } from "./config.ts";
 import { NodeGit } from "./git.ts";
 import type { MemberLike, MemberLikeReply } from "./member-pool.ts";
 import { MemberPool } from "./member-pool.ts";
+import type { FactoryObservability, FactorySend } from "./observability.ts";
 import { type Phase, Run } from "./runner.ts";
 import type { FactoryTracer } from "./tracer.ts";
 
@@ -80,6 +81,18 @@ export function recordingTracer() {
   };
 }
 
+/** A FactoryObservability that keeps every send instead of posting rows. */
+export function recordingObservability() {
+  const sends: FactorySend[] = [];
+  const observability: FactoryObservability = {
+    agentSend: (send) => {
+      sends.push({ ...send, member: { ...send.member } });
+    },
+    close: async () => {},
+  };
+  return { observability, sends };
+}
+
 export type Reply = string | MemberLikeReply | ((task: string) => string | MemberLikeReply);
 
 export function reply(text: string, extra: Partial<MemberLikeReply> = {}): MemberLikeReply {
@@ -146,6 +159,8 @@ export function makeRun(opts: {
   config?: SssfConfig;
   signal?: AbortSignal;
   onActivity?: (phase: Phase, line: string) => void;
+  observability?: FactoryObservability;
+  acpSessionId?: string;
 }) {
   const recorder = recordingTracer();
   const cfg = opts.config ?? TEST_CONFIG;
@@ -164,6 +179,8 @@ export function makeRun(opts: {
     git: opts.git,
     members: pool,
     tracer: recorder.tracer,
+    observability: opts.observability,
+    acpSessionId: opts.acpSessionId,
     sessionDir: join(opts.dir, ".factory", "sessions", "abc12345"),
     engineer: "tester",
     signal: opts.signal,
