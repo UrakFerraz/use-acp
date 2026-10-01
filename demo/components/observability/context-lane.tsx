@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 import type { ContextKind, ContextPoint, ContextScopeView } from "../../../backend/src/contract.ts";
 import { ContextGauge } from "./context-gauge";
 import { ContextSparkline } from "./context-sparkline";
-import { Swatch } from "./table-parts";
 
 const KIND_ICONS: Record<ContextKind, typeof Bot> = {
   session: MessageSquare,
@@ -84,6 +83,7 @@ export function ContextLane({
   const live = since >= 0 && since < LIVE_MS;
   const cost = formatCosts(context.costsByCurrency);
   const vendor = vendorStyle(context.vendor);
+  // The lane's color is its series color: the footprint's layer and the sparkline wear it too
 
   return (
     <button
@@ -91,12 +91,17 @@ export function ContextLane({
       onClick={onSelect}
       aria-pressed={selected}
       className={cn(
-        "flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-transparent px-3 py-2.5 text-left text-xs",
+        "relative flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-transparent px-3 py-2.5 text-left text-xs",
         "hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         selected && "border-border bg-muted/60",
       )}
       style={{ paddingLeft: `${0.75 + depth * 1.25}rem` }}
     >
+      <span
+        aria-hidden
+        className="absolute inset-y-2 left-0 w-1 rounded-full"
+        style={{ backgroundColor: color }}
+      />
       <div className="relative flex min-w-0 flex-1 basis-56 items-center gap-2">
         {depth > 0 && (
           <span aria-hidden className="absolute top-1/2 -left-3 h-px w-2.5 bg-border" />
@@ -123,14 +128,12 @@ export function ContextLane({
               depth === 0 &&
               context.harness !== "direct" &&
               context.harness !== context.agentId && (
-                <Badge variant="secondary" className="gap-1 text-[10px]">
-                  <Swatch color={harnessStyle(context.harness).color} />
+                <Badge variant="secondary" className="text-[10px]">
                   {harnessStyle(context.harness).label}
                 </Badge>
               )}
             {!compact && (
-              <Badge variant="outline" className="gap-1 text-[10px]">
-                <Swatch color={vendor.color} />
+              <Badge variant="outline" className="text-[10px]" title={vendor.label}>
                 {context.agentName ?? context.agentId}
               </Badge>
             )}

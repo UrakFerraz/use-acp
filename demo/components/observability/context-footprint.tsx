@@ -99,6 +99,9 @@ export function ContextFootprint({
 
       {chart ? (
         <div className="relative">
+          <span className="pointer-events-none absolute top-0 left-0 text-[10px] text-muted-foreground tabular-nums">
+            peak {formatTokenCount(chart.peak)}
+          </span>
           <svg
             viewBox={`0 0 ${W} ${H}`}
             preserveAspectRatio="none"
