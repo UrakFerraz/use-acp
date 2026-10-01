@@ -12,6 +12,7 @@ import {
   overlayPendingContexts,
   pendingPoints,
   rootContextFromAggregate,
+  sessionFigures,
 } from "./observability-context.js";
 import type { ObservabilityEventRow } from "./observability-events.js";
 
@@ -454,5 +455,35 @@ describe("rootContextFromAggregate", () => {
       costsByCurrency: { USD: 0.2 },
       firstAt: at(0),
     });
+  });
+});
+
+describe("sessionFigures", () => {
+  test("adds every window's own spend and leaves a member's cost out of the total", () => {
+    const figures = sessionFigures([
+      view("s1", {
+        totalTokens: 400,
+        costsByCurrency: { USD: 0.5 },
+        used: 50,
+        size: 100,
+        percent: 50,
+      }),
+      child("s1:a", "s1", 1, {
+        totalTokens: 300,
+        costsByCurrency: { USD: 0.2 },
+        includedInParent: true,
+      }),
+      child("s1:b", "s1", 2, { totalTokens: 200, costsByCurrency: { EUR: 1 } }),
+    ]);
+    expect(figures.root?.contextId).toBe("s1");
+    expect(figures.extraWindows).toBe(2);
+    expect(figures.totalTokens).toBe(900);
+    expect(figures.costsByCurrency).toEqual({ USD: 0.5, EUR: 1 });
+  });
+
+  test("no root yet (only a child has reported) counts every window as extra", () => {
+    const figures = sessionFigures([child("s1:a", "s1", 1)]);
+    expect(figures.root).toBeNull();
+    expect(figures.extraWindows).toBe(1);
   });
 });

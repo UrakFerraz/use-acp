@@ -405,3 +405,35 @@ export function rootContextFromAggregate(
     includedInParent: false,
   };
 }
+
+export interface SessionFigures {
+  /** The session's own window, which the chat's usage button and gauge are about */
+  root: ContextScopeView | null;
+  /** Windows beyond the root: teammates, factory agents, subagents */
+  extraWindows: number;
+  /** Every window's own spend added up: a team member's tokens are not also in its parent's */
+  totalTokens: number;
+  /** What the session cost, per currency, leaving out windows whose cost is inside their parent's */
+  costsByCurrency: Record<string, number>;
+}
+
+/** The headline figures of a session from its contexts, for the usage sheet's mini strip. */
+export function sessionFigures(contexts: ContextScopeView[]): SessionFigures {
+  const root =
+    contexts.find((c) => c.kind === "session" && c.parentContextId === null) ??
+    contexts.find((c) => c.contextId === c.sessionId) ??
+    null;
+  const costsByCurrency: Record<string, number> = {};
+  for (const context of contexts) {
+    if (context.includedInParent) continue;
+    for (const [currency, amount] of Object.entries(context.costsByCurrency)) {
+      costsByCurrency[currency] = (costsByCurrency[currency] ?? 0) + amount;
+    }
+  }
+  return {
+    root,
+    extraWindows: root ? contexts.length - 1 : contexts.length,
+    totalTokens: contexts.reduce((sum, c) => sum + c.totalTokens, 0),
+    costsByCurrency,
+  };
+}

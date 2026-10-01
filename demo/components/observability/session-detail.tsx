@@ -4,13 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getObservabilityClient } from "@/lib/observability-api";
 import { rootContextFromAggregate } from "@/lib/observability-context";
-import { childrenByTurn, mergeSessionView, turnRows } from "@/lib/observability-merge";
 import type { SessionAggregates } from "@/lib/usage";
 import type { GroupBy, SummaryResponse } from "../../../backend/src/contract.ts";
 import { useAcpStore } from "../../../src/state/atoms.js";
 import type { SessionId } from "../../../src/state/types.js";
 import { useSessionContexts } from "../../hooks/use-session-contexts.js";
-import { useSessionHistory } from "../../hooks/use-session-history.js";
+import { useSessionTurns } from "../../hooks/use-session-turns.js";
 import { BreakdownTable, GroupBySelect } from "./breakdown-table";
 import { ContextExplorer } from "./context-explorer";
 import { TurnInspector } from "./turn-inspector";
@@ -80,20 +79,11 @@ export function SessionDetail({
 
   const offlineRoot = useMemo(() => rootContextFromAggregate(session), [session]);
   const contexts = useSessionContexts(session.sessionId, { offlineRoot });
-  const history = useSessionHistory(session.sessionId);
-
-  const rows = useMemo(() => {
-    const view = mergeSessionView(history.history, {
-      sessionUsage,
-      turnUsages: turnUsages ?? [],
-      turnTimings: turnTimings ?? [],
-    });
-    return turnRows(
-      view.turnUsages,
-      view.turnTimings,
-      childrenByTurn(history.history?.turns ?? []),
-    );
-  }, [history.history, sessionUsage, turnUsages, turnTimings]);
+  const live = useMemo(
+    () => ({ sessionUsage, turnUsages: turnUsages ?? [], turnTimings: turnTimings ?? [] }),
+    [sessionUsage, turnUsages, turnTimings],
+  );
+  const { rows, history } = useSessionTurns(session.sessionId, live);
 
   return (
     <Card>

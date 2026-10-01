@@ -15,6 +15,7 @@ import type { ObservabilityEventRow } from "../lib/observability-events.js";
 import { useObservabilityHistory, usePendingRows } from "./use-observability-history.js";
 import { useSessionContexts } from "./use-session-contexts.js";
 import { useSessionHistory } from "./use-session-history.js";
+import { useSessionWindows } from "./use-session-windows.js";
 
 beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -726,6 +727,21 @@ describe("useSessionContexts", () => {
     await unmount();
   });
 
+  test("polls for rows another process wrote, such as a factory run's agents", async () => {
+    const client = makeClient({ contexts: vi.fn(async () => ({ contexts: [contextView("s1")] })) });
+    const { unmount } = renderHook(
+      () => useSessionContexts("s1", { client, reporter: makeReporter().reporter, pollMs: 1000 }),
+      {},
+    );
+    await settle();
+    expect(client.contexts).toHaveBeenCalledTimes(1);
+    await settle(1000);
+    expect(client.contexts).toHaveBeenCalledTimes(2);
+    await unmount();
+    await settle(3000);
+    expect(client.contexts).toHaveBeenCalledTimes(2);
+  });
+
   test("refetches when the reporter saves, and loads later points on demand", async () => {
     const client = makeClient({
       contexts: vi.fn(async () => ({ contexts: [contextView("s1")] })),
@@ -772,6 +788,42 @@ describe("useSessionContexts", () => {
       "2026-09-20T10:05:00.000Z",
     ]);
     expect(result.current.hasMore("s1")).toBe(false);
+    await unmount();
+  });
+});
+
+describe("useSessionWindows", () => {
+  test("reads the window count from the session's rollup, refetching on a save", async () => {
+    const client = makeClient({
+      sessions: vi.fn(async () => ({
+        sessions: [{ ...rollup("s1"), contexts: 3, contextUsed: 15_274, contextSize: 100_000 }],
+      })),
+    });
+    const reporter = makeReporter();
+    const { result, unmount } = renderHook(
+      () => useSessionWindows("s1", { client, reporter: reporter.reporter }),
+      {},
+    );
+    expect(result.current).toBeNull();
+    await settle();
+    expect(result.current).toEqual({ windows: 3, rootPercent: 15 });
+    expect(client.sessions.mock.calls[0]?.[0]).toEqual({ sessionId: "s1", limit: 1 });
+
+    client.sessions.mockResolvedValue({ sessions: [{ ...rollup("s1"), contexts: 4 }] });
+    await act(async () => reporter.emitSaved());
+    await settle();
+    expect(result.current).toEqual({ windows: 4, rootPercent: null });
+    await unmount();
+  });
+
+  test("is null when the backend cannot be reached, and for another session's answer", async () => {
+    const client = makeClient({ sessions: vi.fn().mockRejectedValue(new TypeError("down")) });
+    const { result, unmount } = renderHook(
+      () => useSessionWindows("s1", { client, reporter: makeReporter().reporter }),
+      {},
+    );
+    await settle();
+    expect(result.current).toBeNull();
     await unmount();
   });
 });

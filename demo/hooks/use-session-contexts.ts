@@ -43,8 +43,8 @@ const IDLE: State = { sessionId: null, status: "idle", contexts: [], timelines: 
 
 /**
  * Every context window of one session, for the Context Explorer: the list from the database and
- * each context's timeline, refetched whenever the reporter saves (the database just changed),
- * with what the reporter has not delivered yet laid on top so a teammate or factory agent appears
+ * each context's timeline, refetched whenever the reporter saves (the database just changed) and
+ * on a timer, with what the reporter has not delivered yet laid on top so a teammate or factory agent appears
  * the moment it spends. Offline it falls back to `offlineRoot`, the session's own window as this
  * tab knows it.
  */
@@ -52,12 +52,15 @@ export function useSessionContexts(
   sessionId: string | null,
   options: {
     offlineRoot?: ContextScopeView | null;
+    /** How often to refetch while the page is visible */
+    pollMs?: number;
     client?: ObservabilityClient;
     reporter?: ObservabilityReporter;
   } = {},
 ): SessionContexts {
   const {
     offlineRoot = null,
+    pollMs = 10_000,
     client = getObservabilityClient(),
     reporter = getObservabilityReporter(),
   } = options;
@@ -119,6 +122,20 @@ export function useSessionContexts(
   }, [sessionId, client]);
 
   useEffect(() => reporter.subscribe(() => void refresh()), [reporter, refresh]);
+
+  // Rows this tab did not send (a Software Factory run posts its agents' from the bridge) reach
+  // the database without this tab's reporter ever hearing of them, so poll for them too
+  useEffect(() => {
+    const visibleRefresh = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const timer = setInterval(visibleRefresh, pollMs);
+    document.addEventListener("visibilitychange", visibleRefresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibleRefresh);
+    };
+  }, [pollMs, refresh]);
 
   useEffect(
     () => () => {
