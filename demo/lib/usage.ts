@@ -163,8 +163,8 @@ export interface SessionAggregates extends AggregatedUsage {
   /** Client-side timing, which every agent has whether or not it reports tokens */
   latency: LatencyStats;
   /**
-   * From the server only: the cache hit rate's denominator, which depends on the vendor (see
-   * migration 004's observability_spend). Absent when the numbers come from this tab alone.
+   * From the server: the cache hit rate's denominator (see observability_spend). Absent when the
+   * numbers come from this tab alone, which works it out from the same rule.
    */
   promptTokens?: number;
   /** Context windows the session spans: its own plus team members' and factory agents' */
@@ -228,16 +228,10 @@ export interface GlobalMetrics extends AggregatedUsage {
   contextsTotal: number;
   /** Of those, the ones at the critical level of `contextLevel` */
   contextsNearLimit: number;
-  /** The hit rate's denominator: prompt tokens, cached or not */
+  /** The hit rate's denominator: input plus cached reads and writes */
   promptTokens: number;
   /** Cached reads as a share of prompt tokens, 0-100; null when nothing was prompted */
   cacheHitRate: number | null;
-  /**
-   * The rate is partly this tab's own estimate (input + cached reads), which is right for
-   * Anthropic's accounting and not for vendors whose input already includes the cache. The
-   * server's figure knows the vendor; the tab's does not.
-   */
-  cacheEstimated: boolean;
   activeSessionsCount: number;
   /** Median turn latency across every session that has finished one */
   medianLatencyMs: number | null;
@@ -259,7 +253,6 @@ export function globalMetrics(
   let sessionWindows = 0;
   let sessionsNearLimit = 0;
   let promptTokens = 0;
-  let cacheEstimated = false;
 
   for (const s of stats) {
     totals.inputTokens += s.inputTokens;
@@ -269,13 +262,7 @@ export function globalMetrics(
     totals.cachedWriteTokens += s.cachedWriteTokens;
     totals.totalTokens += s.totalTokens;
 
-    if (s.promptTokens !== undefined) {
-      promptTokens += s.promptTokens;
-    } else {
-      const estimate = s.inputTokens + s.cachedReadTokens;
-      promptTokens += estimate;
-      if (estimate > 0) cacheEstimated = true;
-    }
+    promptTokens += s.promptTokens ?? s.inputTokens + s.cachedReadTokens + s.cachedWriteTokens;
 
     if (s.cost && Number.isFinite(s.cost.amount)) {
       const currency = s.cost.currency || "USD";
@@ -316,7 +303,6 @@ export function globalMetrics(
     promptTokens,
     cacheHitRate:
       promptTokens > 0 ? Math.round((totals.cachedReadTokens / promptTokens) * 100) : null,
-    cacheEstimated,
     activeSessionsCount,
     medianLatencyMs,
     toolCalls: stats.reduce((sum, s) => sum + s.latency.toolCalls, 0),

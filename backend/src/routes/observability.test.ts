@@ -592,7 +592,7 @@ const SCOPES = [
   // The agent restarted its count
   costed("r2", "reset", "17:01:00", 0.05, "model-x"),
 
-  // Anthropic: input excludes the cache, so the prompt was 20 + 60 + 20
+  // Input excludes the cache for every vendor, so the prompt was 20 + 60 + 20
   turn("ca", "cache-a", "18:00:00", {
     ...CLAUDE,
     model: "sonnet",
@@ -601,13 +601,15 @@ const SCOPES = [
     cached_write_tokens: 20,
     total_tokens: 110,
   }),
-  // OpenAI: input already includes the 25 cached
+  // OpenAI, shaped like the codex-acp rows actually stored: total = input + output + cached reads
+  // (9295 + 605 + 40320 = 50220), and the cached reads can exceed the input
   turn("co", "cache-o", "18:00:00", {
     agent_id: "codex",
     model: "gpt-5",
-    input_tokens: 100,
-    cached_read_tokens: 25,
-    total_tokens: 110,
+    input_tokens: 9295,
+    output_tokens: 605,
+    cached_read_tokens: 40320,
+    total_tokens: 50220,
   }),
 ];
 
@@ -684,12 +686,13 @@ describe.skipIf(!DATABASE_URL)("context scopes (needs OBSERVABILITY_DATABASE_URL
     expect((await session("reset"))?.cost?.amount).toBeCloseTo(0.45, 8);
   });
 
-  test("cache hit rate uses each vendor's prompt size", async () => {
+  test("cache hit rate is cached reads over input plus cache, for every vendor", async () => {
     const anthropic = (await groups("groupBy=vendor&sessionId=cache-a")).anthropic;
     expect(anthropic).toMatchObject({ promptTokens: 100, cacheHitRate: 0.6 });
-    // Assumes codex-acp maps OpenAI's usage as-is: cached reads are part of input
+    // Not input alone, which would give a rate of 434%
     const openai = (await groups("groupBy=vendor&sessionId=cache-o")).openai;
-    expect(openai).toMatchObject({ promptTokens: 100, cacheHitRate: 0.25 });
+    expect(openai).toMatchObject({ promptTokens: 49_615 });
+    expect(openai?.cacheHitRate).toBeCloseTo(40_320 / 49_615, 8);
     expect((await session("cache-a"))?.cacheHitRate).toBe(0.6);
   });
 

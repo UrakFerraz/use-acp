@@ -1,7 +1,6 @@
 import { Coins, Database, Layers, Sparkles, Timer } from "lucide-react";
 import type { ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   formatCost,
   formatCosts,
@@ -67,23 +66,7 @@ export function KpiStrip({ metrics }: { metrics: GlobalMetrics }) {
       <Tile
         label="Cache hit rate"
         icon={<Database className={iconClass} />}
-        value={
-          metrics.cacheHitRate === null ? (
-            "—"
-          ) : metrics.cacheEstimated ? (
-            <Tooltip>
-              <TooltipTrigger className="cursor-help underline decoration-dotted underline-offset-4">
-                ~{metrics.cacheHitRate}%
-              </TooltipTrigger>
-              <TooltipContent className="max-w-64">
-                Estimated by this tab as cached reads over input plus cached reads. The database's
-                figure accounts for each vendor's own token counting.
-              </TooltipContent>
-            </Tooltip>
-          ) : (
-            `${metrics.cacheHitRate}%`
-          )
-        }
+        value={metrics.cacheHitRate === null ? "—" : `${metrics.cacheHitRate}%`}
         detail={
           <>
             Read {formatTokenCount(metrics.cachedReadTokens)} · Write{" "}

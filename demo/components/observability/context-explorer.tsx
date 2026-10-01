@@ -112,7 +112,6 @@ export function ContextExplorer({
       <ContextTimelineChart
         points={timelines[context.contextId] ?? []}
         color={colorOf.get(context.contextId) ?? seriesColor(0)}
-        vendor={context.vendor}
       />
       {hasMore?.(context.contextId) && onLoadMore && (
         <Button

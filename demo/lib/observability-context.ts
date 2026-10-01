@@ -242,8 +242,7 @@ function addSpend(view: ContextScopeView, row: ObservabilityEventRow, sign: 1 | 
   view.cachedReadTokens += sign * cachedRead;
   view.cachedWriteTokens += sign * cachedWrite;
   view.totalTokens += sign * (row.total_tokens ?? 0);
-  view.promptTokens +=
-    sign * promptTokensOf(row.vendor ?? view.vendor, { input, cachedRead, cachedWrite });
+  view.promptTokens += sign * promptTokensOf({ input, cachedRead, cachedWrite });
 }
 
 /**

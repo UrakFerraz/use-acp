@@ -265,17 +265,18 @@ describe("overlayPending", () => {
     expect(agg?.latency.turns).toBe(2);
   });
 
-  test("adds a pending turn's prompt tokens by the session's vendor", () => {
+  test("adds a pending turn's prompt tokens: input plus cached reads and writes", () => {
     const tokens = { input_tokens: 10, cached_read_tokens: 30, cached_write_tokens: 5 };
     const [first] = base();
     const [anthropic] = overlayPending([{ ...first, promptTokens: 100 } as never], [row(tokens)]);
     expect(anthropic?.promptTokens).toBe(145);
+    // The same for OpenAI: codex-acp's input excludes the cache too
     const [openai] = overlayPending(
       [{ ...first, promptTokens: 100, vendor: "openai" } as never],
       [row(tokens)],
     );
-    expect(openai?.promptTokens).toBe(110);
-    // Offline: no server figure to add to, so it stays an estimate
+    expect(openai?.promptTokens).toBe(145);
+    // Offline: no server figure to add to, so the tab works it out itself
     const [offline] = overlayPending(
       [{ ...first, promptTokens: undefined } as never],
       [row(tokens)],

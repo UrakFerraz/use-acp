@@ -38,16 +38,7 @@ export function describePoint(p: ContextPoint): string {
  * each turn's tokens as a bar, cached reads, fresh input and output stacked. Vertical rules mark
  * compactions and model or effort switches. Hover or arrow keys move a cursor across the points.
  */
-export function ContextTimelineChart({
-  points,
-  color,
-  vendor,
-}: {
-  points: ContextPoint[];
-  color: string;
-  /** OpenAI's input already includes its cached reads, so its fresh input is the difference */
-  vendor: string | null;
-}) {
+export function ContextTimelineChart({ points, color }: { points: ContextPoint[]; color: string }) {
   const [active, setActive] = useState<number | null>(null);
 
   const chart = useMemo(() => {
@@ -179,10 +170,7 @@ export function ContextTimelineChart({
           )}
           {chart.turns.map((p) => {
             const cached = chart.barH(p.cachedReadTokens ?? 0);
-            const input = p.inputTokens ?? 0;
-            const fresh = chart.barH(
-              vendor === "openai" ? Math.max(0, input - (p.cachedReadTokens ?? 0)) : input,
-            );
+            const fresh = chart.barH(p.inputTokens ?? 0);
             const out = chart.barH((p.outputTokens ?? 0) + (p.thoughtTokens ?? 0));
             const bx = chart.x(p) - BAR_W / 2;
             return (

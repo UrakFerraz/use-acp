@@ -26,6 +26,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
       "003_factory_v2.sql",
       "004_observability_contexts.sql",
       "005_context_cost_deltas.sql",
+      "006_cache_prompt_tokens.sql",
     ]);
 
     const columns = await db.query(
@@ -116,6 +117,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
       expect(await migrate(legacy.db)).toEqual([
         "004_observability_contexts.sql",
         "005_context_cost_deltas.sql",
+        "006_cache_prompt_tokens.sql",
       ]);
       const { rows } = await legacy.db.query(
         `SELECT id, kind, context_id, context_parent_id, context_kind, context_label, harness,
@@ -185,6 +187,53 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         { id: "t1", total: 50 },
         { id: "t1:geo", total: 40 },
         { id: "t1:x", total: 10 },
+      ]);
+    } finally {
+      await legacy.drop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  test("006 counts a codex row's cached reads on top of its input", async () => {
+    const legacy = await createTestSchema();
+    const dir = await mkdtemp(path.join(tmpdir(), "migrations-"));
+    try {
+      for (const name of [
+        "001_observability_events.sql",
+        "002_factory.sql",
+        "003_factory_v2.sql",
+        "004_observability_contexts.sql",
+        "005_context_cost_deltas.sql",
+      ]) {
+        await copyFile(path.join(MIGRATIONS_DIR, name), path.join(dir, name));
+      }
+      await migrate(legacy.db, dir);
+      // A codex-acp turn as stored: total 50220 = 9295 + 605 + 40320, cached reads above input
+      await legacy.db.query(
+        `INSERT INTO observability_events (id, kind, occurred_at, agent_id, model, session_id,
+                                           context_id, context_kind, harness, vendor,
+                                           input_tokens, output_tokens, cached_read_tokens,
+                                           total_tokens, started_at, ended_at, duration_ms, attributes)
+         VALUES ('cx', 'turn', now(), 'codex', 'gpt-5.5', 's1', 's1', 'session', 'direct', 'openai',
+                 9295, 605, 40320, 50220, now(), now(), 1, '{}'),
+                ('cl', 'turn', now(), 'claude', 'sonnet', 's2', 's2', 'session', 'direct', 'anthropic',
+                 20, 5, 60, 85, now(), now(), 1, '{}')`,
+      );
+      const prompt = async () =>
+        (
+          await legacy.db.query(
+            "SELECT id, prompt_tokens::int AS prompt FROM observability_spend ORDER BY id",
+          )
+        ).rows;
+      // 004's OpenAI branch: the denominator is input alone
+      expect(await prompt()).toEqual([
+        { id: "cl", prompt: 80 },
+        { id: "cx", prompt: 9295 },
+      ]);
+
+      expect(await migrate(legacy.db)).toEqual(["006_cache_prompt_tokens.sql"]);
+      expect(await prompt()).toEqual([
+        { id: "cl", prompt: 80 },
+        { id: "cx", prompt: 49_615 },
       ]);
     } finally {
       await legacy.drop();

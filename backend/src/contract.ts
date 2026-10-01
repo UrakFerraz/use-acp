@@ -18,8 +18,8 @@ export interface TokenTotals {
   cachedWriteTokens: number;
   totalTokens: number;
   /**
-   * The cache hit rate's denominator, per vendor: OpenAI's input already includes cached reads,
-   * everyone else's is input + cached reads + cached writes.
+   * The cache hit rate's denominator: input plus cached reads and writes, since no vendor's
+   * input includes its cache.
    */
   promptTokens: number;
 }

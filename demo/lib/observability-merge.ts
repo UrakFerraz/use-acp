@@ -68,15 +68,15 @@ export function aggregateFromRollup(
 }
 
 /**
- * The prompt tokens a row adds, by the rule of migration 004's observability_spend: OpenAI's
- * input already includes its cached reads (an assumption about codex-acp's mapping), everyone
- * else's does not.
+ * The prompt tokens a row adds, by the rule of observability_spend (migration 006): input
+ * excludes the cache for every vendor, codex's included, so the prompt is all three.
  */
-export function promptTokensOf(
-  vendor: string | null | undefined,
-  row: { input: number; cachedRead: number; cachedWrite: number },
-): number {
-  return vendor === "openai" ? row.input : row.input + row.cachedRead + row.cachedWrite;
+export function promptTokensOf(row: {
+  input: number;
+  cachedRead: number;
+  cachedWrite: number;
+}): number {
+  return row.input + row.cachedRead + row.cachedWrite;
 }
 
 function emptyAggregate(
@@ -165,9 +165,9 @@ export function overlayPending(
       agg.cachedWriteTokens += row.cached_write_tokens ?? 0;
       agg.totalTokens += row.total_tokens ?? 0;
       if (row.total_tokens !== null) agg.hasUsage = true;
-      // A session the server has never seen has no server figure to add to: it stays an estimate
+      // A session the server has never seen has no server figure to add to; the tab works it out
       if (agg.promptTokens !== undefined) {
-        agg.promptTokens += promptTokensOf(row.vendor ?? agg.vendor, {
+        agg.promptTokens += promptTokensOf({
           input: row.input_tokens ?? 0,
           cachedRead: row.cached_read_tokens ?? 0,
           cachedWrite: row.cached_write_tokens ?? 0,

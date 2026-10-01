@@ -243,28 +243,23 @@ describe("globalMetrics", () => {
     expect(m).toMatchObject({ contextsTotal: 4, contextsNearLimit: 2 });
   });
 
-  it("estimates the cache hit rate from input + cached reads when offline, and says so", () => {
+  it("works the cache hit rate out from input + cache when the tab is all there is", () => {
     const stats = rows([
       [session("s1")],
       {},
-      { [sid("s1")]: [turn({ inputTokens: 300, cachedReadTokens: 100 })] },
+      { [sid("s1")]: [turn({ inputTokens: 300, cachedReadTokens: 100, cachedWriteTokens: 100 })] },
     ]);
-    expect(globalMetrics(stats)).toMatchObject({
-      promptTokens: 400,
-      cacheHitRate: 25,
-      cacheEstimated: true,
-    });
+    expect(globalMetrics(stats)).toMatchObject({ promptTokens: 500, cacheHitRate: 20 });
   });
 
-  it("takes the server's prompt tokens, which know the vendor", () => {
-    const [openai] = rows([
-      [session("s1", "codex")],
+  it("takes the server's prompt tokens when it has them", () => {
+    const [saved] = rows([
+      [session("s1")],
       {},
       { [sid("s1")]: [turn({ inputTokens: 100, cachedReadTokens: 25 })] },
     ]);
-    // OpenAI's input already holds the cached reads: the prompt was 100, not 125
-    const m = globalMetrics([{ ...(openai as SessionAggregates), promptTokens: 100 }]);
-    expect(m).toMatchObject({ promptTokens: 100, cacheHitRate: 25, cacheEstimated: false });
+    const m = globalMetrics([{ ...(saved as SessionAggregates), promptTokens: 200 }]);
+    expect(m).toMatchObject({ promptTokens: 200, cacheHitRate: 13 });
   });
 
   it("has no rate, rather than NaN, when nothing was prompted", () => {
