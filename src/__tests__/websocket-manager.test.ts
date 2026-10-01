@@ -18,7 +18,10 @@ class FakeWebSocket {
 
   private listeners: Map<string, Set<(event: unknown) => void>> = new Map();
 
-  constructor(public url: string) {
+  constructor(
+    public url: string,
+    public protocols?: string | string[],
+  ) {
     FakeWebSocket.instances.push(this);
   }
 
@@ -301,4 +304,18 @@ test("createWebSocketReadableStream uses addEventListener and does not replace e
 
   expect(ws.onclose).toBe(onclose);
   expect(ws.onerror).toBe(onerror);
+});
+
+test("offers the configured subprotocols, and none when there are none", () => {
+  const named = new MultiWebSocketManager({
+    protocols: ["acp.client.tab-1"],
+    onConnectionStateChange: () => {},
+    onError: () => {},
+  });
+  void named.connect("ws://localhost:3003/message");
+  expect(FakeWebSocket.instances[0]?.protocols).toEqual(["acp.client.tab-1"]);
+
+  const plain = new MultiWebSocketManager({ onConnectionStateChange: () => {}, onError: () => {} });
+  void plain.connect("ws://localhost:3004/message");
+  expect(FakeWebSocket.instances[1]?.protocols).toBeUndefined();
 });

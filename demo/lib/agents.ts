@@ -18,25 +18,25 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     id: "claude",
     name: "Claude Code",
     wsUrl: "ws://localhost:3003/message",
-    command: 'npx -y stdio-to-ws "npx @agentclientprotocol/claude-agent-acp" --port 3003',
+    command: "node demo/hub/cli.ts --port 3003 -- npx @agentclientprotocol/claude-agent-acp",
   },
   // {
   //   id: "gemini",
   //   name: "Gemini CLI ACP",
   //   wsUrl: "ws://localhost:3004/message",
-  //   command: 'npx -y stdio-to-ws "npx @google/gemini-cli --experimental-acp" --port 3004',
+  //   command: 'node demo/hub/cli.ts --port 3004 -- npx @google/gemini-cli --experimental-acp',
   // },
   {
     id: "codex",
     name: "Codex",
     wsUrl: "ws://localhost:3005/message",
-    command: 'npx -y stdio-to-ws "npx @agentclientprotocol/codex-acp@1.13.0" --port 3005',
+    command: "node demo/hub/cli.ts --port 3005 -- npx @agentclientprotocol/codex-acp@1.13.0",
   },
   {
     id: "opencode",
     name: "OpenCode",
     wsUrl: "ws://localhost:3006/message",
-    command: 'npx -y stdio-to-ws "opencode acp" --port 3006',
+    command: "node demo/hub/cli.ts --port 3006 -- opencode acp",
     allowedModels: ["omniroute/omini-unlimited", "9router/9router-unlimited"],
   },
   {
@@ -44,7 +44,7 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     name: "Antigravity",
     wsUrl: "ws://localhost:3007/message",
     // Run from the repo root; agy works in --workspace (see demo/agy-acp)
-    command: 'npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007',
+    command: "node demo/hub/cli.ts --port 3007 -- node demo/agy-acp/index.ts --workspace $PWD",
     effortInModelId: true,
   },
   {
@@ -52,7 +52,7 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     name: "Agents Teams",
     wsUrl: "ws://localhost:3008/message",
     // A LangChain deep agent that delegates to the agents above; run from the repo root
-    command: 'npx -y stdio-to-ws "node demo/teams-acp/index.ts --workspace $PWD" --port 3008',
+    command: "node demo/hub/cli.ts --port 3008 -- node demo/teams-acp/index.ts --workspace $PWD",
     // It reports only which team runs; its models are set elsewhere (demo/teams-acp/config.ts)
     modelSettingsNote:
       "A team has no model to pick here. The supervisor's is set where the team is launched (TEAMS_MODEL), and each member runs on its own agent.",
@@ -66,7 +66,7 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     wsUrl: "ws://localhost:3009/message",
     // Runs the twelve ADWs against the agents above; run from the repo root
     command:
-      'npx -y stdio-to-ws "node demo/software-factory-acp/index.ts --workspace $PWD" --port 3009',
+      "node demo/hub/cli.ts --port 3009 -- node demo/software-factory-acp/index.ts --workspace $PWD",
     modelSettingsNote: "Each agent runs on its own ACP agent; pick the ADW and config below.",
     workspaceNote: "The repository the factory plans, builds and commits in.",
   },

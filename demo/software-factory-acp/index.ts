@@ -1,7 +1,7 @@
 /**
  * ACP agent that runs a software factory's AI Developer Workflows (ADWs).
  *
- *   npx -y stdio-to-ws "node demo/software-factory-acp/index.ts --workspace $PWD" --port 3009
+ *   node demo/hub/cli.ts --port 3009 -- node demo/software-factory-acp/index.ts --workspace $PWD
  *
  * A TypeScript port of super-simple-software-factory (branch `example`). Deterministic code
  * (adws/*.ts, runner.ts, agents.ts, gates.ts, permissions.ts) controls the phase sequence; the
@@ -580,5 +580,12 @@ const connection = new AgentSideConnection(
 );
 void connection.closed.then(() => agent?.shutdown());
 
-process.on("SIGTERM", () => agent?.shutdown());
-process.on("SIGINT", () => agent?.shutdown());
+// A handler for these signals replaces Node's default of exiting, and nothing else ends this process:
+// the bridge in front of it keeps its stdin open. Without an explicit exit, every stopped bridge left
+// a factory process behind. Wait out the shutdown's own deadlines (the tracer gets 2 s) first.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    agent?.shutdown();
+    setTimeout(() => process.exit(0), 2500);
+  });
+}

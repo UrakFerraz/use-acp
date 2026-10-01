@@ -20,6 +20,7 @@ import {
   type IdentifiedPermissionRequest,
   ListeningAgent,
 } from "../client/acp-client.js";
+import { describeTurnError, HUB_AWAIT_TURN_METHOD, hubTurn } from "../client/hub.js";
 import { MultiWebSocketManager } from "../connection/websocket-manager.js";
 import {
   contextKey,
@@ -55,6 +56,14 @@ export interface UseAcpClientOptions {
    * @default false
    */
   keepAlive?: boolean;
+  /**
+   * Names this page to a bridge that keeps agents across reloads (the demo's `demo/hub`), so that
+   * reloading the page re-attaches to the same agent process instead of ending it. Sent as the
+   * `acp.client.<id>` WebSocket subprotocol. Keep the id stable for as long as the agent should
+   * live, e.g. in `sessionStorage`. Bridges that do not know about it ignore it. Read when the first
+   * connection is made; later changes are not applied.
+   */
+  clientId?: string;
 
   // Client options
   clientOptions?: Partial<AcpClientOptions>;
@@ -138,6 +147,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     reconnectAttempts = 3,
     reconnectDelay = 2000,
     keepAlive = false,
+    clientId,
     clientOptions = {},
   } = options;
 
@@ -229,6 +239,44 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         usage,
         meta: meta ?? null,
       });
+    },
+  );
+
+  /**
+   * A bridge that keeps agents across reloads (demo/hub) answers `session/load` for a session that
+   * was mid-turn when this page started, and says so in `_meta`. The turn belongs to the page that
+   * is gone; this one picks it up: it opens the turn at the time it really began, asks the bridge
+   * to say when it ends, and finishes it exactly as a prompt response would (timing, usage, the
+   * observability record), so the composer, the timeline and the dashboards behave as if the page
+   * had never reloaded.
+   */
+  const adoptTurn = useEventCallback(
+    async (entry: LiveConnection, url: ConnectionUrl, sessionId: SessionId, startedAt: number) => {
+      entry.promptingSessions.add(sessionId);
+      startTurnTiming(sessionId, startedAt);
+      const configOptions = useAcpStore.getState().sessionConfigOptions[sessionId];
+      entry.turnModels.set(sessionId, currentModel(configOptions));
+      entry.turnEfforts.set(sessionId, currentEffort(configOptions));
+      try {
+        const result = await entry.agent.extMethod(HUB_AWAIT_TURN_METHOD, { sessionId });
+        if (result.turn !== true) {
+          // The bridge has no turn to report after all: close the one just opened
+          finishTurn(entry, url, sessionId, {});
+        } else if (result.error !== undefined) {
+          finishTurn(entry, url, sessionId, { error: describeTurnError(result.error) });
+        } else {
+          const response = {
+            stopReason: result.stopReason,
+            usage: result.usage,
+            _meta: result._meta,
+          } as PromptResponse;
+          finishTurn(entry, url, sessionId, { stopReason: response.stopReason }, response);
+        }
+      } catch (error) {
+        finishTurn(entry, url, sessionId, {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     },
   );
 
@@ -412,6 +460,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
 
     if (!multiWsManagerRef.current) {
       multiWsManagerRef.current = new MultiWebSocketManager({
+        protocols: clientId ? [`acp.client.${clientId}`] : undefined,
         onConnectionStateChange: handleConnectionStateChange,
         onError: handleError,
         reconnectAttempts: reconnectAttempts,
@@ -517,6 +566,8 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         }
         setModeState(sessionId, response?.modes);
         setConfigOptions(sessionId, response?.configOptions);
+        const resumed = hubTurn(response);
+        if (resumed) void adoptTurn(entry, targetUrl, sessionId, resumed.startedAt);
       },
       on_prompt_start: (params) => {
         const sessionId = params.sessionId as SessionId;

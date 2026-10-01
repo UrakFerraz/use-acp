@@ -7,6 +7,8 @@ import type { ConnectionState } from "../state/types.js";
 
 export interface WebSocketManagerOptions {
   url: string;
+  /** WebSocket subprotocols to offer, e.g. `["acp.client.<id>"]` */
+  protocols?: string[];
   onConnectionStateChange: (state: ConnectionState) => void;
   onError: (error: Error) => void;
   reconnectAttempts?: number;
@@ -14,6 +16,8 @@ export interface WebSocketManagerOptions {
 }
 
 export interface MultiWebSocketManagerOptions {
+  /** WebSocket subprotocols to offer on every connection */
+  protocols?: string[];
   onConnectionStateChange: (state: ConnectionState, url: string) => void;
   onError: (error: Error, url: string) => void;
   reconnectAttempts?: number;
@@ -47,6 +51,7 @@ export class MultiWebSocketManager {
     } else {
       manager = new WebSocketManager({
         url,
+        protocols: this.options.protocols,
         onConnectionStateChange: (state) => this.options.onConnectionStateChange(state, url),
         onError: (error) => this.options.onError(error, url),
         reconnectAttempts: this.options.reconnectAttempts,
@@ -113,7 +118,7 @@ export class WebSocketManager {
     this.updateConnectionState({ status: "connecting", url: this.options.url });
 
     try {
-      const ws = new WebSocket(this.options.url);
+      const ws = new WebSocket(this.options.url, this.options.protocols);
       this.ws = ws;
 
       return new Promise((resolve, reject) => {

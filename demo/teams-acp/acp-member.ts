@@ -257,7 +257,7 @@ export class AcpMember {
   }
 
   /**
-   * Actually closes the underlying stream, so the stdio-to-ws bridge process backing this
+   * Actually closes the underlying stream, so the bridge process backing this (it names no client, so the hub treats it as ephemeral)
    * member's agent exits instead of lingering as an orphan. Dropping the ClientSideConnection
    * reference alone (the old behavior) left the websocket open with nothing reading it.
    */

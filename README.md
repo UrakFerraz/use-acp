@@ -79,6 +79,7 @@ function App() {
   - When enabled, switching agents keeps established connections alive in the background. Switching back reuses the connection and restores the active session without reconnecting or replaying.
   - When the hook unmounts, all active connections are cleanly closed.
   - **Resource considerations:** With a process-per-connection bridge (such as `stdio-to-ws`), each kept URL maintains a running agent process in the background.
+- `clientId?: string`: Names this page to a bridge that keeps agents across reloads (see [Keeping agents alive across reloads](#keeping-agents-alive-across-reloads)), so reloading re-attaches to the same agent process instead of ending it. Sent as the `acp.client.<id>` WebSocket subprotocol; keep it stable for as long as the agent should live (the demo uses `sessionStorage`). Bridges that don't know about it ignore it. Read when the first connection is made.
 - `reconnectAttempts?: number`: Number of reconnection attempts before failing (default: `3`).
 - `reconnectDelay?: number`: Delay between reconnection attempts in ms (default: `2000`).
 - `clientOptions?: AcpClientOptions`: Custom client callbacks and configuration.
@@ -131,20 +132,36 @@ pnpm dev       # run demo, http://localhost:5173
 
 ```bash
 # Gemini ACP
-npx -y stdio-to-ws "npx @google/gemini-cli --experimental-acp"
+node demo/hub/cli.ts --port 3004 -- npx @google/gemini-cli --experimental-acp
 
 # Claude Code ACP
-npx -y stdio-to-ws "npx @agentclientprotocol/claude-agent-acp"
+node demo/hub/cli.ts --port 3003 -- npx @agentclientprotocol/claude-agent-acp
 
 # OpenCode ACP
-npx -y stdio-to-ws "opencode acp"
+node demo/hub/cli.ts --port 3006 -- opencode acp
 
 # Codex ACP
-npx -y stdio-to-ws "npx @zed-industries/codex-acp"
+node demo/hub/cli.ts --port 3005 -- npx @agentclientprotocol/codex-acp@1.13.0
 
 # Antigravity through the agy CLI (port 3007 in the demo; run from the repo root)
-npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007
+node demo/hub/cli.ts --port 3007 -- node demo/agy-acp/index.ts --workspace $PWD
 ```
+
+### Keeping agents alive across reloads
+
+`stdio-to-ws` starts one agent process per WebSocket and kills it when the socket closes, so reloading the page ends whatever the agent was doing, including a long chat turn or a Software Factory run. The demo's bridges therefore use `demo/hub` instead, which has the same command shape:
+
+```bash
+node demo/hub/cli.ts --port 3003 [--idle-ttl 24h] -- npx @agentclientprotocol/claude-agent-acp
+```
+
+- **A page that names itself** (`clientId`, above) keeps its agent. Closing the socket only detaches it; the agent keeps running. A page that connects again with the same id re-attaches to it, and the hub answers its `session/load` from what it recorded, so the reloaded page gets the timeline, a turn still running keeps streaming into it, and a turn that ended meanwhile hands over its result. A permission request the agent was waiting on is shown again.
+- **A socket that names no one** (the factory's and teams' own members, say) gets an agent of its own that dies with it, exactly as before.
+- **Idle agents** (no page attached and no turn running) are stopped after `--idle-ttl` (default 24 hours). Stopping the hub stops its agents.
+- `GET http://localhost:<port>/status` lists clients, agent pids, sessions and turns in flight.
+- If the agent process itself dies (a crash, a `kill`), the page is disconnected and a new connection starts a fresh agent. Sessions come back through the agent's own `session/load`, as with any bridge, but a turn that was running is lost.
+- Two tabs with the same id (some browsers copy `sessionStorage` when duplicating a tab) share one agent; the newer one wins and the older one is disconnected.
+- It needs Node 22.18 or later, like the other bridges, and the `ws` package (a dev dependency).
 
 The `agy` CLI has no ACP mode, so `demo/agy-acp` bridges ACP to its headless stream-json mode (`agy -p= --input-format stream-json --output-format stream-json`). It uses the login you already have in `agy`, so there's no Google Cloud project or API key to set up; run `agy` once in a terminal first if you haven't signed in. It needs Node 22.18 or later, which runs the `.ts` files directly.
 
@@ -163,12 +180,12 @@ they are independent.
 
 ```bash
 # The members it delegates to (each in its own terminal)
-npx -y stdio-to-ws "opencode acp" --port 3006
-npx -y stdio-to-ws "npx @agentclientprotocol/claude-agent-acp" --port 3003
-npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007
+node demo/hub/cli.ts --port 3006 -- opencode acp
+node demo/hub/cli.ts --port 3003 -- npx @agentclientprotocol/claude-agent-acp
+node demo/hub/cli.ts --port 3007 -- node demo/agy-acp/index.ts --workspace $PWD
 
 # The team itself (from the repo root)
-npx -y stdio-to-ws "node demo/teams-acp/index.ts --workspace $PWD" --port 3008
+node demo/hub/cli.ts --port 3008 -- node demo/teams-acp/index.ts --workspace $PWD
 ```
 
 The sidebar has two separate pickers: **Agent** for a single agent, and **Agents Teams** for a

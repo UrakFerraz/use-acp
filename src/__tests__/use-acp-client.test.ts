@@ -22,7 +22,10 @@ class FakeWebSocket {
 
   private listeners: Map<string, Set<(event: unknown) => void>> = new Map();
 
-  constructor(public url: string) {
+  constructor(
+    public url: string,
+    public protocols?: string | string[],
+  ) {
     FakeWebSocket.instances.push(this);
   }
 
@@ -881,6 +884,145 @@ describe("useAcpClient onObservabilityRecord", () => {
     await respond(ws, second.id, { result: { stopReason: "end_turn" } });
 
     expect(records.map((r) => r.effort)).toEqual(["high", null]);
+    await unmount();
+  });
+});
+
+describe("useAcpClient behind a hub that keeps agents across reloads", () => {
+  const URL = "ws://localhost:3003";
+  const SESSION = "sess-hub" as SessionId;
+  const STARTED = 1_700_000_000_000;
+
+  async function connect(clientId?: string) {
+    const records: ObservabilityRecord[] = [];
+    const hook = renderHook(
+      () =>
+        useAcpClient({
+          wsUrl: URL,
+          keepAlive: true,
+          clientId,
+          onObservabilityRecord: (record) => records.push(record),
+        }),
+      {},
+    );
+    const ws = FakeWebSocket.instances[0] as FakeWebSocket;
+    await act(async () => {
+      ws.open();
+    });
+    await flush();
+    return { ...hook, ws, records };
+  }
+
+  const requests = (ws: FakeWebSocket) => ws.sent.map((raw) => JSON.parse(raw));
+  const lastRequest = (ws: FakeWebSocket) => requests(ws).at(-1);
+
+  async function answer(ws: FakeWebSocket, id: number, result: unknown) {
+    await act(async () => {
+      ws.receiveMessage({ jsonrpc: "2.0", id, result });
+    });
+    await flush();
+  }
+
+  /** The page loads the session and the hub answers that it was mid-turn since STARTED. */
+  async function loadMidTurn(
+    result: { current: ReturnType<typeof useAcpClient> },
+    ws: FakeWebSocket,
+    inFlight = true,
+  ) {
+    const loading = result.current.agent?.loadSession?.({
+      sessionId: SESSION,
+      cwd: "/w",
+      mcpServers: [],
+    }) as Promise<unknown>;
+    loading.catch(() => {});
+    await flush();
+    const load = lastRequest(ws);
+    expect(load.method).toBe("session/load");
+    await answer(ws, load.id, {
+      _meta: { "use-acp/hub": { turn: { startedAt: STARTED, inFlight } } },
+    });
+    await loading;
+  }
+
+  test("a clientId is offered to the bridge as a subprotocol, and none is offered without one", async () => {
+    const named = await connect("tab-7");
+    expect(FakeWebSocket.instances[0]?.protocols).toEqual(["acp.client.tab-7"]);
+    await named.unmount();
+
+    FakeWebSocket.instances = [];
+    const plain = await connect();
+    expect(FakeWebSocket.instances[0]?.protocols).toBeUndefined();
+    await plain.unmount();
+  });
+
+  test("a session loaded mid-turn reopens the turn at its real start and finishes it with the outcome", async () => {
+    const { result, ws, records, unmount } = await connect("tab-1");
+    await loadMidTurn(result, ws);
+
+    // The turn is open, dated from when it began, and the hub was asked to say when it ends
+    const open = useAcpStore.getState().turnTimings[SESSION]?.at(-1);
+    expect(open).toMatchObject({ startedAt: STARTED });
+    expect(open?.endedAt).toBeUndefined();
+    const ask = lastRequest(ws);
+    expect(ask).toMatchObject({ method: "_use-acp/await_turn", params: { sessionId: SESSION } });
+
+    await answer(ws, ask.id, {
+      turn: true,
+      stopReason: "end_turn",
+      usage: { totalTokens: 30, inputTokens: 10, outputTokens: 20 },
+      _meta: { note: "done" },
+    });
+
+    const state = useAcpStore.getState();
+    const done = state.turnTimings[SESSION]?.at(-1);
+    expect(done).toMatchObject({ startedAt: STARTED, stopReason: "end_turn" });
+    expect(done?.endedAt).toBeDefined();
+    expect(state.turnUsages[SESSION]?.[0]).toMatchObject({
+      id: done?.id,
+      usage: { totalTokens: 30 },
+    });
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      kind: "turn",
+      sessionId: SESSION,
+      usage: { totalTokens: 30 },
+    });
+    await unmount();
+  });
+
+  test("a turn that failed while no page was attached ends with its error", async () => {
+    const { result, ws, unmount } = await connect("tab-1");
+    await loadMidTurn(result, ws, false);
+    await answer(ws, (lastRequest(ws) as { id: number }).id, {
+      turn: true,
+      error: { code: -32000, message: "the agent fell over" },
+    });
+    expect(useAcpStore.getState().turnTimings[SESSION]?.at(-1)).toMatchObject({
+      error: "the agent fell over",
+    });
+    await unmount();
+  });
+
+  test("a hub with no turn to report closes the one it opened", async () => {
+    const { result, ws, unmount } = await connect("tab-1");
+    await loadMidTurn(result, ws);
+    await answer(ws, (lastRequest(ws) as { id: number }).id, { turn: false });
+    expect(useAcpStore.getState().turnTimings[SESSION]?.at(-1)?.endedAt).toBeDefined();
+    await unmount();
+  });
+
+  test("a plain agent's load response starts no turn and sends no extra request", async () => {
+    const { result, ws, unmount } = await connect();
+    const loading = result.current.agent?.loadSession?.({
+      sessionId: SESSION,
+      cwd: "/w",
+      mcpServers: [],
+    }) as Promise<unknown>;
+    await flush();
+    await answer(ws, (lastRequest(ws) as { id: number }).id, {});
+    await loading;
+    expect(useAcpStore.getState().turnTimings[SESSION] ?? []).toEqual([]);
+    expect(requests(ws).filter((r) => r.method === "_use-acp/await_turn")).toEqual([]);
     await unmount();
   });
 });

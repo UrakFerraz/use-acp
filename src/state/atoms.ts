@@ -71,7 +71,8 @@ interface AcpState {
   setSessionUsage: (sessionId: SessionId, usage: UsageUpdate) => void;
   /** `id` should be the turn's timing id, so one turn is one id across usage and timing */
   addTurnUsage: (sessionId: SessionId, turnUsage: Omit<TurnUsage, "id"> & { id?: string }) => void;
-  startTurnTiming: (sessionId: SessionId) => void;
+  /** `startedAt` is for a turn that began before this page did (see the hook's adoptTurn) */
+  startTurnTiming: (sessionId: SessionId, startedAt?: number) => void;
   noteTurnActivity: (sessionId: SessionId, kind: TurnActivity) => void;
   endTurnTiming: (sessionId: SessionId, outcome: TurnOutcome) => void;
   clearUsageData: (sessionId?: SessionId) => void;
@@ -276,7 +277,7 @@ export const useAcpStore = create<AcpState>((set, get) => ({
     }));
   },
 
-  startTurnTiming: (sessionId) => {
+  startTurnTiming: (sessionId, startedAt) => {
     set((prev) => ({
       turnTimings: {
         ...prev.turnTimings,
@@ -285,7 +286,7 @@ export const useAcpStore = create<AcpState>((set, get) => ({
           // This id becomes a database key shared by every tab, so it has to be unique
           // across them, which a timestamp and Math.random() only usually is
           crypto.randomUUID(),
-          Date.now(),
+          startedAt ?? Date.now(),
         ),
       },
     }));

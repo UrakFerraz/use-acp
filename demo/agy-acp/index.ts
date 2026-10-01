@@ -2,7 +2,7 @@
  * ACP agent that drives the Antigravity CLI (`agy`) through its headless stream-json mode,
  * so the demo can use Antigravity with the CLI's own sign-in.
  *
- *   npx -y stdio-to-ws "node demo/agy-acp/index.ts --workspace $PWD" --port 3007
+ *   node demo/hub/cli.ts --port 3007 -- node demo/agy-acp/index.ts --workspace $PWD
  *
  * Headless agy can't ask for permission: it skips any action its rules don't allow and
  * reports it when the turn ends. In "ask" mode the bridge then asks the client, and if the

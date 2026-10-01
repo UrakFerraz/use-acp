@@ -1,7 +1,7 @@
 /**
  * ACP agent that fronts a team of other ACP agents.
  *
- *   npx -y stdio-to-ws "node demo/teams-acp/index.ts --workspace $PWD" --port 3008
+ *   node demo/hub/cli.ts --port 3008 -- node demo/teams-acp/index.ts --workspace $PWD
  *
  * A LangChain deep agent is the supervisor. It delegates to the running ACP agents
  * (OpenCode, Claude Code, Antigravity), several at a time when the tasks are independent,

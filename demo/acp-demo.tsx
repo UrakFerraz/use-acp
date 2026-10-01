@@ -28,7 +28,9 @@ import {
   storeSeenOptions,
   withSavedValues,
 } from "@/lib/agent-config";
+import { droppedAgentIds } from "@/lib/agent-liveness";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
+import { getClientId } from "@/lib/client-id";
 import { adwToApply, configToApply, FACTORY_AGENT_ID } from "@/lib/factory-selection";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
@@ -38,6 +40,7 @@ import { mergeSessionView } from "@/lib/observability-merge";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
+import { forgetLastSession, readUiState, writeUiState } from "@/lib/ui-state";
 import type { DemoView } from "@/lib/views";
 import {
   folderFor,
@@ -48,6 +51,7 @@ import {
   storeFolders,
 } from "@/lib/workspace-folder";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
+import { useAcpStore } from "../src/state/atoms.js";
 import { openTurnIndex } from "../src/state/timing.js";
 import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
@@ -129,14 +133,31 @@ function useAsync<T extends unknown[], R>(
 const EMPTY_SESSION_SET = new Set<string>();
 
 function AcpDemo() {
+  // What was on screen before a reload (or a hot reload): the picks, the view and the session each
+  // agent was last on. Read once; the effects below keep it current.
+  const [remembered] = useState(() =>
+    readUiState({
+      agents: AGENT_CONFIGS.map((a) => a.id),
+      teams: TEAMS.map((t) => t.id),
+      adws: ADWS.map((a) => a.id),
+      configs: FACTORY_CONFIGS.map((c) => c.id),
+    }),
+  );
+  // Names this tab to the hub, so a reload finds its agents (and their running turns) where it left them
+  const [clientId] = useState(getClientId);
+
   // Multi-agent state
-  const [selectedAgentId, setSelectedAgentId] = useState<string>(AGENT_CONFIGS[0].id);
+  const [selectedAgentId, setSelectedAgentId] = useState<string>(
+    remembered.agentId ?? AGENT_CONFIGS[0].id,
+  );
   // The Agents Teams picker is separate from the agent picker; it owns which team runs
-  const [selectedTeamId, setSelectedTeamId] = useState<string>(TEAMS[0].id);
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(remembered.teamId ?? TEAMS[0].id);
   // The Software Factory pickers are separate from the agent picker too, and from each other:
   // which ADW to run and which config staffs its agents are independent session config options
-  const [selectedAdwId, setSelectedAdwId] = useState<string>(ADWS[0].id);
-  const [selectedConfigId, setSelectedConfigId] = useState<string>(DEFAULT_CONFIG_ID);
+  const [selectedAdwId, setSelectedAdwId] = useState<string>(remembered.adwId ?? ADWS[0].id);
+  const [selectedConfigId, setSelectedConfigId] = useState<string>(
+    remembered.configId ?? DEFAULT_CONFIG_ID,
+  );
   const [customWsUrl, setCustomWsUrl] = useState("ws://localhost:8000/message");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [promptText, setPromptText] = useState("");
@@ -147,7 +168,9 @@ function AcpDemo() {
     navigate: navigateFactory,
     clear: clearFactoryRoute,
   } = useFactoryRoute();
-  const [otherView, setOtherView] = useState<Exclude<DemoView, "software-factory">>("chat");
+  const [otherView, setOtherView] = useState<Exclude<DemoView, "software-factory">>(
+    remembered.view ?? "chat",
+  );
   const activeView: DemoView = factoryRoute ? "software-factory" : otherView;
   const setActiveView = useCallback(
     (view: DemoView) => {
@@ -161,7 +184,7 @@ function AcpDemo() {
     [factoryRoute, navigateFactory, clearFactoryRoute],
   );
   // Sessions only live inside the agent process behind the current connection
-  // (stdio-to-ws spawns a fresh process per WebSocket), so track which ones each knows.
+  // (a bridge without a client id, such as stdio-to-ws, spawns a fresh process per WebSocket), so track which ones each knows.
   const [liveSessionIdsByAgent, setLiveSessionIdsByAgent] = useState<Record<string, Set<string>>>(
     {},
   );
@@ -248,6 +271,7 @@ function AcpDemo() {
   } = useAcpClient({
     wsUrl,
     keepAlive: true,
+    clientId,
     reconnectAttempts: 3,
     reconnectDelay: 2000,
     // Every finished turn and context change goes to the observability database, in the
@@ -270,7 +294,9 @@ function AcpDemo() {
   const selectedAgentRef = useRef({ id: selectedAgentId, name: agentName });
   selectedAgentRef.current = { id: selectedAgentId, name: agentName };
   // Session that was open when the user switched away from each agent, reopened on return
-  const lastSessionByAgentRef = useRef<Record<string, string>>({});
+  const lastSessionByAgentRef = useRef<Record<string, string>>({
+    ...remembered.lastSessionByAgent,
+  });
   const pendingRestoreRef = useRef<string | null>(null);
   const seenAgentsRef = useRef(new WeakSet<object>());
   const acpOwnerRef = useRef(new WeakMap<object, { id: string; name: string }>());
@@ -482,12 +508,28 @@ function AcpDemo() {
 
   // Back on an agent: reopen the session that was active when the user left it,
   // once initialize has confirmed the agent can reload sessions
+  const restoringRef = useRef<{ agentId: string; sessionId: string } | null>(null);
   useEffect(() => {
     const sessionId = pendingRestoreRef.current;
     if (!sessionId || !liveCapabilities?.loadSession) return;
     pendingRestoreRef.current = null;
+    restoringRef.current = { agentId: selectedAgentId, sessionId };
     void executeResume(sessionId);
-  }, [liveCapabilities, executeResume]);
+  }, [liveCapabilities, executeResume, selectedAgentId]);
+
+  // A session that cannot be reopened (deleted behind the demo's back, say) is forgotten, so every
+  // reload does not fail on it again
+  useEffect(() => {
+    const trying = restoringRef.current;
+    if (!trying) return;
+    if (resumeError) {
+      forgetLastSession(trying.agentId, trying.sessionId);
+      delete lastSessionByAgentRef.current[trying.agentId];
+      restoringRef.current = null;
+    } else if (activeSessionId === trying.sessionId) {
+      restoringRef.current = null;
+    }
+  }, [resumeError, activeSessionId]);
 
   // Delete sessions one by one on the agent (when it supports session/delete) and forget them locally.
   // Stops at the first failure so the list still shows what was not deleted.
@@ -519,7 +561,9 @@ function AcpDemo() {
           clearNotifications(sessionId as SessionId);
           if (activeSessionId === sessionId) setActiveSessionId(null);
           for (const [agentId, lastId] of Object.entries(lastSessionByAgentRef.current)) {
-            if (lastId === sessionId) delete lastSessionByAgentRef.current[agentId];
+            if (lastId !== sessionId) continue;
+            delete lastSessionByAgentRef.current[agentId];
+            forgetLastSession(agentId, sessionId);
           }
           if (pendingRestoreRef.current === sessionId) pendingRestoreRef.current = null;
         }
@@ -612,6 +656,43 @@ function AcpDemo() {
   // The agent the open session belongs to. State rather than a ref, so the effects below run again
   // once the session has been added: it can be opened a moment before it is in the list.
   const activeSessionAgentId = sessions.find((s) => s.id === activeSessionId)?.agentId;
+
+  // What is on screen, for the next reload to come back to
+  useEffect(() => {
+    writeUiState({
+      agentId: selectedAgentId,
+      teamId: selectedTeamId,
+      adwId: selectedAdwId,
+      configId: selectedConfigId,
+    });
+  }, [selectedAgentId, selectedTeamId, selectedAdwId, selectedConfigId]);
+  useEffect(() => {
+    writeUiState({ view: otherView });
+  }, [otherView]);
+  useEffect(() => {
+    if (!activeSessionId || !activeSessionAgentId) return;
+    lastSessionByAgentRef.current[activeSessionAgentId] = activeSessionId;
+    writeUiState({ lastSessionByAgent: { [activeSessionAgentId]: activeSessionId } });
+  }, [activeSessionId, activeSessionAgentId]);
+
+  // A dropped connection takes its agent process with it, so what the demo learned from that process
+  // (what it supports, which sessions it had loaded) is stale. Only the user's own Disconnect forgot
+  // it before; a drop on the bridge's side (an agent that crashed, the hub restarted) left it, and
+  // the next prompt then skipped the `session/load` a fresh process needs.
+  const connections = useAcpStore((s) => s.connections);
+  useEffect(() => {
+    const dropped = droppedAgentIds(connections, AGENT_CONFIGS, customWsUrl);
+    if (dropped.length === 0) return;
+    const forget = <T,>(prev: Record<string, T>) => {
+      if (!dropped.some((id) => id in prev)) return prev;
+      const next = { ...prev };
+      for (const id of dropped) delete next[id];
+      return next;
+    };
+    setLiveSessionIdsByAgent(forget);
+    setLiveCapabilitiesByAgent(forget);
+    setLiveAuthMethodsByAgent(forget);
+  }, [connections, customWsUrl]);
 
   // Remember what the selected agent offers, so its choices can be shown with no session open
   useEffect(() => {
@@ -730,6 +811,7 @@ function AcpDemo() {
   const handleAgentChange = (agentId: string) => {
     if (activeSessionId) {
       lastSessionByAgentRef.current[selectedAgentId] = activeSessionId;
+      writeUiState({ lastSessionByAgent: { [selectedAgentId]: activeSessionId } });
     }
     setSelectedAgentId(agentId);
     // The hook will restore the agent's session if it has a live connection,

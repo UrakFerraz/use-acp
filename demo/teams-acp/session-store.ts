@@ -22,7 +22,7 @@ import {
 } from "../lib/session-log.ts";
 
 /**
- * A team session on disk. stdio-to-ws starts a fresh process per WebSocket, so without this
+ * A team session on disk. A bridge that starts a fresh process per WebSocket (stdio-to-ws, or the hub for a socket that names no client) loses its memory with the socket, so without this
  * a reload loses the conversation, and the client has nothing to resume.
  *
  * Everything the server sends is appended to an event log, and replaying that log restores
