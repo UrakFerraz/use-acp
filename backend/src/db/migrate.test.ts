@@ -27,6 +27,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
       "004_observability_contexts.sql",
       "005_context_cost_deltas.sql",
       "006_cache_prompt_tokens.sql",
+      "007_newio.sql",
     ]);
 
     const columns = await db.query(
@@ -118,6 +119,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         "004_observability_contexts.sql",
         "005_context_cost_deltas.sql",
         "006_cache_prompt_tokens.sql",
+        "007_newio.sql",
       ]);
       const { rows } = await legacy.db.query(
         `SELECT id, kind, context_id, context_parent_id, context_kind, context_label, harness,
@@ -230,7 +232,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         { id: "cx", prompt: 9295 },
       ]);
 
-      expect(await migrate(legacy.db)).toEqual(["006_cache_prompt_tokens.sql"]);
+      expect(await migrate(legacy.db)).toEqual(["006_cache_prompt_tokens.sql", "007_newio.sql"]);
       expect(await prompt()).toEqual([
         { id: "cl", prompt: 80 },
         { id: "cx", prompt: 49_615 },

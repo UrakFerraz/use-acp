@@ -4,7 +4,9 @@
  * (and a hot reload) keeps and a new tab does not, so tabs never share an agent by accident.
  */
 
-const KEY = "acp-demo:client-id";
+/** Where this tab's hub client id lives; exported so a Peek window can drop the copy it inherits */
+export const CLIENT_ID_KEY = "acp-demo:client-id";
+const KEY = CLIENT_ID_KEY;
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 

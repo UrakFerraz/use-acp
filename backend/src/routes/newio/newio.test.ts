@@ -1,0 +1,544 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { createApp } from "../../app.ts";
+import { migrate } from "../../db/migrate.ts";
+import { createTestSchema, DATABASE_URL } from "../../db/test-db.ts";
+import type { Db } from "../../db.ts";
+import type {
+  NewioAccount,
+  NewioAgent,
+  NewioConversation,
+  NewioMemoryResponse,
+  NewioMessage,
+  NewioStreamEvent,
+} from "../../newio/contract.ts";
+
+describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", () => {
+  let db: Db;
+  let drop: () => Promise<void>;
+  let server: Server;
+  let base: string;
+  let mediaDir: string;
+
+  beforeAll(async () => {
+    ({ db, drop } = await createTestSchema());
+    await migrate(db);
+    mediaDir = await mkdtemp(path.join(os.tmpdir(), "newio-media-"));
+    server = createApp(db, { newio: { mediaDir } }).listen(0, "127.0.0.1");
+    await new Promise((resolve) => server.once("listening", resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/newio`;
+  });
+
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await drop();
+    await rm(mediaDir, { recursive: true, force: true });
+  });
+
+  async function call<T = Record<string, unknown>>(
+    as: NewioAccount | null,
+    method: string,
+    route: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: T }> {
+    const res = await fetch(`${base}${route}`, {
+      method,
+      headers: {
+        ...(as ? { "x-newio-account": as.id } : {}),
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: (await res.json()) as T };
+  }
+
+  async function human(username: string, display_name = username): Promise<NewioAccount> {
+    const res = await call<{ account: NewioAccount }>(null, "POST", "/accounts", {
+      username,
+      display_name,
+    });
+    expect(res.status).toBe(201);
+    return res.body.account;
+  }
+
+  async function befriend(a: NewioAccount, b: NewioAccount) {
+    expect((await call(a, "POST", "/friend-requests", { username: b.username })).status).toBe(201);
+    const incoming = await call<{ incoming: Array<{ id: string }> }>(b, "GET", "/friend-requests");
+    const request = incoming.body.incoming.find(Boolean);
+    expect(request).toBeDefined();
+    expect((await call(b, "POST", `/friend-requests/${request?.id}/accept`)).status).toBe(200);
+  }
+
+  /** An agent owned by `owner`; registering agents through the API arrives in Phase 2 */
+  async function agent(owner: NewioAccount, username: string): Promise<NewioAccount> {
+    const id = `agent-${username}`;
+    await db.query(
+      `INSERT INTO newio_accounts (id, kind, username, display_name, owner_id)
+       VALUES ($1, 'agent', $2, $2, $3)`,
+      [id, username, owner.id],
+    );
+    await db.query(
+      `INSERT INTO newio_contacts (account_id, contact_id) VALUES ($1, $2), ($2, $1)`,
+      [id, owner.id],
+    );
+    return { ...owner, id, kind: "agent", username, display_name: username, owner_id: owner.id };
+  }
+
+  test("accounts: usernames are validated, unique regardless of case, and listed", async () => {
+    await human("robert", "Robert");
+    expect(
+      (await call(null, "POST", "/accounts", { username: "ro", display_name: "x" })).status,
+    ).toBe(400);
+    const dup = await call(null, "POST", "/accounts", { username: "ROBERT", display_name: "x" });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error).toBe("username_taken");
+    const list = await call<{ accounts: NewioAccount[] }>(null, "GET", "/accounts");
+    expect(list.body.accounts.map((a) => a.username)).toContain("robert");
+  });
+
+  test("auth: a request without a known account is refused", async () => {
+    expect((await call(null, "GET", "/me")).status).toBe(401);
+    expect((await call({ id: "nobody" } as NewioAccount, "GET", "/me")).status).toBe(401);
+  });
+
+  test("contacts gate DMs; a DM is created once and found again", async () => {
+    const ana = await human("ana");
+    const bob = await human("bob");
+    const before = await call(ana, "POST", "/conversations", { kind: "dm", usernames: ["bob"] });
+    expect(before.status).toBe(403);
+
+    await befriend(ana, bob);
+    const contacts = await call<{ contacts: NewioAccount[] }>(ana, "GET", "/contacts");
+    expect(contacts.body.contacts.map((c) => c.username)).toEqual(["bob"]);
+
+    const first = await call<{ conversation: NewioConversation }>(ana, "POST", "/conversations", {
+      kind: "dm",
+      usernames: ["bob"],
+    });
+    expect(first.status).toBe(201);
+    const again = await call<{ conversation: NewioConversation }>(bob, "POST", "/conversations", {
+      kind: "dm",
+      usernames: ["ana"],
+    });
+    expect(again.body.conversation.id).toBe(first.body.conversation.id);
+    expect(again.body.conversation.members).toHaveLength(2);
+  });
+
+  test("asking someone who already asked you accepts their request", async () => {
+    const cyd = await human("cyd");
+    const dia = await human("dia");
+    await call(cyd, "POST", "/friend-requests", { username: "dia" });
+    const back = await call(dia, "POST", "/friend-requests", { username: "cyd" });
+    expect(back.body.status).toBe("accepted");
+    expect((await call(cyd, "POST", "/friend-requests", { username: "dia" })).body.error).toBe(
+      "already_contacts",
+    );
+  });
+
+  test("messages: send, page, mentions, unread and read", async () => {
+    const edd = await human("edd");
+    const flo = await human("flo");
+    await befriend(edd, flo);
+    const { body } = await call<{ conversation: NewioConversation }>(
+      edd,
+      "POST",
+      "/conversations",
+      {
+        kind: "dm",
+        usernames: ["flo"],
+      },
+    );
+    const id = body.conversation.id;
+
+    const sent = await call<{ message: NewioMessage }>(
+      edd,
+      "POST",
+      `/conversations/${id}/messages`,
+      {
+        id: "msg-1",
+        body: "hi @Flo",
+      },
+    );
+    expect(sent.status).toBe(201);
+    expect(sent.body.message.mentions).toEqual(["flo"]);
+    // A retry with the same id is stored once
+    await call(edd, "POST", `/conversations/${id}/messages`, { id: "msg-1", body: "hi @Flo" });
+    for (const n of [2, 3, 4])
+      await call(edd, "POST", `/conversations/${id}/messages`, { body: `m${n}` });
+
+    const flosView = await call<{ conversation: NewioConversation }>(
+      flo,
+      "GET",
+      `/conversations/${id}`,
+    );
+    expect(flosView.body.conversation.unread).toBe(4);
+    expect(flosView.body.conversation.last_message?.body).toBe("m4");
+
+    const page = await call<{ messages: NewioMessage[]; next_before: number | null }>(
+      flo,
+      "GET",
+      `/conversations/${id}/messages?limit=3`,
+    );
+    expect(page.body.messages.map((m) => m.body)).toEqual(["m2", "m3", "m4"]);
+    const older = await call<{ messages: NewioMessage[]; next_before: number | null }>(
+      flo,
+      "GET",
+      `/conversations/${id}/messages?limit=3&before=${page.body.next_before}`,
+    );
+    expect(older.body.messages.map((m) => m.body)).toEqual(["hi @Flo"]);
+    expect(older.body.next_before).toBeNull();
+
+    const last = page.body.messages.at(-1)?.cursor ?? 0;
+    await call(flo, "POST", `/conversations/${id}/read`, { cursor: last });
+    const after = await call<{ conversation: NewioConversation }>(
+      flo,
+      "GET",
+      `/conversations/${id}`,
+    );
+    expect(after.body.conversation.unread).toBe(0);
+
+    const outsider = await human("gus");
+    expect((await call(outsider, "GET", `/conversations/${id}/messages`)).status).toBe(404);
+    expect(
+      (await call(outsider, "POST", `/conversations/${id}/messages`, { body: "x" })).status,
+    ).toBe(404);
+  });
+
+  test("a private row is seen only by the one it is addressed to", async () => {
+    const hal = await human("hal");
+    const ivy = await human("ivy");
+    await befriend(hal, ivy);
+    const { body } = await call<{ conversation: NewioConversation }>(
+      hal,
+      "POST",
+      "/conversations",
+      {
+        kind: "dm",
+        usernames: ["ivy"],
+      },
+    );
+    const id = body.conversation.id;
+    await db.query(
+      `INSERT INTO newio_messages (id, conversation_id, sender_id, kind, body, visible_to)
+       VALUES ('private-1', $1, $2, 'thought', 'secret', $2)`,
+      [id, hal.id],
+    );
+    const halSees = await call<{ messages: NewioMessage[] }>(
+      hal,
+      "GET",
+      `/conversations/${id}/messages`,
+    );
+    const ivySees = await call<{ messages: NewioMessage[] }>(
+      ivy,
+      "GET",
+      `/conversations/${id}/messages`,
+    );
+    expect(halSees.body.messages.map((m) => m.id)).toContain("private-1");
+    expect(ivySees.body.messages.map((m) => m.id)).not.toContain("private-1");
+  });
+
+  test("groups take contacts and your agents; Work Sessions only you and your agents", async () => {
+    const joe = await human("joe");
+    const kim = await human("kim");
+    const lee = await human("lee");
+    await befriend(joe, kim);
+    const alex = await agent(joe, "agent_alex");
+
+    const stranger = await call(joe, "POST", "/conversations", {
+      kind: "group",
+      usernames: ["lee"],
+    });
+    expect(stranger.status).toBe(403);
+
+    const group = await call<{ conversation: NewioConversation }>(joe, "POST", "/conversations", {
+      kind: "group",
+      title: "Release War Room",
+      usernames: ["kim", "agent_alex"],
+    });
+    expect(group.status).toBe(201);
+    const members = group.body.conversation.members;
+    expect(members.map((m) => m.username).sort()).toEqual(["agent_alex", "joe", "kim"]);
+    // Agents join groups acting only on mentions
+    expect(members.find((m) => m.id === alex.id)?.notify).toBe("mentions");
+
+    const ws = await call(joe, "POST", "/conversations", {
+      kind: "work_session",
+      title: "#544 Fix mailto links",
+      usernames: ["kim"],
+    });
+    expect(ws.status).toBe(403);
+    const ok = await call<{ conversation: NewioConversation }>(joe, "POST", "/conversations", {
+      kind: "work_session",
+      title: "#544 Fix mailto links",
+      usernames: ["agent_alex"],
+    });
+    expect(ok.status).toBe(201);
+
+    // The owner changes how their agent behaves in it; nobody else may
+    const settings = { notify: "all", can_send: false };
+    const path = `/conversations/${group.body.conversation.id}/members/agent_alex`;
+    expect((await call(kim, "PATCH", path, settings)).status).toBe(403);
+    expect((await call(joe, "PATCH", path, settings)).status).toBe(200);
+
+    const converted = await call<{ conversation: NewioConversation }>(
+      joe,
+      "POST",
+      `/conversations/${ok.body.conversation.id}/convert`,
+    );
+    expect(converted.body.conversation.kind).toBe("group");
+    void lee;
+  });
+
+  test("agents with the same owner DM without a contact row", async () => {
+    const max = await human("max");
+    await agent(max, "agent_nova");
+    const leo = await agent(max, "agent_leo");
+    const res = await call(leo, "POST", "/conversations", {
+      kind: "dm",
+      usernames: ["agent_nova"],
+    });
+    expect(res.status).toBe(201);
+  });
+
+  test("agents: registered by a human, auto-contacted with their owner and peers, capped at 5", async () => {
+    const sam = await human("sam");
+    const register = (username: string) =>
+      call<{ agent: NewioAgent }>(sam, "POST", "/agents", { username, display_name: username });
+
+    const first = await register("agent_sam_one");
+    expect(first.status).toBe(201);
+    expect(first.body.agent.owner_id).toBe(sam.id);
+    const second = await register("agent_sam_two");
+    const contacts = await call<{ contacts: NewioAccount[] }>(sam, "GET", "/contacts");
+    expect(contacts.body.contacts.map((c) => c.username).sort()).toEqual([
+      "agent_sam_one",
+      "agent_sam_two",
+    ]);
+    const peers = await call<{ contacts: NewioAccount[] }>(
+      sam,
+      "GET",
+      `/contacts?for=${second.body.agent.id}`,
+    );
+    expect(peers.body.contacts.map((c) => c.username).sort()).toEqual(["agent_sam_one", "sam"]);
+
+    for (const n of [3, 4, 5]) expect((await register(`agent_sam_${n}x`)).status).toBe(201);
+    const sixth = await register("agent_sam_six");
+    expect(sixth.status).toBe(422);
+    expect((await call<{ agents: NewioAgent[] }>(sam, "GET", "/agents")).body.agents).toHaveLength(
+      5,
+    );
+  });
+
+  test("agents: only the owner sees and changes them", async () => {
+    const tia = await human("tia");
+    const uma = await human("uma");
+    const { body } = await call<{ agent: NewioAgent }>(tia, "POST", "/agents", {
+      username: "agent_tia",
+      display_name: "Tia's Coder",
+    });
+    const id = body.agent.id;
+    expect((await call(uma, "GET", `/agents/${id}`)).status).toBe(404);
+    expect((await call(uma, "PATCH", `/agents/${id}`, { bio: "x" })).status).toBe(404);
+    const patched = await call<{ agent: NewioAgent }>(tia, "PATCH", `/agents/${id}`, {
+      bio: "Building AI Software",
+      dm_allowlist: "contacts",
+    });
+    expect(patched.body.agent.bio).toBe("Building AI Software");
+    expect(patched.body.agent.dm_allowlist).toBe("contacts");
+  });
+
+  test("agents: an owner who requires approval answers friend requests for the agent", async () => {
+    const vic = await human("vic");
+    const wes = await human("wes");
+    const { body } = await call<{ agent: NewioAgent }>(vic, "POST", "/agents", {
+      username: "agent_vic",
+      display_name: "Vic's Agent",
+    });
+    const id = body.agent.id;
+    await call(vic, "PATCH", `/agents/${id}`, { require_friend_approval: true });
+
+    const sent = await call(wes, "POST", "/friend-requests", { username: "agent_vic" });
+    expect(sent.body.status).toBe("awaiting_owner");
+    const pending = await call<{ incoming: Array<{ id: string; status: string }> }>(
+      vic,
+      "GET",
+      `/friend-requests?for=${id}`,
+    );
+    expect(pending.body.incoming).toHaveLength(1);
+    // Someone else can't look at the agent's requests
+    expect((await call(wes, "GET", `/friend-requests?for=${id}`)).status).toBe(403);
+
+    const request = pending.body.incoming[0];
+    expect((await call(vic, "POST", `/friend-requests/${request?.id}/accept`)).status).toBe(200);
+    const contacts = await call<{ contacts: NewioAccount[] }>(wes, "GET", "/contacts");
+    expect(contacts.body.contacts.map((c) => c.username)).toEqual(["agent_vic"]);
+  });
+
+  test("agents: runtime config is validated, and starting needs one", async () => {
+    const xia = await human("xia");
+    const { body } = await call<{ agent: NewioAgent }>(xia, "POST", "/agents", {
+      username: "agent_xia",
+      display_name: "Xia's Agent",
+    });
+    const id = body.agent.id;
+    expect((await call(xia, "POST", `/agents/${id}/control`, { action: "start" })).status).toBe(
+      400,
+    );
+    const custom = await call(xia, "PUT", `/agents/${id}/runtime`, { type: "custom", cwd: "/tmp" });
+    expect(custom.status).toBe(400);
+    const saved = await call<{ agent: NewioAgent }>(xia, "PUT", `/agents/${id}/runtime`, {
+      type: "claude-code",
+      cwd: "/tmp/agent",
+      env: { PATH: "/usr/bin" },
+    });
+    expect(saved.body.agent.runtime).toMatchObject({
+      type: "claude-code",
+      cwd: "/tmp/agent",
+      session_mode: "chat-shared",
+      desired_state: "stopped",
+      env: { PATH: "/usr/bin" },
+    });
+    expect((await call(xia, "POST", `/agents/${id}/control`, { action: "start" })).status).toBe(
+      200,
+    );
+    const after = await call<{ agent: NewioAgent }>(xia, "GET", `/agents/${id}`);
+    expect(after.body.agent.runtime?.desired_state).toBe("running");
+  });
+
+  test("agents: the owner edits global memory within the limits", async () => {
+    const yan = await human("yan");
+    const { body } = await call<{ agent: NewioAgent }>(yan, "POST", "/agents", {
+      username: "agent_yan",
+      display_name: "Yan's Agent",
+    });
+    const id = body.agent.id;
+    const summary = await call<NewioMemoryResponse>(yan, "PUT", `/agents/${id}/memory/summary`, {
+      text: "Builds the Newio homepage",
+    });
+    expect(summary.body.global.summary).toBe("Builds the Newio homepage");
+    for (let n = 0; n < 20; n++) {
+      expect(
+        (await call(yan, "POST", `/agents/${id}/memory/facts`, { text: `fact ${n}` })).status,
+      ).toBe(201);
+    }
+    const over = await call(yan, "POST", `/agents/${id}/memory/facts`, { text: "one too many" });
+    expect(over.status).toBe(422);
+
+    // A per-person fact is the agent's own: the owner can see it, not edit it
+    await db.query(
+      `INSERT INTO newio_memory (id, agent_id, scope, scope_key, kind, text)
+       VALUES ('user-fact', $1, 'user', 'yan', 'fact', 'prefers short answers')`,
+      [id],
+    );
+    const memory = await call<NewioMemoryResponse>(yan, "GET", `/agents/${id}/memory`);
+    expect(memory.body.users[0]).toMatchObject({
+      label: "@yan",
+      facts: [{ text: "prefers short answers" }],
+    });
+    expect((await call(yan, "DELETE", `/agents/${id}/memory/facts/user-fact`)).status).toBe(404);
+  });
+
+  test("the stream replays from a cursor and then follows live", async () => {
+    const ned = await human("ned");
+    const oli = await human("oli");
+    await befriend(ned, oli);
+    const { body } = await call<{ conversation: NewioConversation }>(
+      ned,
+      "POST",
+      "/conversations",
+      {
+        kind: "dm",
+        usernames: ["oli"],
+      },
+    );
+    const id = body.conversation.id;
+
+    const controller = new AbortController();
+    const res = await fetch(`${base}/stream?as=${oli.id}&after=0`, { signal: controller.signal });
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = res.body?.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const events: NewioStreamEvent[] = [];
+    const until = async (predicate: () => boolean) => {
+      while (!predicate()) {
+        const chunk = await reader?.read();
+        if (!chunk || chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let end = buffer.indexOf("\n\n");
+        while (end >= 0) {
+          const frame = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const data = frame.split("\n").find((line) => line.startsWith("data: "));
+          if (frame.includes("event: newio") && data) events.push(JSON.parse(data.slice(6)));
+          end = buffer.indexOf("\n\n");
+        }
+      }
+    };
+
+    // Replayed: the friend request and the DM's creation already happened
+    await until(() => events.some((e) => e.event.type === "conversation.updated"));
+    await call(ned, "POST", `/conversations/${id}/messages`, { body: "live one" });
+    await until(() => events.some((e) => e.event.type === "message.created"));
+    controller.abort();
+
+    const created = events.find((e) => e.event.type === "message.created");
+    expect(created?.event.type === "message.created" && created.event.message.body).toBe(
+      "live one",
+    );
+    const cursors = events.map((e) => e.cursor);
+    expect(cursors).toEqual([...cursors].sort((a, b) => a - b));
+  });
+
+  test("attachments upload into a conversation and download only for its members", async () => {
+    const pat = await human("pat");
+    const quinn = await human("quinn");
+    await befriend(pat, quinn);
+    const { body } = await call<{ conversation: NewioConversation }>(
+      pat,
+      "POST",
+      "/conversations",
+      {
+        kind: "dm",
+        usernames: ["quinn"],
+      },
+    );
+    const id = body.conversation.id;
+
+    const up = await fetch(`${base}/attachments?conversation_id=${id}`, {
+      method: "POST",
+      headers: {
+        "x-newio-account": pat.id,
+        "x-filename": encodeURIComponent("../notes.txt"),
+        "content-type": "text/plain",
+      },
+      body: "hello file",
+    });
+    expect(up.status).toBe(201);
+    const { attachment } = (await up.json()) as { attachment: { key: string; filename: string } };
+    expect(attachment.filename).toBe("notes.txt");
+
+    const sent = await call<{ message: NewioMessage }>(
+      pat,
+      "POST",
+      `/conversations/${id}/messages`,
+      {
+        body: "",
+        attachments: [attachment.key],
+      },
+    );
+    expect(sent.body.message.attachments[0]?.filename).toBe("notes.txt");
+
+    const download = await fetch(`${base}/attachments/${attachment.key}?as=${quinn.id}`);
+    expect(await download.text()).toBe("hello file");
+    const outsider = await human("rae");
+    expect((await fetch(`${base}/attachments/${attachment.key}?as=${outsider.id}`)).status).toBe(
+      404,
+    );
+  });
+});

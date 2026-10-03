@@ -1,0 +1,381 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { createApp } from "../../app.ts";
+import { migrate } from "../../db/migrate.ts";
+import { createTestSchema, DATABASE_URL } from "../../db/test-db.ts";
+import type { Db } from "../../db.ts";
+import type {
+  NewioAccount,
+  NewioAgent,
+  NewioConversation,
+  NewioMessage,
+} from "../../newio/contract.ts";
+
+const DAEMON = "test-daemon-token";
+
+describe.skipIf(!DATABASE_URL)(
+  "Newio connector and agent tools (needs OBSERVABILITY_DATABASE_URL)",
+  () => {
+    let db: Db;
+    let drop: () => Promise<void>;
+    let server: Server;
+    let base: string;
+    let mediaDir: string;
+
+    beforeAll(async () => {
+      ({ db, drop } = await createTestSchema());
+      await migrate(db);
+      mediaDir = await mkdtemp(path.join(os.tmpdir(), "newio-media-"));
+      server = createApp(db, { newio: { mediaDir, daemonToken: DAEMON } }).listen(0, "127.0.0.1");
+      await new Promise((resolve) => server.once("listening", resolve));
+      base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/newio`;
+    });
+
+    afterAll(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      await drop();
+      await rm(mediaDir, { recursive: true, force: true });
+    });
+
+    type Auth =
+      | { account: NewioAccount }
+      | { daemon: true }
+      | { token: string; session: string }
+      | null;
+
+    async function call<T = Record<string, unknown>>(
+      auth: Auth,
+      method: string,
+      route: string,
+      body?: unknown,
+    ): Promise<{ status: number; body: T }> {
+      const headers: Record<string, string> = {};
+      if (auth && "account" in auth) headers["x-newio-account"] = auth.account.id;
+      if (auth && "daemon" in auth) headers.authorization = `Bearer ${DAEMON}`;
+      if (auth && "token" in auth) {
+        headers.authorization = `Bearer ${auth.token}`;
+        headers["x-newio-session"] = auth.session;
+      }
+      if (body !== undefined) headers["content-type"] = "application/json";
+      const res = await fetch(`${base}${route}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      return { status: res.status, body: (await res.json()) as T };
+    }
+
+    const daemon = { daemon: true } as const;
+    const as = (account: NewioAccount) => ({ account });
+
+    async function human(username: string): Promise<NewioAccount> {
+      const res = await call<{ account: NewioAccount }>(null, "POST", "/accounts", {
+        username,
+        display_name: username,
+      });
+      return res.body.account;
+    }
+
+    /** A human with one agent that has a runtime, plus that agent's MCP token */
+    async function setup(
+      prefix: string,
+      mode: "chat-shared" | "isolated" | "shared" = "chat-shared",
+    ) {
+      const owner = await human(`${prefix}_owner`);
+      const { body } = await call<{ agent: NewioAgent }>(as(owner), "POST", "/agents", {
+        username: `${prefix}_agent`,
+        display_name: `${prefix} agent`,
+      });
+      const agent = body.agent;
+      await call(as(owner), "PUT", `/agents/${agent.id}/runtime`, {
+        type: "claude-code",
+        cwd: "/tmp",
+        session_mode: mode,
+      });
+      const minted = await call<{ token: string }>(
+        daemon,
+        "POST",
+        `/daemon/agents/${agent.id}/token`,
+      );
+      const tool = (session: string) => ({ token: minted.body.token, session });
+      const dm = await call<{ conversation_id: string }>(
+        daemon,
+        "POST",
+        `/daemon/agents/${agent.id}/owner-dm`,
+      );
+      return { owner, agent, tool, dmId: dm.body.conversation_id };
+    }
+
+    test("the daemon API needs the daemon token", async () => {
+      expect((await call(null, "GET", "/daemon/agents")).status).toBe(401);
+      const someone = await human("nosy");
+      expect((await call(as(someone), "GET", "/daemon/agents")).status).toBe(401);
+      expect((await call(daemon, "GET", "/daemon/agents")).status).toBe(200);
+    });
+
+    test("the daemon sees agents with a runtime, and reports their state to the owner", async () => {
+      const { owner, agent } = await setup("rep");
+      const list = await call<{ agents: NewioAgent[] }>(daemon, "GET", "/daemon/agents");
+      expect(list.body.agents.map((a) => a.id)).toContain(agent.id);
+      await call(daemon, "PATCH", `/daemon/agents/${agent.id}/runtime`, {
+        status: "running",
+        agent_info: {
+          protocol: "acp",
+          vendor: "@agentclientprotocol/claude-agent-acp",
+          version: "0.41.0",
+        },
+      });
+      const seen = await call<{ agent: NewioAgent }>(as(owner), "GET", `/agents/${agent.id}`);
+      expect(seen.body.agent.runtime).toMatchObject({
+        status: "running",
+        agent_info: { vendor: "@agentclientprotocol/claude-agent-acp" },
+      });
+    });
+
+    test("an agent token only works until a new one is minted", async () => {
+      const { agent, tool } = await setup("tok");
+      const old = tool("hub");
+      expect((await call(old, "GET", "/agent/tools")).status).toBe(200);
+      await call(daemon, "POST", `/daemon/agents/${agent.id}/token`);
+      expect((await call(old, "GET", "/agent/tools")).status).toBe(401);
+    });
+
+    test("tools follow the session: spokes can't create conversations or post elsewhere", async () => {
+      const { owner, agent, tool, dmId } = await setup("ses");
+      const names = async (session: string) =>
+        (
+          await call<{ tools: Array<{ name: string }> }>(tool(session), "GET", "/agent/tools")
+        ).body.tools.map((t) => t.name);
+      expect(await names("hub")).toContain("create_work_session");
+      expect(await names("ws:x")).not.toContain("create_dm");
+      expect(await names("cron:x")).not.toContain("send_message");
+
+      // The hub owns the DM with the owner: it may post there
+      const sent = await call<{ result: { messageId: string } }>(
+        tool("hub"),
+        "POST",
+        "/agent/tools/send_message",
+        {
+          arguments: { conversationId: dmId, text: "Hi! I'm online." },
+        },
+      );
+      expect(sent.status).toBe(200);
+
+      // A Work Session spoke may post only into its own Work Session
+      const ws = await call<{ result: { conversationId: string } }>(
+        tool("hub"),
+        "POST",
+        "/agent/tools/create_work_session",
+        { arguments: { title: "#544", usernames: [] } },
+      );
+      const wsId = ws.body.result.conversationId;
+      const intoDm = await call(tool(`ws:${wsId}`), "POST", "/agent/tools/send_message", {
+        arguments: { conversationId: dmId, text: "nope" },
+      });
+      expect(intoDm.status).toBe(403);
+      const intoOwn = await call(tool(`ws:${wsId}`), "POST", "/agent/tools/send_message", {
+        arguments: { text: "On it." },
+      });
+      expect(intoOwn.status).toBe(200);
+      // ...and the hub may not post into the Work Session
+      const hubIntoWs = await call(tool("hub"), "POST", "/agent/tools/send_message", {
+        arguments: { conversationId: wsId, text: "nope" },
+      });
+      expect(hubIntoWs.status).toBe(403);
+
+      const conversation = await call<{ conversation: NewioConversation }>(
+        as(owner),
+        "GET",
+        `/conversations/${wsId}`,
+      );
+      expect(conversation.body.conversation.kind).toBe("work_session");
+      expect(conversation.body.conversation.members.map((m) => m.id).sort()).toEqual(
+        [owner.id, agent.id].sort(),
+      );
+    });
+
+    test("share_context goes hub-and-spoke, as an event for the connector", async () => {
+      const { agent, tool } = await setup("shr");
+      const ws = await call<{ result: { conversationId: string } }>(
+        tool("hub"),
+        "POST",
+        "/agent/tools/create_work_session",
+        { arguments: { title: "brief", usernames: [] } },
+      );
+      const wsId = ws.body.result.conversationId;
+      const fromSpoke = await call<{ result: { delivered_to: string } }>(
+        tool(`ws:${wsId}`),
+        "POST",
+        "/agent/tools/share_context",
+        { arguments: { context: "Done: PR #12 is up." } },
+      );
+      expect(fromSpoke.body.result.delivered_to).toBe("hub");
+      const { rows } = await db.query(
+        "SELECT payload FROM newio_events WHERE type = 'agent.context' ORDER BY cursor DESC LIMIT 1",
+      );
+      expect((rows[0] as { payload: Record<string, unknown> }).payload).toMatchObject({
+        agent_id: agent.id,
+        route_key: "hub",
+        from_route_key: `ws:${wsId}`,
+        context: "Done: PR #12 is up.",
+      });
+    });
+
+    test("owner-only rows and the permission round trip", async () => {
+      const { owner, agent, dmId } = await setup("prm");
+      const other = await human("prm_other");
+      const thought = await call<{ message: NewioMessage }>(
+        daemon,
+        "POST",
+        `/daemon/agents/${agent.id}/messages`,
+        {
+          conversation_id: dmId,
+          kind: "thought",
+          body: "thinking…",
+          visible_to: owner.id,
+        },
+      );
+      expect(thought.status).toBe(201);
+
+      const request = await call<{ message: NewioMessage }>(
+        daemon,
+        "POST",
+        `/daemon/agents/${agent.id}/messages`,
+        {
+          conversation_id: dmId,
+          kind: "permission_request",
+          body: "mcp__newio__list_contacts",
+          visible_to: owner.id,
+          meta: {
+            status: "pending",
+            expires_at: new Date(Date.now() + 300_000).toISOString(),
+            options: [
+              { optionId: "allow", name: "Allow", kind: "allow_once" },
+              { optionId: "reject", name: "Reject", kind: "reject_once" },
+            ],
+          },
+        },
+      );
+      const id = request.body.message.id;
+      expect(
+        (await call(as(other), "POST", `/messages/${id}/answer`, { option_id: "allow" })).status,
+      ).toBe(404);
+      expect(
+        (await call(as(owner), "POST", `/messages/${id}/answer`, { option_id: "maybe" })).status,
+      ).toBe(400);
+      const answered = await call<{ message: NewioMessage }>(
+        as(owner),
+        "POST",
+        `/messages/${id}/answer`,
+        {
+          option_id: "allow",
+        },
+      );
+      expect(answered.body.message.meta).toMatchObject({ status: "answered", answer: "allow" });
+      expect(
+        (await call(as(owner), "POST", `/messages/${id}/answer`, { option_id: "allow" })).status,
+      ).toBe(400);
+    });
+
+    test("memory tools need memory on, and keep to its limits", async () => {
+      const { owner, agent, tool } = await setup("mem");
+      const off = await call(tool("hub"), "POST", "/agent/tools/add_memory", {
+        arguments: { text: "x" },
+      });
+      expect(off.status).toBe(409);
+      await call(as(owner), "PATCH", `/agents/${agent.id}`, { memory_enabled: true });
+      const added = await call(tool("hub"), "POST", "/agent/tools/add_memory", {
+        arguments: { text: "prefers short answers", username: owner.username },
+      });
+      expect(added.status).toBe(200);
+      const got = await call<{ result: { facts: Array<{ text: string }> } }>(
+        tool("hub"),
+        "POST",
+        "/agent/tools/get_memory",
+        { arguments: { username: owner.username } },
+      );
+      expect(got.body.result.facts.map((f) => f.text)).toEqual(["prefers short answers"]);
+    });
+
+    test("crons are validated and listed", async () => {
+      const { tool } = await setup("crn");
+      const bad = await call(tool("hub"), "POST", "/agent/tools/schedule_cron", {
+        arguments: { schedule: "daily", label: "x" },
+      });
+      expect(bad.status).toBe(400);
+      const made = await call<{ result: { id: string } }>(
+        tool("hub"),
+        "POST",
+        "/agent/tools/schedule_cron",
+        {
+          arguments: { schedule: "every 30m", label: "Summarize GitHub open issues" },
+        },
+      );
+      expect(made.status).toBe(200);
+      const listed = await call<{ crons: Array<{ id: string }> }>(daemon, "GET", "/daemon/crons");
+      expect(listed.body.crons.map((c) => c.id)).toContain(made.body.result.id);
+    });
+
+    test("agents go offline when the connector's stream closes", async () => {
+      const { owner, agent } = await setup("off");
+      const controller = new AbortController();
+      const stream = await fetch(`${base}/daemon/stream`, {
+        headers: { authorization: `Bearer ${DAEMON}` },
+        signal: controller.signal,
+      });
+      expect(stream.status).toBe(200);
+      await call(daemon, "PATCH", `/daemon/agents/${agent.id}/runtime`, { status: "running" });
+      const status = async () =>
+        (await call<{ agent: NewioAgent }>(as(owner), "GET", `/agents/${agent.id}`)).body.agent
+          .runtime?.status;
+      expect(await status()).toBe("running");
+
+      controller.abort();
+      const started = Date.now();
+      while ((await status()) !== "stopped" && Date.now() - started < 3000) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(await status()).toBe("stopped");
+    });
+
+    test("live state: the owner sees it, and members learn who is working", async () => {
+      const { owner, agent, dmId } = await setup("liv");
+      await call(daemon, "PUT", `/daemon/agents/${agent.id}/live`, {
+        status: "running",
+        session_mode: "chat-shared",
+        updated_at: new Date().toISOString(),
+        sessions: [
+          {
+            route_key: "hub",
+            kind: "hub",
+            conversation_id: dmId,
+            status: "working",
+            context: { used: 2000, size: 200000 },
+            queued: 0,
+            model: null,
+            mode: null,
+            commands: [],
+            last_activity_at: new Date().toISOString(),
+          },
+        ],
+      });
+      const seen = await call<{ live: { sessions: unknown[] } }>(
+        as(owner),
+        "GET",
+        `/agents/${agent.id}/live`,
+      );
+      expect(seen.body.live.sessions).toHaveLength(1);
+      const working = await call<{ working: Array<{ agent_id: string; conversation_id: string }> }>(
+        as(owner),
+        "GET",
+        "/working",
+      );
+      expect(working.body.working).toEqual([{ agent_id: agent.id, conversation_id: dmId }]);
+    });
+  },
+);

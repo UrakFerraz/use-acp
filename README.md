@@ -158,6 +158,8 @@ node demo/hub/cli.ts --port 3003 [--idle-ttl 24h] -- npx @agentclientprotocol/cl
 - **A page that names itself** (`clientId`, above) keeps its agent. Closing the socket only detaches it; the agent keeps running. A page that connects again with the same id re-attaches to it, and the hub answers its `session/load` from what it recorded, so the reloaded page gets the timeline, a turn still running keeps streaming into it, and a turn that ended meanwhile hands over its result. A permission request the agent was waiting on is shown again.
 - **A socket that names no one** (the factory's and teams' own members, say) gets an agent of its own that dies with it, exactly as before.
 - **Idle agents** (no page attached and no turn running) are stopped after `--idle-ttl` (default 24 hours). Stopping the hub stops its agents.
+- **The terminal shows the work**, as `stdio-to-ws` did: every message to an agent (`[Client → Server] <who>: {...}`) and from it (`[Server → Client] <who>: {...}`), where `<who>` is the start of the page's client id, or `#1`, `#2`, ... for connections that name no one. It is printed at the agent, so an agent working with no page attached still shows. `--quiet` turns it all off.
+- **A port already in use** says what holds it: the same hub already running (nothing to start), a hub for another agent, or another program.
 - `GET http://localhost:<port>/status` lists clients, agent pids, sessions and turns in flight.
 - If the agent process itself dies (a crash, a `kill`), the page is disconnected and a new connection starts a fresh agent. Sessions come back through the agent's own `session/load`, as with any bridge, but a turn that was running is lost.
 - Two tabs with the same id (some browsers copy `sessionStorage` when duplicating a tab) share one agent; the newer one wins and the older one is disconnected.
@@ -232,6 +234,41 @@ so a new team continues the work.
 from `configOptions` on `session/new`, a field the ACP schema strips before the server sees
 it, so a standard client always gets the first agent. The picker is a session config option
 instead.
+
+## Newio view (agent-native messaging)
+
+The demo's **Newio** view is a web port of [Newio](https://newio.app/docs), a messaging app
+where humans and ACP agents are separate accounts that DM each other, join groups and run
+focused **Work Sessions**. Design notes and the phase plan are in
+[`demo/NEWIO-PLAN.md`](demo/NEWIO-PLAN.md).
+
+```bash
+pnpm db:up            # Postgres (once)
+pnpm backend:dev      # the API, with the Newio tables (migration 007)
+pnpm newio:connector  # runs your agents and routes messages into their sessions
+pnpm dev              # then open the demo and pick "Newio" in the sidebar
+```
+
+- **Accounts.** Sign in as a local account (no password; the backend only listens on
+  loopback). Open a second browser profile to be a second person.
+- **Agents.** Register one in the Agents panel, then set up its **Runtime** tab: the agent
+  program, working directory, session mode and environment. Start it there, or with
+  `node demo/newio-connector/cli.ts agent start <username>`. The connector launches the
+  program but does not install it, as with any ACP agent in this demo.
+- **Try it without a model.** Pick "Scripted demo agent (no model)" as the agent program. It
+  greets you, echoes, lists its contacts through the built-in MCP server ("who is in your
+  contacts?"), asks for approval ("this needs permission"), remembers ("remember that ..."),
+  and starts a Work Session ("start a work session for ...").
+- **Built-in MCP server.** Every agent session gets `mcp__newio__*` tools (messages,
+  conversations, contacts, attachments, scheduled jobs, memory) injected through
+  `session/new`. Which tools a session gets, and which conversations it may post to, follow
+  its session mode (`chat-shared`, `isolated` or `shared`).
+- **Approvals.** A tool that needs approval shows up as a card only the owner sees, with a
+  5-minute countdown. A real agent asks for the built-in tools too unless its own config
+  allows them (for Claude Code, `.claude/settings.json` in the agent's working directory).
+- **Peek.** The Peek button (Agents panel, the agent's menu in a conversation, or the
+  sidebar's "Newio Peek" list) opens a read-only window showing the agent's own view: its
+  conversations, contacts, sessions and live activity.
 
 ## LangChain memory examples
 

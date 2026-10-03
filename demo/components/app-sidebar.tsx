@@ -5,6 +5,7 @@ import {
   Copy,
   Factory,
   MessageSquare,
+  MessagesSquare,
   MoreHorizontal,
   Plus,
   Trash2,
@@ -14,6 +15,7 @@ import { toast } from "sonner";
 import { AgentCard } from "@/components/agent-card";
 import { AgentConfigDialog, type AgentModelConfig } from "@/components/agent-config-dialog";
 import { ModeToggle } from "@/components/mode-toggle";
+import { SidebarPeekList } from "@/components/newio/peek/sidebar-peek-list";
 import { type PresetItem, PresetSelector } from "@/components/preset-selector";
 import { TeamSelector } from "@/components/team-selector";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -230,7 +232,7 @@ export function AppSidebar({
             </svg>
           </div>
           <div className="min-w-0 flex-1 leading-tight">
-            <h1 className="truncate text-sm font-semibold">Agents Villa</h1>
+            <h1 className="truncate text-sm font-semibold">Agents View</h1>
             <p className="truncate text-xs text-muted-foreground">
               Multi-agent · by{" "}
               <a
@@ -277,8 +279,19 @@ export function AppSidebar({
                 <span>Software Factory</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                isActive={activeView === "newio"}
+                onClick={() => onViewChange("newio")}
+              >
+                <MessagesSquare className="size-4" />
+                <span>Newio</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
+
+        <SidebarPeekList />
 
         <SidebarGroup>
           <SidebarGroupLabel>Harness</SidebarGroupLabel>

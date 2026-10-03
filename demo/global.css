@@ -69,6 +69,17 @@
   --factory-documenter: #e87ba4;
   --factory-scout: #4a3aa7;
   --factory-neutral: #8a8984;
+  /* Newio (demo/components/newio): its teal rail and accents, from the desktop app */
+  --newio-rail: #0a9bbb;
+  --newio-rail-foreground: #ffffff;
+  --newio-rail-active: rgb(255 255 255 / 0.2);
+  --newio-pane: hsl(220 14% 96%);
+  --newio-pane-active: hsl(220 13% 91%);
+  --newio-accent: #0897b5;
+  --newio-accent-foreground: #ffffff;
+  --newio-mention: hsl(191 72% 93%);
+  --newio-mention-foreground: #0a86a6;
+  --newio-banner: hsl(220 9% 89%);
 }
 
 .dark {
@@ -132,6 +143,16 @@
   --factory-documenter: #d55181;
   --factory-scout: #9085e9;
   --factory-neutral: #8f8e89;
+  --newio-rail: #0b5d70;
+  --newio-rail-foreground: #e6f6fa;
+  --newio-rail-active: rgb(255 255 255 / 0.14);
+  --newio-pane: hsl(0 0% 7%);
+  --newio-pane-active: hsl(0 0% 13%);
+  --newio-accent: #1fb3d3;
+  --newio-accent-foreground: #04212a;
+  --newio-mention: hsl(191 60% 18%);
+  --newio-mention-foreground: #6fd6ee;
+  --newio-banner: hsl(0 0% 15%);
 }
 
 @theme inline {
@@ -176,6 +197,16 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-newio-rail: var(--newio-rail);
+  --color-newio-rail-foreground: var(--newio-rail-foreground);
+  --color-newio-rail-active: var(--newio-rail-active);
+  --color-newio-pane: var(--newio-pane);
+  --color-newio-pane-active: var(--newio-pane-active);
+  --color-newio-accent: var(--newio-accent);
+  --color-newio-accent-foreground: var(--newio-accent-foreground);
+  --color-newio-mention: var(--newio-mention);
+  --color-newio-mention-foreground: var(--newio-mention-foreground);
+  --color-newio-banner: var(--newio-banner);
 
   /* Border radius tokens */
   --radius-sm: calc(var(--radius) - 4px);
@@ -261,4 +292,14 @@
     transparent 0 3px,
     color-mix(in oklab, var(--background) 60%, transparent) 3px 5px
   );
+}
+
+/* Inside the Newio view, shadcn's primary and focus ring take Newio's teal, and the type is the
+   desktop app's sans-serif rather than the demo's terminal monospace */
+.newio-theme {
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --primary: var(--newio-accent);
+  --primary-foreground: var(--newio-accent-foreground);
+  --ring: var(--newio-accent);
 }

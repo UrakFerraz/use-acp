@@ -1,0 +1,1113 @@
+import type { ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import path from "node:path";
+import {
+  type AnyMessage,
+  ClientSideConnection,
+  type InitializeResponse,
+  PROTOCOL_VERSION,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
+  type SessionConfigOption,
+  type SessionNotification,
+  type Stream,
+} from "@agentclientprotocol/sdk";
+import type {
+  AgentControl,
+  NewioActivity,
+  NewioAgent,
+  NewioConversation,
+  NewioLiveSession,
+  NewioLiveState,
+  NewioMemoryResponse,
+  NewioMessage,
+  NewioOption,
+  NewioProfile,
+} from "../../backend/src/newio/contract.ts";
+import { routeKey as routeKeyFor, sessionKind } from "../../backend/src/newio/routing.ts";
+import { spawnAgent } from "../hub/spawn.ts";
+import { findConfigOption } from "../teams-acp/session-config.ts";
+import type { BackendClient } from "./backend-client.ts";
+import { launchCommand } from "./launchers.ts";
+import {
+  HANDOFF,
+  preamble,
+  SESSION_END,
+  STARTUP_GREETING,
+  systemEvent,
+  UPDATE_MEMORY,
+} from "./prompt.ts";
+
+/** One thing for a session to process: a routed event, or an internal turn */
+export interface Delivery {
+  routeKey: string;
+  /** The conversation a plain-text answer is posted to; null for private turns */
+  replyTo: string | null;
+  text: string;
+  /** Sent as-is, without a preamble (a slash command) */
+  raw?: boolean;
+  /** Receives the turn's text instead of posting it (handoff notes) */
+  capture?: (text: string) => void | Promise<void>;
+}
+
+interface Turn {
+  replyTo: string | null;
+  text: string;
+  thought: string;
+  /** Owner-only tool call messages, by ACP tool call id */
+  tools: Map<string, string>;
+  canSend: boolean;
+  showThoughts: boolean;
+  showToolCalls: boolean;
+  capture?: Delivery["capture"];
+  captured: string;
+}
+
+interface Session {
+  key: string;
+  acpSessionId: string | null;
+  status: NewioLiveSession["status"];
+  queue: Delivery[];
+  busy: boolean;
+  needsPreamble: boolean;
+  /** Replaying a loaded session's history: its updates are old news */
+  loading: boolean;
+  context: { used: number; size: number } | null;
+  configOptions: SessionConfigOption[];
+  modes: { current: string | null; options: NewioOption[] } | null;
+  commands: string[];
+  model: string | null;
+  mode: string | null;
+  handoff: string | null;
+  turn: Turn | null;
+  idle: ReturnType<typeof setTimeout> | null;
+  lastActivity: number;
+}
+
+export interface RuntimeOptions {
+  api: BackendClient;
+  /** The API base the agent's MCP server calls */
+  apiBase: string;
+  log: (line: string) => void;
+  /** Closes a session after this long without activity (Newio: 1 hour) */
+  idleMs?: number;
+  /** How long an unanswered permission request waits before it's declined (Newio: 5 minutes) */
+  permissionMs?: number;
+  /** Replaces spawning the agent, for tests: returns the ACP stream to it */
+  connect?: (agent: NewioAgent) => { stream: Stream; kill: () => void };
+}
+
+const MCP_SERVER = path.join(import.meta.dirname, "mcp-server.ts");
+const INIT_TIMEOUT_MS = 180_000;
+
+function flattenOptions(
+  option: Extract<SessionConfigOption, { type: "select" }> | undefined,
+): NewioOption[] {
+  if (!option) return [];
+  return option.options.flatMap((entry) =>
+    "group" in entry
+      ? entry.options.map((o) => ({ value: o.value, name: o.name }))
+      : [{ value: entry.value, name: entry.name }],
+  );
+}
+
+function firstIPv4(): string | null {
+  for (const addresses of Object.values(os.networkInterfaces())) {
+    for (const address of addresses ?? []) {
+      if (address.family === "IPv4" && !address.internal) return address.address;
+    }
+  }
+  return null;
+}
+
+/**
+ * One Newio agent account, run: its ACP process, its sessions (one per route key), and the
+ * bridge between them and the platform. Incoming events are queued per session and delivered
+ * as prompts; what the agent says comes back as messages — its reply text, and for the owner
+ * only, its thoughts, tool calls and permission requests.
+ */
+export class AgentRuntime {
+  agent: NewioAgent;
+  readonly #options: RuntimeOptions;
+  #connection: ClientSideConnection | null = null;
+  #kill: (() => void) | null = null;
+  #init: InitializeResponse | null = null;
+  #sessions = new Map<string, Session>();
+  #byAcpId = new Map<string, Session>();
+  #persisted = new Map<
+    string,
+    {
+      acp_session_id: string | null;
+      model: string | null;
+      mode: string | null;
+      handoff_note: string | null;
+    }
+  >();
+  #permissions = new Map<string, (answer: string | null) => void>();
+  #liveTimer: ReturnType<typeof setTimeout> | null = null;
+  #stderr = "";
+  #stopping = false;
+  #status: "starting" | "running" | "stopped" | "error" = "stopped";
+  #running = new Set<ChildProcess>();
+  #ownerDm: string | null = null;
+
+  constructor(agent: NewioAgent, options: RuntimeOptions) {
+    this.agent = agent;
+    this.#options = options;
+  }
+
+  get status() {
+    return this.#status;
+  }
+
+  get #mode() {
+    return this.agent.runtime?.session_mode ?? "chat-shared";
+  }
+
+  #log(line: string) {
+    this.#options.log(`[${this.agent.username}] ${line}`);
+  }
+
+  /** Reports this agent's state and sessions again, after the backend lost track of them */
+  async announce(): Promise<void> {
+    await this.#report(this.#status, null, this.#info ?? undefined);
+    this.#scheduleLive();
+  }
+
+  #info: Record<string, unknown> | null = null;
+
+  async #report(
+    status: "starting" | "running" | "stopped" | "error",
+    detail: string | null,
+    agentInfo?: Record<string, unknown>,
+  ) {
+    this.#status = status;
+    if (agentInfo) this.#info = agentInfo;
+    await this.#options.api
+      .patch(`/agents/${this.agent.id}/runtime`, {
+        status,
+        detail,
+        ...(agentInfo ? { agent_info: agentInfo } : {}),
+      })
+      .catch((error: Error) => this.#log(`could not report state: ${error.message}`));
+  }
+
+  async start(): Promise<void> {
+    const runtime = this.agent.runtime;
+    if (!runtime) throw new Error("No runtime configured");
+    this.#stopping = false;
+    this.#stderr = "";
+    await this.#report("starting", `Launching ${this.#describeLaunch()}`);
+    try {
+      const { token } = await this.#options.api.post<{ token: string }>(
+        `/agents/${this.agent.id}/token`,
+      );
+      this.#token = token;
+      const { stream, kill } = this.#options.connect?.(this.agent) ?? this.#spawn();
+      this.#kill = kill;
+      this.#connection = new ClientSideConnection(
+        () => ({
+          sessionUpdate: (params) => this.#onUpdate(params),
+          requestPermission: (params) => this.#onPermission(params),
+        }),
+        stream,
+      );
+      this.#init = await Promise.race([
+        this.#connection.initialize({
+          protocolVersion: PROTOCOL_VERSION,
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+          clientInfo: { name: "newio-connector", version: "0.1.0" },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error("the agent didn't answer initialize in time")),
+            INIT_TIMEOUT_MS,
+          ),
+        ),
+      ]);
+      const info = this.#init.agentInfo;
+      await this.#report("running", null, {
+        protocol: "acp",
+        vendor: info?.name ?? null,
+        version: info?.version ?? null,
+        host: os.hostname(),
+        ip: firstIPv4(),
+        directory: runtime.cwd,
+        reported_at: new Date().toISOString(),
+        capabilities: {
+          loadSession: !!this.#init.agentCapabilities?.loadSession,
+          close: !!this.#init.agentCapabilities?.sessionCapabilities?.close,
+          protocolVersion: this.#init.protocolVersion,
+        },
+      });
+      const { sessions } = await this.#options.api.get<{
+        sessions: Array<{
+          route_key: string;
+          acp_session_id: string | null;
+          model: string | null;
+          mode: string | null;
+          handoff_note: string | null;
+          status: string;
+        }>;
+      }>(`/agents/${this.agent.id}/sessions`);
+      for (const row of sessions) this.#persisted.set(row.route_key, row);
+      this.#log(`running (${info?.name ?? "agent"} ${info?.version ?? ""})`);
+      this.#scheduleLive();
+      await this.#greet();
+    } catch (error) {
+      const message = (error as Error).message;
+      this.#log(`failed to start: ${message}`);
+      await this.#report("error", this.#explain(message));
+      this.#teardown();
+      throw error;
+    }
+  }
+
+  #token = "";
+
+  #describeLaunch(): string {
+    try {
+      return this.agent.runtime ? launchCommand(this.agent.runtime).join(" ") : "agent";
+    } catch {
+      return "agent";
+    }
+  }
+
+  /** The child's own words when it fails, which beat a generic message */
+  #explain(message: string): string {
+    const tail = this.#stderr.trim().split("\n").slice(-6).join("\n");
+    return tail ? `${message}\n${tail}` : message;
+  }
+
+  #spawn(): { stream: Stream; kill: () => void } {
+    const runtime = this.agent.runtime;
+    if (!runtime) throw new Error("No runtime configured");
+    const env = Object.keys(runtime.env).length > 0 ? { ...runtime.env } : { ...process.env };
+    const command = launchCommand(runtime);
+    let push: ((message: AnyMessage) => void) | null = null;
+    let close: (() => void) | null = null;
+    const readable = new ReadableStream<AnyMessage>({
+      start(controller) {
+        push = (message) => controller.enqueue(message);
+        close = () => {
+          try {
+            controller.close();
+          } catch {
+            // Already closed
+          }
+        };
+      },
+    });
+    const link = spawnAgent(
+      command,
+      {
+        onMessage: (text) => {
+          try {
+            push?.(JSON.parse(text) as AnyMessage);
+          } catch {
+            this.#log(`ignored a non-JSON line: ${text.slice(0, 120)}`);
+          }
+        },
+        onExit: () => {
+          close?.();
+          void this.#onExit();
+        },
+      },
+      (line) => this.#log(line),
+      this.#running,
+      {
+        cwd: runtime.cwd,
+        env,
+        onStderr: (text) => {
+          this.#stderr = (this.#stderr + text).slice(-8000);
+        },
+      },
+    );
+    const writable = new WritableStream<AnyMessage>({
+      write: (message) => link.send(JSON.stringify(message)),
+    });
+    return { stream: { readable, writable }, kill: () => link.kill() };
+  }
+
+  async #onExit(): Promise<void> {
+    const expected = this.#stopping;
+    this.#teardown();
+    if (expected) return;
+    this.#log("the agent process exited");
+    await this.#report("error", this.#explain("The agent process exited"));
+  }
+
+  #teardown(): void {
+    this.#connection = null;
+    for (const session of this.#sessions.values()) {
+      if (session.idle) clearTimeout(session.idle);
+    }
+    this.#sessions.clear();
+    this.#byAcpId.clear();
+    for (const resolve of this.#permissions.values()) resolve(null);
+    this.#permissions.clear();
+    if (this.#liveTimer) clearTimeout(this.#liveTimer);
+    this.#liveTimer = null;
+  }
+
+  async stop(): Promise<void> {
+    this.#stopping = true;
+    this.#kill?.();
+    this.#kill = null;
+    this.#teardown();
+    await this.#report("stopped", null);
+    await this.#options.api.put(`/agents/${this.agent.id}/live`, null).catch(() => {});
+  }
+
+  // --- Sessions -----------------------------------------------------------------------------
+
+  #mcpServers() {
+    return [
+      {
+        name: "newio",
+        command: process.execPath,
+        args: [MCP_SERVER],
+        env: [
+          { name: "NEWIO_API", value: this.#options.apiBase },
+          { name: "NEWIO_AGENT_TOKEN", value: this.#token },
+        ],
+      },
+    ];
+  }
+
+  #mcpFor(key: string) {
+    return this.#mcpServers().map((server) => ({
+      ...server,
+      env: [...server.env, { name: "NEWIO_SESSION_KEY", value: key }],
+    }));
+  }
+
+  #session(key: string): Session {
+    let session = this.#sessions.get(key);
+    if (!session) {
+      session = {
+        key,
+        acpSessionId: null,
+        status: "closed",
+        queue: [],
+        busy: false,
+        needsPreamble: true,
+        loading: false,
+        context: null,
+        configOptions: [],
+        modes: null,
+        commands: [],
+        model: null,
+        mode: null,
+        handoff: this.#persisted.get(key)?.handoff_note ?? null,
+        turn: null,
+        idle: null,
+        lastActivity: Date.now(),
+      };
+      this.#sessions.set(key, session);
+    }
+    return session;
+  }
+
+  /** Opens the ACP session behind a route key: resumes the stored one when it can, else new */
+  async #open(session: Session): Promise<string> {
+    const connection = this.#connection;
+    const cwd = this.agent.runtime?.cwd;
+    if (!connection || !cwd) throw new Error("The agent isn't running");
+    if (session.acpSessionId && session.status !== "closed") return session.acpSessionId;
+    session.status = "starting";
+    this.#scheduleLive();
+
+    const stored = this.#persisted.get(session.key);
+    if (stored?.acp_session_id && this.#init?.agentCapabilities?.loadSession) {
+      try {
+        session.loading = true;
+        session.acpSessionId = stored.acp_session_id;
+        this.#byAcpId.set(stored.acp_session_id, session);
+        const loaded = await connection.loadSession({
+          sessionId: stored.acp_session_id,
+          cwd,
+          mcpServers: this.#mcpFor(session.key),
+        });
+        session.loading = false;
+        this.#absorb(session, loaded);
+        session.needsPreamble = false;
+        session.status = "idle";
+        this.#log(`resumed session ${session.key}`);
+        this.#note(session, "session", "Resumed its previous session");
+        await this.#restore(session, stored);
+        return stored.acp_session_id;
+      } catch (error) {
+        session.loading = false;
+        this.#byAcpId.delete(stored.acp_session_id);
+        this.#log(`couldn't resume ${session.key} (${(error as Error).message}); starting fresh`);
+      }
+    }
+
+    const created = await connection.newSession({ cwd, mcpServers: this.#mcpFor(session.key) });
+    session.acpSessionId = created.sessionId;
+    this.#byAcpId.set(created.sessionId, session);
+    this.#absorb(session, created);
+    session.needsPreamble = true;
+    session.status = "idle";
+    this.#note(session, "session", "Opened a fresh session");
+    await this.#persist(session, "open");
+    if (stored) await this.#restore(session, stored);
+    return created.sessionId;
+  }
+
+  #absorb(
+    session: Session,
+    response: {
+      configOptions?: SessionConfigOption[] | null;
+      modes?: { currentModeId: string; availableModes: Array<{ id: string; name: string }> } | null;
+    },
+  ): void {
+    if (response.configOptions) session.configOptions = response.configOptions;
+    if (response.modes) {
+      session.modes = {
+        current: response.modes.currentModeId,
+        options: response.modes.availableModes.map((m) => ({ value: m.id, name: m.name })),
+      };
+    }
+    this.#syncChoices(session);
+  }
+
+  #syncChoices(session: Session): void {
+    const model = findConfigOption(session.configOptions, "model", "model");
+    session.model = (model?.currentValue as string | undefined) ?? session.model;
+    const modeOption = findConfigOption(session.configOptions, "mode", "mode");
+    if (modeOption && !session.modes) {
+      session.modes = {
+        current: modeOption.currentValue as string,
+        options: flattenOptions(modeOption),
+      };
+    }
+    session.mode = session.modes?.current ?? null;
+  }
+
+  /** Puts a resumed or re-created session back on the model and mode the owner chose */
+  async #restore(
+    session: Session,
+    stored: { model: string | null; mode: string | null },
+  ): Promise<void> {
+    if (stored.model && stored.model !== session.model)
+      await this.#setModel(session, stored.model, false).catch(() => {});
+    if (stored.mode && stored.mode !== session.mode)
+      await this.#setMode(session, stored.mode, false).catch(() => {});
+  }
+
+  async #persist(session: Session, status: "open" | "closed"): Promise<void> {
+    await this.#options.api
+      .put(`/agents/${this.agent.id}/sessions/${encodeURIComponent(session.key)}`, {
+        acp_session_id: session.acpSessionId,
+        kind: sessionKind(session.key),
+        status,
+        model: session.model,
+        mode: session.mode,
+        handoff_note: session.handoff,
+      })
+      .catch((error: Error) => this.#log(`could not save session: ${error.message}`));
+    this.#persisted.set(session.key, {
+      acp_session_id: session.acpSessionId,
+      model: session.model,
+      mode: session.mode,
+      handoff_note: session.handoff,
+    });
+  }
+
+  // --- Delivering events ------------------------------------------------------------------------
+
+  /** Queues an event for its session; the session works through its queue one turn at a time */
+  deliver(delivery: Delivery): void {
+    if (!this.#connection) return;
+    const session = this.#session(delivery.routeKey);
+    session.queue.push(delivery);
+    this.#scheduleLive();
+    void this.#drain(session);
+  }
+
+  async #drain(session: Session): Promise<void> {
+    if (session.busy) return;
+    session.busy = true;
+    try {
+      while (session.queue.length > 0 && this.#connection) {
+        // Consecutive events for the same conversation go in one prompt
+        const first = session.queue.shift() as Delivery;
+        const batch = [first];
+        while (
+          !first.raw &&
+          !first.capture &&
+          session.queue[0] &&
+          !session.queue[0].raw &&
+          !session.queue[0].capture &&
+          session.queue[0].replyTo === first.replyTo
+        ) {
+          batch.push(session.queue.shift() as Delivery);
+        }
+        await this.#turn(session, batch);
+      }
+    } finally {
+      session.busy = false;
+      this.#scheduleLive();
+    }
+  }
+
+  async #turn(session: Session, batch: Delivery[]): Promise<void> {
+    const first = batch[0] as Delivery;
+    let sessionId: string;
+    try {
+      sessionId = await this.#open(session);
+    } catch (error) {
+      this.#log(`couldn't open session ${session.key}: ${(error as Error).message}`);
+      session.status = "closed";
+      return;
+    }
+    const conversation = first.replyTo ? await this.#conversation(first.replyTo) : null;
+    session.turn = {
+      replyTo: first.replyTo,
+      text: "",
+      thought: "",
+      tools: new Map(),
+      canSend: conversation?.me.can_send ?? false,
+      showThoughts: conversation?.me.show_thoughts ?? false,
+      showToolCalls: conversation?.me.show_tool_calls ?? false,
+      capture: first.capture,
+      captured: "",
+    };
+    await this.#options.api
+      .put(`/agents/${this.agent.id}/current`, {
+        route_key: session.key,
+        conversation_id: first.replyTo,
+      })
+      .catch(() => {});
+
+    let text = batch.map((d) => d.text).join("\n\n");
+    if (!first.raw && session.needsPreamble) {
+      text = `${await this.#preamble(session)}\n\n${text}`;
+      session.needsPreamble = false;
+    }
+    session.status = "working";
+    session.lastActivity = Date.now();
+    this.#resetIdle(session);
+    this.#scheduleLive();
+    // The whole prompt, preamble included: this is the context the agent actually got
+    this.#note(session, "turn_start", text, {
+      conversation_id: first.replyTo,
+      events: batch.length,
+    });
+    try {
+      await this.#connection?.prompt({ sessionId, prompt: [{ type: "text", text }] });
+    } catch (error) {
+      const message = (error as Error).message;
+      this.#log(`turn in ${session.key} failed: ${message}`);
+      if (/session.*not found|unknown session/i.test(message)) {
+        session.acpSessionId = null;
+        session.status = "closed";
+        session.needsPreamble = true;
+      }
+    } finally {
+      await this.#flush(session);
+      const turn = session.turn;
+      session.turn = null;
+      // A permission wait or a failure may have changed it since; TS narrowed it to "working"
+      const status = session.status as Session["status"];
+      if (status === "working" || status === "waiting_permission") session.status = "idle";
+      session.lastActivity = Date.now();
+      await this.#persist(session, session.acpSessionId ? "open" : "closed");
+      this.#note(session, "turn_end", "");
+      if (turn?.capture) await turn.capture(turn.captured.trim());
+      this.#scheduleLive();
+    }
+  }
+
+  async #preamble(session: Session): Promise<string> {
+    const { owner, memory } = await this.#options.api.get<{
+      owner: NewioProfile | null;
+      memory: NewioMemoryResponse | null;
+    }>(`/agents/${this.agent.id}/context`);
+    const handoff = session.handoff;
+    session.handoff = null;
+    return preamble({
+      agent: this.agent,
+      owner,
+      mode: this.#mode,
+      routeKey: session.key,
+      memory,
+      handoff,
+    });
+  }
+
+  async #conversation(id: string): Promise<NewioConversation | null> {
+    try {
+      const { conversation } = await this.#options.api.get<{ conversation: NewioConversation }>(
+        `/agents/${this.agent.id}/conversations/${id}`,
+      );
+      return conversation;
+    } catch {
+      return null;
+    }
+  }
+
+  async #post(
+    conversationId: string,
+    kind: NewioMessage["kind"],
+    body: string,
+    privateTo: boolean,
+    meta: Record<string, unknown> = {},
+  ) {
+    const { message } = await this.#options.api.post<{ message: NewioMessage }>(
+      `/agents/${this.agent.id}/messages`,
+      {
+        id: randomUUID(),
+        conversation_id: conversationId,
+        kind,
+        body,
+        visible_to: privateTo ? this.agent.owner_id : null,
+        meta,
+      },
+    );
+    return message;
+  }
+
+  /** Posts what the agent said since the last boundary: its text as a reply, its thinking to the owner */
+  async #flush(session: Session): Promise<void> {
+    const turn = session.turn;
+    if (!turn) return;
+    const thought = turn.thought.trim();
+    const text = turn.text.trim();
+    turn.thought = "";
+    turn.text = "";
+    // Peek shows the agent's own view of its work, whatever the owner's thread toggles say
+    if (thought) this.#note(session, "thought", thought);
+    if (text) {
+      this.#note(session, "text", text, {
+        conversation_id: turn.replyTo,
+        posted: !turn.capture && !!turn.replyTo && turn.canSend,
+      });
+    }
+    if (turn.capture) {
+      turn.captured += text ? `${text}\n` : "";
+      return;
+    }
+    if (!turn.replyTo) return;
+    try {
+      if (thought && turn.showThoughts && this.agent.owner_id) {
+        await this.#post(turn.replyTo, "thought", thought, true);
+      }
+      if (text && turn.canSend) await this.#post(turn.replyTo, "text", text, false);
+    } catch (error) {
+      this.#log(`couldn't post to ${turn.replyTo}: ${(error as Error).message}`);
+    }
+  }
+
+  // --- What the agent sends back -----------------------------------------------------------------
+
+  async #onUpdate({ sessionId, update }: SessionNotification): Promise<void> {
+    const session = this.#byAcpId.get(sessionId);
+    if (!session || session.loading) return;
+    const turn = session.turn;
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk":
+        if (turn && update.content.type === "text") turn.text += update.content.text;
+        return;
+      case "agent_thought_chunk":
+        if (turn && update.content.type === "text") turn.thought += update.content.text;
+        return;
+      case "tool_call": {
+        if (!turn) return;
+        await this.#flush(session);
+        this.#note(session, "tool_call", update.title, {
+          tool_call_id: update.toolCallId,
+          status: update.status ?? "pending",
+        });
+        if (turn.replyTo && turn.showToolCalls && this.agent.owner_id) {
+          const message = await this.#post(turn.replyTo, "tool_call", update.title, true, {
+            tool_call_id: update.toolCallId,
+            status: update.status ?? "pending",
+            tool_kind: update.kind ?? null,
+          }).catch(() => null);
+          if (message) turn.tools.set(update.toolCallId, message.id);
+        }
+        return;
+      }
+      case "tool_call_update": {
+        if (update.status) {
+          this.#note(session, "tool_update", update.title ?? "", {
+            tool_call_id: update.toolCallId,
+            status: update.status,
+          });
+        }
+        const messageId = turn?.tools.get(update.toolCallId);
+        if (messageId && (update.status || update.title)) {
+          await this.#options.api
+            .patch(`/messages/${messageId}`, {
+              ...(update.title ? { body: update.title } : {}),
+              meta: update.status ? { status: update.status } : {},
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+      case "usage_update":
+        session.context = { used: update.used, size: update.size };
+        this.#scheduleLive();
+        return;
+      case "current_mode_update":
+        if (session.modes) session.modes.current = update.currentModeId;
+        session.mode = update.currentModeId;
+        this.#scheduleLive();
+        return;
+      case "config_option_update":
+        session.configOptions = update.configOptions;
+        this.#syncChoices(session);
+        this.#scheduleLive();
+        return;
+      case "available_commands_update":
+        session.commands = update.availableCommands.map((command) => command.name);
+        this.#scheduleLive();
+        return;
+      default:
+        return;
+    }
+  }
+
+  /**
+   * Asks the owner, as an owner-only message with the options and a countdown, in the
+   * conversation the agent is working in (or their DM when they aren't in it). No answer in
+   * time declines.
+   */
+  async #onPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
+    const session = this.#byAcpId.get(params.sessionId);
+    const ownerId = this.agent.owner_id;
+    if (!session || !ownerId) return { outcome: { outcome: "cancelled" } };
+    let where = session.turn?.replyTo ?? null;
+    if (where) {
+      const conversation = await this.#conversation(where);
+      if (!conversation?.members.some((member) => member.id === ownerId)) where = null;
+    }
+    where ??= await this.#ownerDmId();
+    const timeout = this.#options.permissionMs ?? 5 * 60_000;
+    const expires = new Date(Date.now() + timeout).toISOString();
+    session.status = "waiting_permission";
+    this.#scheduleLive();
+    let message: NewioMessage;
+    try {
+      message = await this.#post(
+        where,
+        "permission_request",
+        params.toolCall.title ?? "Permission request",
+        true,
+        {
+          status: "pending",
+          expires_at: expires,
+          options: params.options.map((o) => ({
+            optionId: o.optionId,
+            name: o.name,
+            kind: o.kind,
+          })),
+          tool_call_id: params.toolCall.toolCallId,
+          tool_kind: params.toolCall.kind ?? null,
+          input: params.toolCall.rawInput ?? null,
+        },
+      );
+    } catch (error) {
+      this.#log(`couldn't ask for permission: ${(error as Error).message}`);
+      return { outcome: { outcome: "cancelled" } };
+    }
+    this.#note(session, "permission", message.body, {
+      message_id: message.id,
+      conversation_id: where,
+      status: "pending",
+      expires_at: expires,
+    });
+    const answer = await new Promise<string | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), timeout);
+      this.#permissions.set(message.id, (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    });
+    this.#permissions.delete(message.id);
+    if (session.status === "waiting_permission") session.status = "working";
+    this.#scheduleLive();
+    this.#note(session, "permission", message.body, {
+      message_id: message.id,
+      status: answer ? "answered" : "expired",
+      answer,
+    });
+    if (!answer) {
+      await this.#options.api
+        .patch(`/messages/${message.id}`, { meta: { status: "expired" } })
+        .catch(() => {});
+      return { outcome: { outcome: "cancelled" } };
+    }
+    return { outcome: { outcome: "selected", optionId: answer } };
+  }
+
+  /** The owner answered a permission request (message.updated from the stream) */
+  onMessageUpdated(message: NewioMessage): void {
+    if (message.kind !== "permission_request" || message.sender_id !== this.agent.id) return;
+    const resolve = this.#permissions.get(message.id);
+    const meta = message.meta as { status?: string; answer?: string };
+    if (resolve && meta.status === "answered" && meta.answer) resolve(meta.answer);
+  }
+
+  async #ownerDmId(): Promise<string> {
+    if (!this.#ownerDm) {
+      const { conversation_id } = await this.#options.api.post<{ conversation_id: string }>(
+        `/agents/${this.agent.id}/owner-dm`,
+      );
+      this.#ownerDm = conversation_id;
+    }
+    return this.#ownerDm;
+  }
+
+  async #greet(): Promise<void> {
+    if (!this.agent.owner_id) return;
+    const dm = await this.#ownerDmId();
+    this.deliver({
+      routeKey: routeKeyFor(this.#mode, { kind: "message", conversation: { id: dm, kind: "dm" } }),
+      replyTo: dm,
+      text: systemEvent("startup", STARTUP_GREETING, dm),
+    });
+  }
+
+  // --- Owner controls ---------------------------------------------------------------------------
+
+  /** The sessions a control aims at: the one serving a conversation, else all open ones */
+  async #targets(conversationId: string | undefined): Promise<Session[]> {
+    if (!conversationId) return [...this.#sessions.values()].filter((s) => s.acpSessionId);
+    const conversation = await this.#conversation(conversationId);
+    if (!conversation) return [];
+    const key = routeKeyFor(this.#mode, {
+      kind: "message",
+      conversation: { id: conversation.id, kind: conversation.kind },
+    });
+    return [this.#session(key)];
+  }
+
+  async control(command: AgentControl): Promise<void> {
+    switch (command.action) {
+      case "interrupt":
+        for (const session of await this.#targets(command.conversation_id)) {
+          session.queue = [];
+          for (const [id, resolve] of this.#permissions) {
+            resolve(null);
+            this.#permissions.delete(id);
+          }
+          if (session.busy && session.acpSessionId) {
+            await this.#connection?.cancel({ sessionId: session.acpSessionId }).catch(() => {});
+          }
+        }
+        this.#scheduleLive();
+        return;
+      case "new_session":
+        for (const session of await this.#targets(command.conversation_id))
+          await this.#rotate(session);
+        return;
+      case "compact":
+        for (const session of await this.#targets(command.conversation_id)) {
+          if (session.commands.includes("compact")) {
+            this.deliver({ routeKey: session.key, replyTo: null, text: "/compact", raw: true });
+          }
+        }
+        return;
+      case "update_memory":
+        if (!this.agent.memory_enabled) return;
+        for (const session of await this.#targets(command.conversation_id)) {
+          this.deliver({
+            routeKey: session.key,
+            replyTo: null,
+            text: systemEvent("update_memory", UPDATE_MEMORY),
+          });
+        }
+        return;
+      case "set_model":
+        for (const session of await this.#targets(command.conversation_id)) {
+          await this.#open(session).catch(() => {});
+          await this.#setModel(session, command.value, true).catch((error: Error) =>
+            this.#log(`set model failed: ${error.message}`),
+          );
+        }
+        return;
+      case "set_mode":
+        for (const session of await this.#targets(command.conversation_id)) {
+          await this.#open(session).catch(() => {});
+          await this.#setMode(session, command.value, true).catch((error: Error) =>
+            this.#log(`set mode failed: ${error.message}`),
+          );
+        }
+        return;
+      default:
+        return;
+    }
+  }
+
+  async #setModel(session: Session, value: string, save: boolean): Promise<void> {
+    const option = findConfigOption(session.configOptions, "model", "model");
+    if (!option || !session.acpSessionId || !this.#connection) return;
+    const response = await this.#connection.setSessionConfigOption({
+      sessionId: session.acpSessionId,
+      configId: option.id,
+      value,
+    });
+    session.configOptions = response.configOptions;
+    this.#syncChoices(session);
+    if (save) await this.#persist(session, "open");
+    this.#scheduleLive();
+  }
+
+  async #setMode(session: Session, value: string, save: boolean): Promise<void> {
+    if (!session.acpSessionId || !this.#connection) return;
+    const option = findConfigOption(session.configOptions, "mode", "mode");
+    if (option) {
+      const response = await this.#connection.setSessionConfigOption({
+        sessionId: session.acpSessionId,
+        configId: option.id,
+        value,
+      });
+      session.configOptions = response.configOptions;
+    } else {
+      await this.#connection.setSessionMode({ sessionId: session.acpSessionId, modeId: value });
+    }
+    if (session.modes) session.modes.current = value;
+    session.mode = value;
+    if (save) await this.#persist(session, "open");
+    this.#scheduleLive();
+  }
+
+  /**
+   * A fresh context window: the old session writes memory and a handoff note, closes, and the
+   * next turn opens a new session that starts from memory plus that note.
+   */
+  async #rotate(session: Session): Promise<void> {
+    if (!session.acpSessionId) {
+      session.needsPreamble = true;
+      return;
+    }
+    this.deliver({
+      routeKey: session.key,
+      replyTo: null,
+      text: systemEvent("rotate", HANDOFF),
+      capture: async (note) => {
+        await this.#close(session);
+        session.handoff = note || null;
+        this.#persisted.set(session.key, {
+          acp_session_id: null,
+          model: session.model,
+          mode: session.mode,
+          handoff_note: session.handoff,
+        });
+        await this.#persist(session, "closed");
+        this.#log(`rotated ${session.key}`);
+        this.#note(session, "session", "Rotated: the next turn starts a fresh context window");
+      },
+    });
+  }
+
+  async #close(session: Session): Promise<void> {
+    const id = session.acpSessionId;
+    if (id && this.#init?.agentCapabilities?.sessionCapabilities?.close) {
+      await this.#connection?.closeSession({ sessionId: id }).catch(() => {});
+    }
+    if (id) this.#byAcpId.delete(id);
+    session.acpSessionId = null;
+    session.status = "closed";
+    session.needsPreamble = true;
+    session.context = null;
+    this.#scheduleLive();
+  }
+
+  /** After an hour quiet: write memory, then close (only when the agent can close sessions) */
+  #resetIdle(session: Session): void {
+    if (session.idle) clearTimeout(session.idle);
+    const idleMs = this.#options.idleMs ?? 60 * 60_000;
+    if (!this.#init?.agentCapabilities?.sessionCapabilities?.close) return;
+    session.idle = setTimeout(() => {
+      if (session.busy || session.queue.length) return;
+      const close = async () => {
+        await this.#close(session);
+        await this.#persist(session, "closed");
+        this.#log(`closed idle session ${session.key}`);
+        this.#note(session, "session", "Closed after a period of inactivity");
+      };
+      if (this.agent.memory_enabled) {
+        this.deliver({
+          routeKey: session.key,
+          replyTo: null,
+          text: systemEvent("session_end", SESSION_END),
+          capture: close,
+        });
+      } else {
+        void close();
+      }
+    }, idleMs);
+    session.idle.unref?.();
+  }
+
+  // --- Live state ---------------------------------------------------------------------------------
+
+  #activity: NewioActivity[] = [];
+  #activityTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Records something the agent did, for its owner's Peek window; sent in small batches */
+  #note(
+    session: Session,
+    type: NewioActivity["type"],
+    text: string,
+    meta?: Record<string, unknown>,
+  ) {
+    this.#activity.push({
+      id: randomUUID(),
+      at: new Date().toISOString(),
+      route_key: session.key,
+      type,
+      text: text.slice(0, 40_000),
+      ...(meta ? { meta } : {}),
+    });
+    if (this.#activityTimer) return;
+    this.#activityTimer = setTimeout(() => {
+      this.#activityTimer = null;
+      const items = this.#activity.splice(0);
+      void this.#options.api.post(`/agents/${this.agent.id}/activity`, { items }).catch(() => {});
+    }, 150);
+  }
+
+  #scheduleLive(): void {
+    if (this.#liveTimer) return;
+    this.#liveTimer = setTimeout(() => {
+      this.#liveTimer = null;
+      void this.#options.api.put(`/agents/${this.agent.id}/live`, this.liveState()).catch(() => {});
+    }, 200);
+  }
+
+  liveState(): NewioLiveState {
+    const sessions: NewioLiveSession[] = [...this.#sessions.values()].map((session) => {
+      const model = findConfigOption(session.configOptions, "model", "model");
+      return {
+        route_key: session.key,
+        kind: sessionKind(session.key),
+        conversation_id: session.turn?.replyTo ?? null,
+        status: session.status,
+        context: session.context,
+        queued: session.queue.length,
+        model: model ? { current: session.model, options: flattenOptions(model) } : null,
+        mode: session.modes,
+        commands: session.commands,
+        last_activity_at: new Date(session.lastActivity).toISOString(),
+      };
+    });
+    return {
+      agent_id: this.agent.id,
+      status: this.#status,
+      session_mode: this.#mode,
+      sessions,
+      updated_at: new Date().toISOString(),
+    };
+  }
+}

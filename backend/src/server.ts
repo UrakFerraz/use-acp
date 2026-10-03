@@ -2,6 +2,7 @@ import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { migrate } from "./db/migrate.ts";
 import { createDb } from "./db.ts";
+import { markOffline } from "./routes/newio/daemon.ts";
 
 const config = loadConfig();
 const db = createDb(config.databaseUrl);
@@ -15,6 +16,11 @@ try {
   await db.end().catch(() => {});
   process.exit(1);
 }
+
+// No connector is attached to a backend that just started: agents it showed as running aren't
+await markOffline(db).catch((error: Error) => {
+  console.error(`[newio] could not reset agent states: ${error.message}`);
+});
 
 const server = createApp(db).listen(config.port, config.host, () => {
   console.log(`[api] listening on http://${config.host}:${config.port}`);

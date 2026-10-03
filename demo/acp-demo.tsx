@@ -13,6 +13,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { AuthDialog } from "@/components/auth-dialog";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatHeader } from "@/components/chat-header";
+import { NewioView } from "@/components/newio/newio-view";
 import { ObservabilityPage } from "@/components/observability/observability-page";
 import { PermissionRequest } from "@/components/permission-request";
 import { SoftwareFactoryView } from "@/components/software-factory-view";
@@ -57,6 +58,7 @@ import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
 import { NotificationTimeline } from "./components/timeline-components.js";
 import { useFactoryRoute } from "./hooks/use-factory-route.js";
+import { useNewioRoute } from "./hooks/use-newio-route.js";
 import { useSessionHistory } from "./hooks/use-session-history.js";
 import {
   ADW_CONFIG_ID,
@@ -168,20 +170,29 @@ function AcpDemo() {
     navigate: navigateFactory,
     clear: clearFactoryRoute,
   } = useFactoryRoute();
-  const [otherView, setOtherView] = useState<Exclude<DemoView, "software-factory">>(
+  // Newio (the agent-native messaging port, demo/NEWIO-PLAN.md) routes by hash too (#/newio/...)
+  const { route: newioRoute, navigate: navigateNewio, clear: clearNewioRoute } = useNewioRoute();
+  const [otherView, setOtherView] = useState<Exclude<DemoView, "software-factory" | "newio">>(
     remembered.view ?? "chat",
   );
-  const activeView: DemoView = factoryRoute ? "software-factory" : otherView;
+  const activeView: DemoView = factoryRoute ? "software-factory" : newioRoute ? "newio" : otherView;
   const setActiveView = useCallback(
     (view: DemoView) => {
       if (view === "software-factory") {
+        clearNewioRoute();
         if (!factoryRoute) navigateFactory({ page: "runs" });
         return;
       }
+      if (view === "newio") {
+        clearFactoryRoute();
+        if (!newioRoute) navigateNewio({ page: "conversations", conversationId: null });
+        return;
+      }
       clearFactoryRoute();
+      clearNewioRoute();
       setOtherView(view);
     },
-    [factoryRoute, navigateFactory, clearFactoryRoute],
+    [factoryRoute, navigateFactory, clearFactoryRoute, newioRoute, navigateNewio, clearNewioRoute],
   );
   // Sessions only live inside the agent process behind the current connection
   // (a bridge without a client id, such as stdio-to-ws, spawns a fresh process per WebSocket), so track which ones each knows.
@@ -1094,6 +1105,11 @@ function AcpDemo() {
             activeSessionId={activeSessionId}
             onSelectSession={(id) => handleResumeSession(id)}
             onBackToChat={() => setActiveView("chat")}
+          />
+        ) : activeView === "newio" ? (
+          <NewioView
+            route={newioRoute ?? { page: "conversations", conversationId: null }}
+            onNavigate={navigateNewio}
           />
         ) : activeView === "software-factory" ? (
           <SoftwareFactoryView

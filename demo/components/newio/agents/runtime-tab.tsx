@@ -1,0 +1,286 @@
+import { Play, Plus, RotateCw, Square, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { WorkspaceFolder } from "@/components/workspace-folder";
+import { AGENT_TYPE_OPTIONS, runtimeStatus, SESSION_MODE_OPTIONS } from "@/lib/newio/agent-types";
+import { cn } from "@/lib/utils";
+import { DEFAULT_FOLDER } from "@/lib/workspace-folder";
+import type { AgentType, NewioAgent, SessionMode } from "../../../../backend/src/newio/contract.ts";
+import { useNewioClient } from "../newio-context";
+
+interface Draft {
+  type: AgentType;
+  command: string;
+  args: string;
+  cwd: string;
+  session_mode: SessionMode;
+  env: Array<{ key: string; value: string }>;
+}
+
+function draftOf(agent: NewioAgent): Draft {
+  const runtime = agent.runtime;
+  return {
+    type: runtime?.type ?? "claude-code",
+    command: runtime?.command ?? "",
+    args: (runtime?.args ?? []).join(" "),
+    cwd: runtime?.cwd ?? DEFAULT_FOLDER,
+    session_mode: runtime?.session_mode ?? "chat-shared",
+    env: Object.entries(runtime?.env ?? {}).map(([key, value]) => ({ key, value })),
+  };
+}
+
+/**
+ * How the connector runs this agent — Newio's `newio agent add/update/env` as a form: which ACP
+ * program, its working directory, session mode and environment, plus start/stop. The connector
+ * (`pnpm newio:connector`) picks the change up live.
+ */
+export function RuntimeTab({ agent }: { agent: NewioAgent }) {
+  const client = useNewioClient();
+  const [draft, setDraft] = useState<Draft>(() => draftOf(agent));
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when another agent opens
+  useEffect(() => setDraft(draftOf(agent)), [agent.id]);
+  const status = runtimeStatus(agent.runtime?.status);
+  const option = AGENT_TYPE_OPTIONS.find((o) => o.type === draft.type);
+
+  if (!client) return null;
+
+  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const save = async () => {
+    setError(null);
+    try {
+      await client.saveRuntime(agent.id, {
+        type: draft.type,
+        command: draft.command.trim() || null,
+        args: draft.args.trim() ? draft.args.trim().split(/\s+/) : [],
+        cwd: draft.cwd,
+        session_mode: draft.session_mode,
+        env: Object.fromEntries(
+          draft.env.filter((row) => row.key.trim()).map((row) => [row.key.trim(), row.value]),
+        ),
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const sync = async (mode: "basic" | "all") => {
+    const { env } = await client.captureEnv(agent.id, mode);
+    // Replaces the environment, like `newio agent env sync`; custom keys need re-adding after
+    set({ env: Object.entries(env).map(([key, value]) => ({ key, value })) });
+  };
+
+  const control = (action: "start" | "stop" | "restart") =>
+    client.controlAgent(agent.id, { action }).catch((err: Error) => setError(err.message));
+
+  const running = agent.runtime?.desired_state === "running";
+
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-8 px-6 py-8">
+      <section className="flex items-center gap-4 rounded-xl border p-5">
+        <span className={cn("size-3 rounded-full", status.tone)} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{status.label}</span>
+          <span className="block truncate text-sm text-muted-foreground">
+            {agent.runtime
+              ? (agent.runtime.detail ??
+                (running ? "Waiting for the connector — run `pnpm newio:connector`" : "Stopped"))
+              : "Not configured yet — fill in the runtime below and save"}
+          </span>
+        </span>
+        {agent.runtime && !running && (
+          <Button onClick={() => void control("start")}>
+            <Play className="size-4" /> Start
+          </Button>
+        )}
+        {agent.runtime && running && (
+          <>
+            <Button variant="outline" onClick={() => void control("restart")}>
+              <RotateCw className="size-4" /> Restart
+            </Button>
+            <Button variant="outline" onClick={() => void control("stop")}>
+              <Square className="size-4" /> Stop
+            </Button>
+          </>
+        )}
+      </section>
+
+      <form
+        className="space-y-6"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="space-y-1.5">
+          <Label>Agent program</Label>
+          <Select value={draft.type} onValueChange={(value) => set({ type: value as AgentType })}>
+            <SelectTrigger className="w-full" aria-label="Agent program">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {AGENT_TYPE_OPTIONS.map((o) => (
+                <SelectItem key={o.type} value={o.type}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {draft.type === "custom"
+              ? "Any ACP-compatible executable. The connector launches it; it must already be installed and authenticated."
+              : `Launches \`${option?.command}\` unless you override the command. Install and log in to it yourself first.`}
+          </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="runtime-command">
+              Command {draft.type === "custom" ? "" : "(optional override)"}
+            </Label>
+            <Input
+              id="runtime-command"
+              value={draft.command}
+              placeholder={
+                draft.type === "custom"
+                  ? "/usr/local/bin/my-acp-agent"
+                  : option?.command.split(" ")[0]
+              }
+              onChange={(event) => set({ command: event.target.value })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="runtime-args">Arguments</Label>
+            <Input
+              id="runtime-args"
+              value={draft.args}
+              placeholder="--flag value"
+              onChange={(event) => set({ args: event.target.value })}
+            />
+          </div>
+        </div>
+
+        <WorkspaceFolder
+          label="Working directory"
+          value={draft.cwd}
+          onApply={(cwd) => set({ cwd })}
+        />
+        <p className="-mt-4 text-xs text-muted-foreground">
+          Where the agent launches; its own config lives here too (CLAUDE.md, .mcp.json, AGENTS.md,
+          .codex/config.toml…).
+        </p>
+
+        <div className="space-y-1.5">
+          <Label>Session mode</Label>
+          <Select
+            value={draft.session_mode}
+            onValueChange={(value) => set({ session_mode: value as SessionMode })}
+          >
+            <SelectTrigger className="w-full" aria-label="Session mode">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SESSION_MODE_OPTIONS.map((o) => (
+                <SelectItem key={o.mode} value={o.mode}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {SESSION_MODE_OPTIONS.find((o) => o.mode === draft.session_mode)?.hint}
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label>Environment</Label>
+            <span className="flex gap-1">
+              <Button type="button" size="sm" variant="ghost" onClick={() => void sync("basic")}>
+                Sync basic
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => void sync("all")}>
+                Sync all
+              </Button>
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            The connector doesn't pass its own environment through. At minimum PATH must reach the
+            agent's executable (and npx/uvx for its MCP servers). Sync captures the backend's
+            environment: basic = PATH, HOME, USER, SHELL, LANG, TZ, TMPDIR and LC_*.
+          </p>
+          <ul className="space-y-2">
+            {draft.env.map((row, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows are edited in place
+              <li key={index} className="flex gap-2">
+                <Input
+                  value={row.key}
+                  placeholder="KEY"
+                  className="w-48 font-mono text-xs"
+                  onChange={(event) =>
+                    set({
+                      env: draft.env.map((r, i) =>
+                        i === index ? { ...r, key: event.target.value } : r,
+                      ),
+                    })
+                  }
+                />
+                <Input
+                  value={row.value}
+                  placeholder="value"
+                  className="flex-1 font-mono text-xs"
+                  onChange={(event) =>
+                    set({
+                      env: draft.env.map((r, i) =>
+                        i === index ? { ...r, value: event.target.value } : r,
+                      ),
+                    })
+                  }
+                />
+                <button
+                  type="button"
+                  aria-label={`Remove ${row.key || "variable"}`}
+                  onClick={() => set({ env: draft.env.filter((_, i) => i !== index) })}
+                  className="px-1 text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => set({ env: [...draft.env, { key: "", value: "" }] })}
+          >
+            <Plus className="size-4" /> Add variable
+          </Button>
+        </div>
+
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <div className="flex items-center gap-3">
+          <Button type="submit">{saved ? "Saved" : "Save runtime"}</Button>
+          {agent.runtime && running && (
+            <span className="text-xs text-muted-foreground">
+              Changes apply on the agent's next start.
+            </span>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}
