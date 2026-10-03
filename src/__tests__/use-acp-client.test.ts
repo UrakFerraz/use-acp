@@ -1026,3 +1026,70 @@ describe("useAcpClient behind a hub that keeps agents across reloads", () => {
     await unmount();
   });
 });
+
+describe("useAcpClient when the agent's bridge comes up late", () => {
+  test("a retry that connects builds the agent client, not just an open socket", async () => {
+    const { result, unmount } = renderHook(
+      () => useAcpClient({ wsUrl: "ws://localhost:3003", reconnectDelay: 100 }),
+      {},
+    );
+    // The bridge isn't running yet: the first attempt fails
+    await act(async () => {
+      FakeWebSocket.instances[0]?.fail();
+    });
+    expect(result.current.agent).toBeNull();
+
+    // It is started before the retry, which connects
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    await act(async () => {
+      FakeWebSocket.instances[1]?.open();
+    });
+    await flush();
+
+    expect(result.current.connectionState.status).toBe("connected");
+    expect(result.current.agent).not.toBeNull();
+    // One socket serves it: connecting again did not open another
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    await unmount();
+  });
+
+  test("a late bridge for an agent no longer selected connects in the background", async () => {
+    const urlA = "ws://localhost:3003";
+    const urlB = "ws://localhost:3006";
+    const { result, rerender, unmount } = renderHook(
+      (props: { url: string }) =>
+        useAcpClient({ wsUrl: props.url, keepAlive: true, reconnectDelay: 100 }),
+      { url: urlA },
+    );
+    await act(async () => {
+      FakeWebSocket.instances[0]?.fail();
+    });
+
+    // The user moves on to another agent, which connects. (Rerendering runs the timers, so
+    // A's retry socket now exists, still connecting.)
+    await rerender({ url: urlB });
+    const socketB = FakeWebSocket.instances.find((ws) => ws.url === urlB);
+    await act(async () => {
+      socketB?.open();
+    });
+    await flush();
+    expect(result.current.agent).not.toBeNull();
+    const agentB = result.current.agent;
+
+    // A's retry gets through meanwhile
+    const retryA = FakeWebSocket.instances.filter((ws) => ws.url === urlA).at(-1);
+    await act(async () => {
+      retryA?.open();
+    });
+    await flush();
+
+    expect(result.current.liveConnectionUrls).toEqual(expect.arrayContaining([urlA, urlB]));
+    // B stays the one on screen
+    expect(result.current.agent).toBe(agentB);
+    expect(useAcpStore.getState().activeConnectionUrl).toBe(urlB);
+    await unmount();
+  });
+});

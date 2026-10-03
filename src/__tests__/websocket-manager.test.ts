@@ -319,3 +319,83 @@ test("offers the configured subprotocols, and none when there are none", () => {
   void plain.connect("ws://localhost:3004/message");
   expect(FakeWebSocket.instances[1]?.protocols).toBeUndefined();
 });
+
+test("a retry that opens the socket tells its owner, who can then take the streams", async () => {
+  const reconnected = vi.fn();
+  const manager = new WebSocketManager({
+    url: "ws://localhost:3003/message",
+    onConnectionStateChange: () => {},
+    onError: () => {},
+    onReconnect: reconnected,
+    reconnectAttempts: 3,
+    reconnectDelay: 100,
+  });
+  // The first attempt fails: connect() rejects, and that caller is gone for good
+  const connecting = manager.connect().catch(() => "rejected");
+  FakeWebSocket.instances[0]?.fail();
+  expect(await connecting).toBe("rejected");
+  expect(reconnected).not.toHaveBeenCalled();
+
+  // The bridge comes up before the retry
+  await vi.advanceTimersByTimeAsync(100);
+  FakeWebSocket.instances[1]?.open();
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(reconnected).toHaveBeenCalledTimes(1);
+  expect(manager.getConnectionState()).toBe("connected");
+  expect(manager.getStreams()).not.toBeNull();
+  manager.disconnect();
+});
+
+test("a first attempt that opens is not a reconnect, and neither is a retry that fails", async () => {
+  const reconnected = vi.fn();
+  const options = {
+    url: "ws://localhost:3003/message",
+    onConnectionStateChange: () => {},
+    onError: () => {},
+    onReconnect: reconnected,
+    reconnectAttempts: 1,
+    reconnectDelay: 100,
+  };
+  const straight = new WebSocketManager(options);
+  const connecting = straight.connect();
+  FakeWebSocket.instances[0]?.open();
+  await connecting;
+  straight.disconnect();
+
+  const failing = new WebSocketManager(options);
+  const attempt = failing.connect().catch(() => {});
+  FakeWebSocket.instances[1]?.fail();
+  await attempt;
+  await vi.advanceTimersByTimeAsync(100);
+  FakeWebSocket.instances[2]?.fail();
+  await vi.runAllTimersAsync();
+
+  expect(reconnected).not.toHaveBeenCalled();
+  failing.disconnect();
+});
+
+test("MultiWebSocketManager says which url reconnected, and connect(url) then returns its streams", async () => {
+  const reconnected: string[] = [];
+  const manager = new MultiWebSocketManager({
+    onConnectionStateChange: () => {},
+    onError: () => {},
+    onReconnect: (url) => reconnected.push(url),
+    reconnectAttempts: 3,
+    reconnectDelay: 100,
+  });
+  const url = "ws://localhost:3003/message";
+  const connecting = manager.connect(url).catch(() => {});
+  FakeWebSocket.instances[0]?.fail();
+  await connecting;
+  await vi.advanceTimersByTimeAsync(100);
+  FakeWebSocket.instances[1]?.open();
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(reconnected).toEqual([url]);
+  const streams = await manager.connect(url);
+  expect(streams.readable).toBeDefined();
+  // The open socket is reused: no third one
+  expect(FakeWebSocket.instances).toHaveLength(2);
+  manager.disconnect();
+});

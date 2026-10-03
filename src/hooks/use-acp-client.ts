@@ -441,12 +441,15 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     },
   );
 
-  const connect = useEventCallback(async () => {
-    const targetUrl = wsUrl;
+  // Connects `targetUrl`: the selected agent, or one whose retry just got through. Only the
+  // selected one becomes the active connection; another is wired up in the background.
+  const connectTo = useEventCallback(async (targetUrl: ConnectionUrl) => {
+    const selected = targetUrl === wsUrlRef.current;
 
     // If targetUrl already has a live entry, restore state and return
     const existing = connectionsRef.current.get(targetUrl);
     if (existing) {
+      if (!selected) return;
       setActiveConnection(targetUrl);
       setAgent(existing.agent);
       setAvailableCommands(existing.availableCommands);
@@ -463,13 +466,18 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
         protocols: clientId ? [`acp.client.${clientId}`] : undefined,
         onConnectionStateChange: handleConnectionStateChange,
         onError: handleError,
+        // The connect() that failed has rejected; a retry that opens the socket needs the
+        // agent client built on it, or the connection says "connected" and never speaks
+        onReconnect: (url) => {
+          void connectTo(url).catch(console.error);
+        },
         reconnectAttempts: reconnectAttempts,
         reconnectDelay: reconnectDelay,
       });
     }
 
     const manager = multiWsManagerRef.current;
-    setActiveConnection(targetUrl);
+    if (selected) setActiveConnection(targetUrl);
     connectingUrls.current.add(targetUrl);
 
     let streams: Awaited<ReturnType<MultiWebSocketManager["connect"]>>;
@@ -641,6 +649,8 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       setPendingPermission(entry.pendingPermission);
     }
   });
+
+  const connect = useEventCallback(() => connectTo(wsUrlRef.current));
 
   // Close the connection to targetUrl and reset all per-connection state
   const teardown = useEventCallback((targetUrl: ConnectionUrl) => {

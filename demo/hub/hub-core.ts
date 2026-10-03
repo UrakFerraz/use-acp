@@ -78,7 +78,19 @@ export interface HubOptions {
   maxReplayBytes?: number;
   now?: () => number;
   log?: (line: string) => void;
+  /**
+   * Called with every message that crosses an agent's boundary, in either direction: what
+   * stdio-to-ws printed. At the agent rather than the socket, so an agent's work shows even
+   * while no page is attached to it.
+   */
+  trace?: HubTrace;
 }
+
+/** Which way a message crossed the agent's boundary */
+export type TraceDirection = "to-agent" | "from-agent";
+
+/** `connection` names whose agent it is: a client id's first characters, or `#n` without one */
+export type HubTrace = (direction: TraceDirection, connection: string, text: string) => void;
 
 export const AWAIT_TURN_METHOD = "_use-acp/await_turn";
 export const HUB_META_KEY = "use-acp/hub";
@@ -168,6 +180,8 @@ export class AcpHub {
   #clients = new Map<string, Client>();
   #ephemeral = new Set<ChildLink>();
   #closed = false;
+  /** Numbers the connections that come without a client id, for the log */
+  #connections = 0;
 
   constructor(options: HubOptions) {
     this.#options = options;
@@ -224,7 +238,9 @@ export class AcpHub {
 
   #connectEphemeral(socket: HubSocket): HubConnection {
     let alive = true;
-    const child: ChildLink = this.#options.spawn({
+    this.#connections += 1;
+    const label = `#${this.#connections}`;
+    const child: ChildLink = this.#spawn(label, {
       onMessage: (text) => {
         if (alive) socket.send(text);
       },
@@ -232,19 +248,48 @@ export class AcpHub {
         this.#ephemeral.delete(child);
         if (alive) {
           alive = false;
+          this.#log(`connection ${label}: agent exited`);
           socket.close(1011, "agent process exited");
         }
       },
     });
     this.#ephemeral.add(child);
+    this.#log(`connection ${label} opened (pid ${child.pid ?? "?"})`);
     return {
       message: (text) => child.send(text),
       close: () => {
         if (!alive) return;
         alive = false;
         this.#ephemeral.delete(child);
+        this.#log(`connection ${label} closed`);
         child.kill();
       },
+    };
+  }
+
+  /**
+   * Starts an agent whose every line, in and out, is reported to `trace` under `label`.
+   * Without a trace it is the agent as spawned.
+   */
+  #spawn(label: string, handlers: ChildHandlers): ChildLink {
+    const trace = this.#options.trace;
+    if (!trace) return this.#options.spawn(handlers);
+    const child = this.#options.spawn({
+      onMessage: (text) => {
+        trace("from-agent", label, text);
+        handlers.onMessage(text);
+      },
+      onExit: handlers.onExit,
+    });
+    return {
+      get pid() {
+        return child.pid;
+      },
+      send: (text) => {
+        trace("to-agent", label, text);
+        child.send(text);
+      },
+      kill: () => child.kill(),
     };
   }
 
@@ -290,7 +335,7 @@ export class AcpHub {
       agentRequests: new Map(),
       idleTimer: null,
     };
-    client.child = this.#options.spawn({
+    client.child = this.#spawn(clientId.slice(0, 8), {
       onMessage: (text) => this.#fromChild(client, text),
       onExit: () => this.#childExited(client),
     });
@@ -374,6 +419,8 @@ export class AcpHub {
 
     if (message.method === "initialize") {
       if (client.initResult !== null) {
+        // Nothing reaches the agent, so nothing is traced: say why
+        this.#log(`client ${client.id}: answered initialize from the agent's first answer`);
         socket.send(frame({ id: message.id, result: client.initResult }));
         return;
       }
@@ -387,6 +434,9 @@ export class AcpHub {
     if (message.method === "session/load" && sessionId) {
       const session = client.sessions.get(sessionId);
       if (session && !session.overflowed && session.response !== null) {
+        this.#log(
+          `client ${client.id}: answered session/load of ${sessionId} from the hub's copy (${session.replay.length} updates)`,
+        );
         this.#replay(client, socket, message.id, sessionId, session);
         return;
       }

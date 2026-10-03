@@ -627,3 +627,91 @@ describe("notifications", () => {
     expect(hub.status().clients[0]?.sessions[0]?.bufferedUpdates).toBe(1);
   });
 });
+
+describe("tracing (what stdio-to-ws printed)", () => {
+  function traced() {
+    const trace: Array<[string, string, Msg]> = [];
+    const logs: string[] = [];
+    const made = setup({
+      log: (line) => logs.push(line),
+      trace: (direction, connection, text) => trace.push([direction, connection, JSON.parse(text)]),
+    });
+    return { ...made, trace, logs };
+  }
+
+  test("a persistent client's traffic is traced both ways, under its id's first characters", () => {
+    const { hub, children, trace } = traced();
+    const { conn, child } = session(hub, children, "8195d897-268b-4c2a");
+    send(conn, { id: 2, method: "session/prompt", params: { sessionId: "s1", prompt: [] } });
+    child.say(update("s1", "working"));
+
+    const methods = trace.map(([direction, connection, message]) => [
+      direction,
+      connection,
+      message.method ?? "response",
+    ]);
+    expect(methods).toEqual([
+      ["to-agent", "8195d897", "initialize"],
+      ["from-agent", "8195d897", "response"],
+      ["to-agent", "8195d897", "session/new"],
+      ["from-agent", "8195d897", "response"],
+      ["to-agent", "8195d897", "session/prompt"],
+      ["from-agent", "8195d897", "session/update"],
+    ]);
+    // The agent still gets and gives exactly what it did without a trace
+    expect(child.request("session/prompt")?.params.sessionId).toBe("s1");
+  });
+
+  test("an agent's work is traced while no page is attached", () => {
+    const { hub, children, trace } = traced();
+    const { conn, child } = session(hub, children);
+    conn.close();
+    trace.length = 0;
+    child.say(update("s1", "still working"));
+    expect(trace).toHaveLength(1);
+    expect(trace[0]?.[0]).toBe("from-agent");
+  });
+
+  test("connections without a client id are numbered, traced and logged", () => {
+    const { hub, children, trace, logs } = traced();
+    const first = new FakeSocket();
+    const conn = hub.connect(first, null);
+    hub.connect(new FakeSocket(), null);
+    send(conn, { id: 1, method: "initialize", params: {} });
+    children[0]?.say({ id: 1, result: { protocolVersion: 1 } });
+
+    expect(trace.map(([direction, connection]) => [direction, connection])).toEqual([
+      ["to-agent", "#1"],
+      ["from-agent", "#1"],
+    ]);
+    expect(first.response(1)).toBeDefined();
+    conn.close();
+    expect(logs).toEqual([
+      "connection #1 opened (pid 100)",
+      "connection #2 opened (pid 101)",
+      "connection #1 closed",
+    ]);
+    expect(children[0]?.killed).toBe(true);
+  });
+
+  test("requests the hub answers itself are logged, since nothing reaches the agent", () => {
+    const { hub, children, trace, logs } = traced();
+    const { conn, child } = session(hub, children);
+    child.say(update("s1", "one"));
+    conn.close();
+
+    const socket = new FakeSocket();
+    const again = hub.connect(socket, "tab-1");
+    trace.length = 0;
+    logs.length = 0;
+    send(again, { id: 5, method: "initialize", params: { protocolVersion: 1 } });
+    send(again, { id: 6, method: "session/load", params: { sessionId: "s1", cwd: "/w" } });
+
+    expect(trace).toEqual([]);
+    expect(logs).toEqual([
+      "client tab-1: answered initialize from the agent's first answer",
+      "client tab-1: answered session/load of s1 from the hub's copy (1 updates)",
+    ]);
+    expect(socket.response(6)).toBeDefined();
+  });
+});

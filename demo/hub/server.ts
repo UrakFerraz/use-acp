@@ -1,8 +1,10 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { CLIENT_PROTOCOL_PREFIX, clientIdFromProtocol } from "./args.ts";
-import { AcpHub, type ChildHandlers, type ChildLink } from "./hub-core.ts";
+import { AcpHub } from "./hub-core.ts";
+import { KILL_GRACE_MS, spawnAgent } from "./spawn.ts";
+import { formatTrace } from "./trace.ts";
 
 /**
  * The hub on real WebSockets and real agent processes. See hub-core.ts for what it does and why;
@@ -27,83 +29,22 @@ export interface RunningHub {
   close(): Promise<void>;
 }
 
-const KILL_GRACE_MS = 5000;
-
-function spawnAgent(
-  command: string[],
-  handlers: ChildHandlers,
-  log: (line: string) => void,
-  running: Set<ChildProcess>,
-): ChildLink {
-  const [program, ...args] = command as [string, ...string[]];
-  // Its own process group, so stopping the agent stops everything it started (npx, then the agent)
-  const child: ChildProcess = spawn(program, args, {
-    stdio: ["pipe", "pipe", "inherit"],
-    detached: true,
-  });
-
-  running.add(child);
-  let exited = false;
-  let buffered = "";
-  child.stdout?.setEncoding("utf8");
-  child.stdout?.on("data", (chunk: string) => {
-    buffered += chunk;
-    let newline = buffered.indexOf("\n");
-    while (newline !== -1) {
-      const line = buffered.slice(0, newline).trim();
-      buffered = buffered.slice(newline + 1);
-      if (line) handlers.onMessage(line);
-      newline = buffered.indexOf("\n");
-    }
-  });
-  child.stdin?.on("error", () => {});
-  child.on("error", (error) => {
-    running.delete(child);
-    log(`could not start "${command.join(" ")}": ${error.message}`);
-    if (!exited) {
-      exited = true;
-      handlers.onExit();
-    }
-  });
-  child.on("exit", () => {
-    running.delete(child);
-    if (exited) return;
-    exited = true;
-    handlers.onExit();
-  });
-
-  const signal = (name: NodeJS.Signals) => {
-    try {
-      if (child.pid) process.kill(-child.pid, name);
-    } catch {
-      // Already gone
-    }
-  };
-
-  return {
-    pid: child.pid,
-    send: (text) => {
-      child.stdin?.write(`${text}\n`);
-    },
-    kill: () => {
-      if (exited) return;
-      signal("SIGTERM");
-      setTimeout(() => {
-        if (!exited) signal("SIGKILL");
-      }, KILL_GRACE_MS).unref();
-    },
-  };
-}
-
 export async function startHub(options: HubServerOptions): Promise<RunningHub> {
   const log = (line: string) => {
     if (!options.quiet) console.error(`[hub :${options.port}] ${line}`);
   };
   const running = new Set<ChildProcess>();
+  // Every message in and out of every agent, as stdio-to-ws printed them; --quiet silences it
+  const colors = process.stderr.isTTY === true;
   const hub = new AcpHub({
     spawn: (handlers) => spawnAgent(options.command, handlers, log, running),
     idleTtlMs: options.idleTtlMs,
     log,
+    trace: options.quiet
+      ? undefined
+      : (direction, connection, text) => {
+          console.error(formatTrace(direction, connection, text, colors));
+        },
   });
 
   const server = createServer((request, response) => {
@@ -128,6 +69,11 @@ export async function startHub(options: HubServerOptions): Promise<RunningHub> {
       return false;
     },
   });
+
+  // ws re-emits the HTTP server's errors here, and an EventEmitter with no "error" listener
+  // throws: a port already in use would crash with a stack trace before the listen promise
+  // below could reject with it
+  wss.on("error", () => {});
 
   const alive = new WeakMap<WebSocket, boolean>();
   wss.on("connection", (socket) => {

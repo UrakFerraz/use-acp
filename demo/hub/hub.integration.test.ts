@@ -2,6 +2,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { WebSocket } from "ws";
 import { AWAIT_TURN_METHOD, HUB_META_KEY } from "./hub-core.ts";
+import { describePortHolder } from "./port-holder.ts";
 import { type RunningHub, startHub } from "./server.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: free-form JSON-RPC in a test client
@@ -244,6 +245,30 @@ describe("process lifetime", () => {
     await hub.close();
     expect(alive(pid)).toBe(false);
     // afterEach closes it again; closing twice is harmless
+  });
+
+  test("a second hub on the same port is refused cleanly, and the first one is identified", async () => {
+    const command = [process.execPath, FAKE_AGENT];
+    await expect(
+      startHub({ port: hub.port, host: "127.0.0.1", command, quiet: true }),
+    ).rejects.toMatchObject({ code: "EADDRINUSE" });
+    // The running hub is untouched, and says what it serves
+    expect(await describePortHolder(hub.port)).toEqual(command);
+    const page = new Page(hub.port, null);
+    expect((await ready(page)).result).toBeDefined();
+    page.ws.close();
+  });
+
+  test("a port nothing listens on has no holder", async () => {
+    const port = hub.port;
+    await hub.close();
+    expect(await describePortHolder(port)).toBeNull();
+    hub = await startHub({
+      port: 0,
+      host: "127.0.0.1",
+      command: [process.execPath, FAKE_AGENT],
+      quiet: true,
+    });
   });
 
   test("/status describes the hub, and anything else asks for a WebSocket", async () => {

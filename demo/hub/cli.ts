@@ -9,6 +9,7 @@
  * `GET /status` on the same port lists clients, agent pids, sessions and turns in flight.
  */
 import { parseArgs } from "./args.ts";
+import { describePortHolder, portInUseMessage } from "./port-holder.ts";
 import { startHub } from "./server.ts";
 
 let args: ReturnType<typeof parseArgs>;
@@ -29,9 +30,10 @@ try {
     quiet: args.quiet,
   });
 } catch (error) {
+  // Say what holds the port: most often it is this same hub, already running in another terminal
   const message =
     (error as NodeJS.ErrnoException).code === "EADDRINUSE"
-      ? `port ${args.port} is already in use`
+      ? portInUseMessage(args.port, args.command, await describePortHolder(args.port, args.host))
       : (error as Error).message;
   console.error(`[hub] ${message}`);
   process.exit(1);

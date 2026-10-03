@@ -11,6 +11,12 @@ export interface WebSocketManagerOptions {
   protocols?: string[];
   onConnectionStateChange: (state: ConnectionState) => void;
   onError: (error: Error) => void;
+  /**
+   * Called when a retry, after a failed attempt, opened the socket. The `connect()` that
+   * failed has already rejected, so this is how its caller learns there are streams to use
+   * (`getStreams()`): without it the socket is open and nothing speaks on it.
+   */
+  onReconnect?: () => void;
   reconnectAttempts?: number;
   reconnectDelay?: number;
 }
@@ -20,6 +26,8 @@ export interface MultiWebSocketManagerOptions {
   protocols?: string[];
   onConnectionStateChange: (state: ConnectionState, url: string) => void;
   onError: (error: Error, url: string) => void;
+  /** Called when a retry connected `url` after its first attempt failed; `connect(url)` then returns its streams */
+  onReconnect?: (url: string) => void;
   reconnectAttempts?: number;
   reconnectDelay?: number;
 }
@@ -54,6 +62,7 @@ export class MultiWebSocketManager {
         protocols: this.options.protocols,
         onConnectionStateChange: (state) => this.options.onConnectionStateChange(state, url),
         onError: (error) => this.options.onError(error, url),
+        onReconnect: () => this.options.onReconnect?.(url),
         reconnectAttempts: this.options.reconnectAttempts,
         reconnectDelay: this.options.reconnectDelay,
       });
@@ -213,7 +222,9 @@ export class WebSocketManager {
           await this.connect();
         } catch (_error) {
           // Error is already handled in connect method
+          return;
         }
+        this.options.onReconnect?.();
       }, this.options.reconnectDelay);
     }
   }
