@@ -37,8 +37,9 @@ function shutdown(signal: string) {
       () => process.exit(1),
     );
   });
-  // Keep-alive connections would hold close() open indefinitely
-  server.closeIdleConnections();
+  // Keep-alive connections would hold close() open indefinitely, and Newio's event streams
+  // never end by themselves: their clients reconnect and replay from their cursor
+  server.closeAllConnections();
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));
