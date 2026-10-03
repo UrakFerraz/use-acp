@@ -10,6 +10,7 @@ export const LIMITS = {
   groupAdmins: 5,
   attachmentsPerMessage: 5,
   attachmentBytes: 20 * 1024 * 1024,
+  avatarBytes: 2 * 1024 * 1024,
   bioChars: 200,
   messageChars: 20_000,
   titleChars: 100,

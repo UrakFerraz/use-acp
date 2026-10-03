@@ -3,7 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Queryable } from "../../db.ts";
 import { me } from "../../newio/auth.ts";
-import { DAEMON_AUDIENCE } from "../../newio/bus.ts";
+import { DAEMON_AUDIENCE, type NewioBus } from "../../newio/bus.ts";
 import {
   AGENT_TYPES,
   type AgentControl,
@@ -105,8 +105,29 @@ export async function loadAgents(
   }));
 }
 
+/** Tells everyone who sees the agent's name or avatar in a conversation to refresh it */
+export async function publishProfileChange(
+  db: Queryable,
+  bus: NewioBus,
+  agent: NewioAgent,
+): Promise<void> {
+  const { rows } = await db.query(
+    "SELECT DISTINCT account_id FROM newio_members WHERE conversation_id IN (SELECT conversation_id FROM newio_members WHERE account_id = $1)",
+    [agent.id],
+  );
+  const seen = (rows as Array<{ account_id: string }>).map((row) => row.account_id);
+  await bus.publish(db, [agent.owner_id, agent.id, ...seen, DAEMON_AUDIENCE], {
+    type: "account.updated",
+    account_id: agent.id,
+  });
+}
+
 /** One of the caller's agents; anyone else's is a 404, so ids don't leak */
-async function ownedAgent(db: Queryable, owner: NewioAccount, id: string): Promise<NewioAgent> {
+export async function ownedAgent(
+  db: Queryable,
+  owner: NewioAccount,
+  id: string,
+): Promise<NewioAgent> {
   const [agent] = await loadAgents(db, owner.id, id);
   if (!agent) throw notFound("No such agent");
   return agent;
@@ -210,16 +231,7 @@ export function agentsRouter({ db, bus, live }: NewioContext): Router {
         body.memory_enabled ?? null,
       ],
     );
-    // Everyone who sees the agent's name in a conversation refreshes it
-    const { rows } = await db.query(
-      "SELECT DISTINCT account_id FROM newio_members WHERE conversation_id IN (SELECT conversation_id FROM newio_members WHERE account_id = $1)",
-      [agent.id],
-    );
-    const seen = (rows as Array<{ account_id: string }>).map((row) => row.account_id);
-    await bus.publish(db, [agent.owner_id, agent.id, ...seen, DAEMON_AUDIENCE], {
-      type: "account.updated",
-      account_id: agent.id,
-    });
+    await publishProfileChange(db, bus, agent);
     res.json({ agent: await ownedAgent(db, me(res), agent.id) });
   });
 

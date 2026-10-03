@@ -194,6 +194,15 @@ export function createNewioClient(accountId: string, options: NewioClientOptions
         >
       >,
     ) => call<{ agent: NewioAgent }>(`/agents/${enc(id)}`, { method: "PATCH", json: patch }),
+    /** The image goes up as the raw body; the backend stores it and points avatar_url at it */
+    uploadAgentAvatar: (id: string, file: File) =>
+      call<{ agent: NewioAgent }>(`/agents/${enc(id)}/avatar`, {
+        method: "POST",
+        headers: { "content-type": file.type },
+        body: file,
+      }),
+    removeAgentAvatar: (id: string) =>
+      call<{ agent: NewioAgent }>(`/agents/${enc(id)}/avatar`, { method: "DELETE" }),
     agentConversations: (id: string) =>
       call<NewioConversationsResponse>(`/agents/${enc(id)}/conversations`),
     removeAgentFrom: (id: string, conversationId: string) =>

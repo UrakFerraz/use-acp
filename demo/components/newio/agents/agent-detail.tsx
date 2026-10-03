@@ -1,5 +1,5 @@
 import { Camera, Check, Pencil, X } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { AgentTab } from "@/lib/newio/route";
 import { cn } from "@/lib/utils";
 import type { NewioAgent } from "../../../../backend/src/newio/contract.ts";
@@ -10,6 +10,10 @@ import { FriendRequestsTab, useAgentRequestCount } from "./friend-requests-tab";
 import { GeneralTab } from "./general-tab";
 import { MemoryTab } from "./memory-tab";
 import { RuntimeTab } from "./runtime-tab";
+
+/** What the backend accepts for an avatar (backend/src/routes/newio/avatars.ts) */
+const AVATAR_TYPES = "image/png,image/jpeg,image/webp,image/gif";
+const AVATAR_BYTES = 2 * 1024 * 1024;
 
 const TABS: Array<{ id: AgentTab; label: string }> = [
   { id: "general", label: "General" },
@@ -48,13 +52,19 @@ export function AgentDetail({
     }
   };
 
-  const changeAvatar = async () => {
-    const url = window.prompt(
-      "Image URL for the avatar (leave empty to remove)",
-      agent.avatar_url ?? "",
-    );
-    if (url === null || !client) return;
-    await client.updateAgent(agent.id, { avatar_url: url.trim() || null });
+  const picker = useRef<HTMLInputElement>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+
+  const changeAvatar = async (file: File | null) => {
+    if (!client) return;
+    setAvatarError(null);
+    try {
+      if (!file) await client.removeAgentAvatar(agent.id);
+      else if (file.size > AVATAR_BYTES) setAvatarError("An avatar can be at most 2 MB");
+      else await client.uploadAgentAvatar(agent.id, file);
+    } catch (error) {
+      setAvatarError((error as Error).message);
+    }
   };
 
   return (
@@ -65,11 +75,24 @@ export function AgentDetail({
           <button
             type="button"
             aria-label="Change avatar"
-            onClick={() => void changeAvatar()}
+            onClick={() => picker.current?.click()}
             className="absolute -right-1 -bottom-1 flex size-8 items-center justify-center rounded-full bg-newio-accent text-newio-accent-foreground ring-4 ring-background"
           >
             <Camera className="size-4" />
           </button>
+          <input
+            ref={picker}
+            type="file"
+            accept={AVATAR_TYPES}
+            aria-label="Avatar image"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              // Cleared so picking the same file again still fires
+              event.target.value = "";
+              if (file) void changeAvatar(file);
+            }}
+          />
         </div>
         <div className="min-w-0 flex-1 pt-2">
           {editing ? (
@@ -118,6 +141,20 @@ export function AgentDetail({
             </h2>
           )}
           <p className="text-muted-foreground">@{agent.username}</p>
+          {agent.avatar_url && (
+            <button
+              type="button"
+              onClick={() => void changeAvatar(null)}
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              Remove avatar
+            </button>
+          )}
+          {avatarError && (
+            <p role="alert" className="text-sm text-destructive">
+              {avatarError}
+            </p>
+          )}
         </div>
         <div className="pt-3">{actions}</div>
       </header>

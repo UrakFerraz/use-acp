@@ -9,6 +9,8 @@ export interface NewioContext {
   bus: NewioBus;
   /** Where uploaded attachments are stored */
   mediaDir: string;
+  /** Where uploaded avatar images are stored */
+  avatarDir: string;
   /** What the connector last reported about running agents */
   live: LiveStore;
   /** What running agents did recently, for Peek */

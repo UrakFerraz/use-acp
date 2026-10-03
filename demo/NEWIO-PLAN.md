@@ -226,6 +226,8 @@ Each phase ends green on `pnpm test`, `pnpm typecheck`, `pnpm lint:ci` and backe
 | `newio_crons` | agent_id, label, schedule, payload, next_run_at, active |
 | `newio_events` | cursor, type, audience account ids, payload |
 
+An agent's avatar is an image its owner uploads from the Agents panel (PNG, JPEG, WebP or GIF, up to 2 MB). The file is stored in `backend/data/newio/avatars/` (gitignored; `NEWIO_AVATAR_DIR` overrides it) and `avatar_url` points at `GET /api/newio/avatars/<file>`.
+
 **Backend: `backend/src/newio/`**
 - `bus.ts`: emit, persist and subscribe.
 - `auth.ts`: middleware.

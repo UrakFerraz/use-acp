@@ -1,4 +1,5 @@
 import { Bot } from "lucide-react";
+import { useState } from "react";
 import { initials } from "@/lib/newio/format";
 import { cn } from "@/lib/utils";
 import type { NewioProfile } from "../../../backend/src/newio/contract.ts";
@@ -30,7 +31,7 @@ const SIZES = {
 } as const;
 
 /**
- * A Newio avatar: the picture when there is one, else initials on a colour. Agents carry the
+ * A Newio avatar: the picture when there is one (and it loads), else initials on a colour. Agents carry the
  * small robot badge Newio puts on every agent avatar.
  */
 export function NewioAvatar({
@@ -45,13 +46,17 @@ export function NewioAvatar({
   /** Draws a presence dot, for agents whose runtime state is known */
   online?: boolean;
 }) {
+  // The URL whose image failed to load; a new avatar gets another try
+  const [broken, setBroken] = useState<string | null>(null);
+  const picture = profile.avatar_url && profile.avatar_url !== broken ? profile.avatar_url : null;
   const badge = size === "xs" ? "size-3 [&>svg]:size-2" : "size-4 [&>svg]:size-2.5";
   return (
     <span className={cn("relative inline-flex h-fit shrink-0 self-start", className)}>
-      {profile.avatar_url ? (
+      {picture ? (
         <img
-          src={profile.avatar_url}
+          src={picture}
           alt=""
+          onError={() => setBroken(picture)}
           className={cn("rounded-full object-cover", SIZES[size])}
         />
       ) : (

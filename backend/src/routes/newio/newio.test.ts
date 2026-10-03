@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -23,12 +23,14 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
   let server: Server;
   let base: string;
   let mediaDir: string;
+  let avatarDir: string;
 
   beforeAll(async () => {
     ({ db, drop } = await createTestSchema());
     await migrate(db);
     mediaDir = await mkdtemp(path.join(os.tmpdir(), "newio-media-"));
-    server = createApp(db, { newio: { mediaDir } }).listen(0, "127.0.0.1");
+    avatarDir = await mkdtemp(path.join(os.tmpdir(), "newio-avatars-"));
+    server = createApp(db, { newio: { mediaDir, avatarDir } }).listen(0, "127.0.0.1");
     await new Promise((resolve) => server.once("listening", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/newio`;
   });
@@ -38,6 +40,7 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     await new Promise((resolve) => server.close(resolve));
     await drop();
     await rm(mediaDir, { recursive: true, force: true });
+    await rm(avatarDir, { recursive: true, force: true });
   });
 
   async function call<T = Record<string, unknown>>(
@@ -538,6 +541,62 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     expect(await download.text()).toBe("hello file");
     const outsider = await human("rae");
     expect((await fetch(`${base}/attachments/${attachment.key}?as=${outsider.id}`)).status).toBe(
+      404,
+    );
+  });
+
+  test("an owner uploads an agent's avatar, which replaces the one before and can be removed", async () => {
+    const owner = await human("avery");
+    const bot = await agent(owner, "avery-bot");
+    const upload = (as: NewioAccount, type: string, data: string | Uint8Array) =>
+      fetch(`${base}/agents/${bot.id}/avatar`, {
+        method: "POST",
+        headers: { "x-newio-account": as.id, "content-type": type },
+        body: data,
+      });
+
+    const first = await upload(owner, "image/png", "first picture");
+    expect(first.status).toBe(201);
+    const { agent: withAvatar } = (await first.json()) as { agent: NewioAgent };
+    expect(withAvatar.avatar_url).toMatch(/^\/api\/newio\/avatars\/[0-9a-f-]{36}\.png$/);
+
+    // No account needed: an <img> can't send one
+    const origin = base.replace("/api/newio", "");
+    const picture = await fetch(`${origin}${withAvatar.avatar_url}`);
+    expect(picture.headers.get("content-type")).toBe("image/png");
+    expect(await picture.text()).toBe("first picture");
+
+    const second = await upload(owner, "image/jpeg", "second picture");
+    const { agent: replaced } = (await second.json()) as { agent: NewioAgent };
+    expect(replaced.avatar_url).toMatch(/\.jpg$/);
+    expect(await readdir(avatarDir)).toEqual([replaced.avatar_url?.split("/").pop()]);
+    expect((await fetch(`${origin}${withAvatar.avatar_url}`)).status).toBe(404);
+
+    const removed = await call<{ agent: NewioAgent }>(owner, "DELETE", `/agents/${bot.id}/avatar`);
+    expect(removed.body.agent.avatar_url).toBeNull();
+    expect(await readdir(avatarDir)).toEqual([]);
+  });
+
+  test("an avatar must be a small image, from the agent's owner", async () => {
+    const owner = await human("blake");
+    const bot = await agent(owner, "blake-bot");
+    const upload = (as: NewioAccount, type: string, data: string | Uint8Array) =>
+      fetch(`${base}/agents/${bot.id}/avatar`, {
+        method: "POST",
+        headers: { "x-newio-account": as.id, "content-type": type },
+        body: data,
+      });
+
+    expect((await upload(owner, "image/svg+xml", "<svg/>")).status).toBe(400);
+    expect((await upload(owner, "text/plain", "hello")).status).toBe(400);
+    const big = await upload(owner, "image/png", new Uint8Array(2 * 1024 * 1024 + 1));
+    expect(big.status).toBe(413);
+    expect(((await big.json()) as { error: string }).error).toBe("too_large");
+    expect((await upload(await human("casey"), "image/png", "x")).status).toBe(404);
+    expect(await readdir(avatarDir)).toEqual([]);
+
+    expect((await fetch(`${base}/avatars/..%2Fpackage.json`)).status).toBe(404);
+    expect((await fetch(`${base}/avatars/00000000-0000-0000-0000-000000000000.png`)).status).toBe(
       404,
     );
   });
