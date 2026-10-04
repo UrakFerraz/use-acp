@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import path from "node:path";
 import { Router } from "express";
 import { z } from "zod";
 import type { Queryable } from "../../db.ts";
@@ -24,7 +26,8 @@ import {
 } from "../../newio/memory-store.ts";
 import { addContacts, conversationAudience, loadConversations } from "../../newio/queries.ts";
 import { checkUsername } from "./accounts.ts";
-import { type NewioContext, param } from "./context.ts";
+import { avatarFile } from "./avatars.ts";
+import { type NewioContext, param, peekAudience } from "./context.ts";
 
 const registerSchema = z.object({
   username: z.string().trim(),
@@ -137,7 +140,8 @@ export async function ownedAgent(
  * The Agents panel: registering agents you own, their profile and permissions, which
  * conversations they're in, their memory, and how the connector runs them.
  */
-export function agentsRouter({ db, bus, live }: NewioContext): Router {
+export function agentsRouter(context: NewioContext): Router {
+  const { db, bus, live, activity } = context;
   const router = Router();
 
   /** The owner and the connector hear about every change to an agent */
@@ -204,6 +208,86 @@ export function agentsRouter({ db, bus, live }: NewioContext): Router {
 
   router.get("/agents/:id", async (req, res) => {
     res.json({ agent: await ownedAgent(db, me(res), param(req.params.id)) });
+  });
+
+  /**
+   * Deletes an agent for good. Nothing in the schema cascades, so each piece goes here: what
+   * only the agent had (runtime, sessions, memory, crons, contacts, friend requests, DMs) is
+   * removed; in groups and Work Sessions it just leaves, and what it said there stays.
+   */
+  router.delete("/agents/:id", async (req, res) => {
+    const owner = me(res);
+    const agent = await ownedAgent(db, owner, param(req.params.id));
+    // Its owner's other agents are its contacts too: read before anything goes
+    const siblings = (await loadAgents(db, owner.id)).map((peer) => peer.id);
+    const removed = await withTx(db, async (tx) => {
+      const conversations = await tx.query(
+        `SELECT c.id, c.kind FROM newio_conversations c
+           JOIN newio_members m ON m.conversation_id = c.id
+          WHERE m.account_id = $1`,
+        [agent.id],
+      );
+      const rows = conversations.rows as Array<{ id: string; kind: string }>;
+      const dms = rows.filter((row) => row.kind === "dm").map((row) => row.id);
+      const left = rows.filter((row) => row.kind !== "dm").map((row) => row.id);
+      const audiences = new Map<string, string[]>();
+      for (const id of [...dms, ...left]) {
+        audiences.set(id, (await conversationAudience(tx, id)).all);
+      }
+
+      const files = await tx.query(
+        "DELETE FROM newio_attachments WHERE conversation_id = ANY($1) RETURNING path",
+        [dms],
+      );
+      await tx.query("DELETE FROM newio_messages WHERE conversation_id = ANY($1)", [dms]);
+      await tx.query("DELETE FROM newio_members WHERE conversation_id = ANY($1)", [dms]);
+      await tx.query("DELETE FROM newio_conversations WHERE id = ANY($1)", [dms]);
+      await tx.query("DELETE FROM newio_members WHERE account_id = $1", [agent.id]);
+      for (const table of ["agent_runtimes", "sessions", "memory", "crons"]) {
+        await tx.query(`DELETE FROM newio_${table} WHERE agent_id = $1`, [agent.id]);
+      }
+      await tx.query("DELETE FROM newio_contacts WHERE account_id = $1 OR contact_id = $1", [
+        agent.id,
+      ]);
+      await tx.query("DELETE FROM newio_friend_requests WHERE from_id = $1 OR to_id = $1", [
+        agent.id,
+      ]);
+      await tx.query("DELETE FROM newio_accounts WHERE id = $1", [agent.id]);
+      return {
+        dms,
+        left,
+        audiences,
+        paths: (files.rows as Array<{ path: string }>).map((row) => row.path),
+      };
+    });
+
+    live.set(agent.id, null);
+    activity.clear(agent.id);
+    const avatar = avatarFile(agent.avatar_url);
+    const paths = avatar ? [...removed.paths, path.join(context.avatarDir, avatar)] : removed.paths;
+    await Promise.all(paths.map((file) => rm(file, { force: true })));
+
+    for (const id of removed.dms) {
+      await bus.publish(db, removed.audiences.get(id) ?? [], {
+        type: "conversation.removed",
+        conversation_id: id,
+      });
+    }
+    for (const id of removed.left) {
+      const audience = (removed.audiences.get(id) ?? []).filter((member) => member !== agent.id);
+      await bus.publish(db, audience, { type: "conversation.updated", conversation_id: id });
+    }
+    // The connector stops an agent that is no longer in its list
+    const seen = [...removed.audiences.values()].flat();
+    const audience = [...new Set([owner.id, ...siblings, ...seen])].filter(
+      (id) => id !== agent.id && id !== DAEMON_AUDIENCE,
+    );
+    await bus.publish(db, audience, { type: "contacts.changed" });
+    await bus.publish(db, [...audience, DAEMON_AUDIENCE, peekAudience(agent.id)], {
+      type: "account.updated",
+      account_id: agent.id,
+    });
+    res.json({ ok: true });
   });
 
   router.patch("/agents/:id", async (req, res) => {

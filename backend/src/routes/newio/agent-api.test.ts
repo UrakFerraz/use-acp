@@ -343,6 +343,38 @@ describe.skipIf(!DATABASE_URL)(
       expect(await status()).toBe("stopped");
     });
 
+    test("a deleted agent leaves the connector's list and its token stops working", async () => {
+      const { owner, agent, tool } = await setup("del");
+      const listed = async () =>
+        (await call<{ agents: NewioAgent[] }>(daemon, "GET", "/daemon/agents")).body.agents.map(
+          (a) => a.id,
+        );
+      expect(await listed()).toContain(agent.id);
+      expect((await call(tool("hub"), "GET", "/agent/tools")).status).toBe(200);
+
+      const controller = new AbortController();
+      const stream = await fetch(`${base}/daemon/stream`, {
+        headers: { authorization: `Bearer ${DAEMON}` },
+        signal: controller.signal,
+      });
+      const reader = stream.body?.getReader();
+      expect((await call(as(owner), "DELETE", `/agents/${agent.id}`)).status).toBe(200);
+
+      // The event that makes the connector reconcile, and so stop the agent's process
+      let seen = "";
+      const started = Date.now();
+      while (!seen.includes(`"account_id":"${agent.id}"`) && Date.now() - started < 3000) {
+        const chunk = await reader?.read();
+        if (!chunk || chunk.done) break;
+        seen += new TextDecoder().decode(chunk.value);
+      }
+      controller.abort();
+      expect(seen).toContain("account.updated");
+      expect(seen).toContain(`"account_id":"${agent.id}"`);
+      expect(await listed()).not.toContain(agent.id);
+      expect((await call(tool("hub"), "GET", "/agent/tools")).status).toBe(401);
+    });
+
     test("live state: the owner sees it, and members learn who is working", async () => {
       const { owner, agent, dmId } = await setup("liv");
       await call(daemon, "PUT", `/daemon/agents/${agent.id}/live`, {

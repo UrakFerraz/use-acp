@@ -603,4 +603,87 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
       404,
     );
   });
+
+  test("deleting an agent removes what was only its own, and it leaves its groups", async () => {
+    const dana = await human("dana");
+    const eli = await human("eli");
+    await befriend(dana, eli);
+    const register = await call<{ agent: NewioAgent }>(dana, "POST", "/agents", {
+      username: "dana_bot",
+      display_name: "Dana Bot",
+    });
+    const bot = register.body.agent;
+    const keeper = await call<{ agent: NewioAgent }>(dana, "POST", "/agents", {
+      username: "dana_keeper",
+      display_name: "Keeper",
+    });
+
+    const picture = await fetch(`${base}/agents/${bot.id}/avatar`, {
+      method: "POST",
+      headers: { "x-newio-account": dana.id, "content-type": "image/png" },
+      body: "picture",
+    });
+    expect(picture.status).toBe(201);
+    const dm = await call<{ conversation: NewioConversation }>(dana, "POST", "/conversations", {
+      kind: "dm",
+      usernames: ["dana_bot"],
+    });
+    const group = await call<{ conversation: NewioConversation }>(dana, "POST", "/conversations", {
+      kind: "group",
+      title: "Keeps its history",
+      usernames: ["eli", "dana_bot"],
+    });
+    const groupId = group.body.conversation.id;
+    const said = await call(bot, "POST", `/conversations/${groupId}/messages`, {
+      id: "deleted-agent-message",
+      body: "I was here",
+    });
+    expect(said.status).toBe(201);
+    await call(dana, "POST", `/conversations/${dm.body.conversation.id}/messages`, {
+      id: "deleted-agent-dm",
+      body: "hello bot",
+    });
+
+    // Not its owner: the agent doesn't exist as far as eli can tell
+    expect((await call(eli, "DELETE", `/agents/${bot.id}`)).status).toBe(404);
+    expect((await call(dana, "DELETE", `/agents/${bot.id}`)).status).toBe(200);
+
+    const agents = await call<{ agents: NewioAgent[] }>(dana, "GET", "/agents");
+    expect(agents.body.agents.map((a) => a.username)).toEqual(["dana_keeper"]);
+    const contacts = await call<{ contacts: NewioAccount[] }>(dana, "GET", "/contacts");
+    expect(contacts.body.contacts.map((c) => c.username).sort()).toEqual(["dana_keeper", "eli"]);
+    const peers = await call<{ contacts: NewioAccount[] }>(
+      dana,
+      "GET",
+      `/contacts?for=${keeper.body.agent.id}`,
+    );
+    expect(peers.body.contacts.map((c) => c.username)).toEqual(["dana"]);
+
+    const list = await call<{ conversations: NewioConversation[] }>(dana, "GET", "/conversations");
+    expect(list.body.conversations.map((c) => c.id)).toEqual([groupId]);
+    expect(list.body.conversations[0]?.members.map((m) => m.username).sort()).toEqual([
+      "dana",
+      "eli",
+    ]);
+    const history = await call<{ messages: NewioMessage[] }>(
+      eli,
+      "GET",
+      `/conversations/${groupId}/messages`,
+    );
+    expect(history.body.messages.map((m) => m.body)).toContain("I was here");
+    expect((await call(dana, "GET", `/conversations/${dm.body.conversation.id}`)).status).toBe(404);
+
+    for (const table of ["agent_runtimes", "sessions", "memory", "crons"]) {
+      const { rows } = await db.query(`SELECT 1 FROM newio_${table} WHERE agent_id = $1`, [bot.id]);
+      expect(rows).toEqual([]);
+    }
+    expect(await readdir(avatarDir)).toEqual([]);
+    // The account no longer signs in, and its username is free again
+    expect((await call(bot, "GET", "/me")).status).toBe(401);
+    const again = await call(dana, "POST", "/agents", {
+      username: "dana_bot",
+      display_name: "Dana Bot II",
+    });
+    expect(again.status).toBe(201);
+  });
 });
