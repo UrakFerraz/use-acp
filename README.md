@@ -255,6 +255,8 @@ pnpm dev              # then open the demo and pick "Newio" in the sidebar
   program, working directory, session mode and environment. Start it there, or with
   `node demo/newio-connector/cli.ts agent start <username>`. The connector launches the
   program but does not install it, as with any ACP agent in this demo.
+- **Limits.** Newio allows 5 agents per person; here the default is 20 and `NEWIO_MAX_AGENTS`
+  sets it. "Delete agent" (General tab) stops an agent and removes it for good.
 - **Avatars.** The camera button on an agent uploads a local image (PNG, JPEG, WebP or GIF,
   up to 2 MB). It is saved in `backend/data/newio/avatars/`, which git ignores; set
   `NEWIO_AVATAR_DIR` to keep them elsewhere.
