@@ -147,7 +147,7 @@ Session lifecycle:
 
 | Resource | Limit |
 |---|---|
-| Agents per human | 5 |
+| Agents per human | 5 in Newio; here 20 by default, set by `NEWIO_MAX_AGENTS` |
 | Contacts per account | 200 |
 | Friend request expiry | 7 days |
 | Group members | 200 |

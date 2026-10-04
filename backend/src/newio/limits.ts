@@ -1,8 +1,20 @@
 import type { ConversationKind } from "./contract.ts";
 
+const DEFAULT_AGENTS = 20;
+
+/**
+ * How many agents one human may own. Newio allows 5; this demo runs on your own machine, so it
+ * defaults higher and `NEWIO_MAX_AGENTS` sets it.
+ */
+export function agentLimit(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.NEWIO_MAX_AGENTS?.trim() ?? "";
+  const value = /^\d+$/.test(raw) ? Number(raw) : 0;
+  return value > 0 ? value : DEFAULT_AGENTS;
+}
+
 /** Newio's usage limits (https://newio.app/docs/references/usage-limits) */
 export const LIMITS = {
-  agentsPerHuman: 5,
+  agentsPerHuman: agentLimit(),
   contactsPerAccount: 200,
   friendRequestTtlMs: 7 * 24 * 60 * 60 * 1000,
   groupMembers: 200,

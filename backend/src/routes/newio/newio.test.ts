@@ -16,6 +16,7 @@ import type {
   NewioMessage,
   NewioStreamEvent,
 } from "../../newio/contract.ts";
+import { LIMITS } from "../../newio/limits.ts";
 
 describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", () => {
   let db: Db;
@@ -308,7 +309,7 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     expect(res.status).toBe(201);
   });
 
-  test("agents: registered by a human, auto-contacted with their owner and peers, capped at 5", async () => {
+  test("agents: registered by a human, auto-contacted with their owner and peers, capped at the limit", async () => {
     const sam = await human("sam");
     const register = (username: string) =>
       call<{ agent: NewioAgent }>(sam, "POST", "/agents", { username, display_name: username });
@@ -329,11 +330,13 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     );
     expect(peers.body.contacts.map((c) => c.username).sort()).toEqual(["agent_sam_one", "sam"]);
 
-    for (const n of [3, 4, 5]) expect((await register(`agent_sam_${n}x`)).status).toBe(201);
-    const sixth = await register("agent_sam_six");
+    for (let n = 3; n <= LIMITS.agentsPerHuman; n++) {
+      expect((await register(`agent_sam_${n}x`)).status).toBe(201);
+    }
+    const sixth = await register("agent_sam_over");
     expect(sixth.status).toBe(422);
     expect((await call<{ agents: NewioAgent[] }>(sam, "GET", "/agents")).body.agents).toHaveLength(
-      5,
+      LIMITS.agentsPerHuman,
     );
   });
 
