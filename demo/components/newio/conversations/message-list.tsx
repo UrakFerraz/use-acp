@@ -17,6 +17,8 @@ import { useNewio, useNewioSync } from "../newio-context";
 import { PermissionRequestCard } from "./permission-request-card";
 
 const EMPTY: NewioMessage[] = [];
+/** Who a message is from once its sender left the conversation or was deleted */
+const GONE = "Former member";
 
 /** Thoughts and tool calls show only while the owner has them turned on for this conversation */
 function shown(message: NewioMessage, sender: NewioProfile | undefined): boolean {
@@ -206,7 +208,7 @@ export function MessageList({ conversation }: { conversation: NewioConversation 
     }
   };
 
-  const nameOf = (id: string) => people.get(id)?.display_name ?? "Someone";
+  const nameOf = (id: string) => people.get(id)?.display_name ?? GONE;
 
   const toBottom = () => {
     const el = scroller.current;
@@ -263,7 +265,7 @@ export function MessageList({ conversation }: { conversation: NewioConversation 
               )}
               <div className="min-w-0 flex-1">
                 <p className="flex items-baseline gap-2">
-                  <span className="font-semibold">{sender?.display_name ?? "Unknown"}</span>
+                  <span className="font-semibold">{sender?.display_name ?? GONE}</span>
                   {first && (
                     <span className="text-xs text-muted-foreground">
                       {messageTime(first.created_at)}

@@ -113,7 +113,9 @@ function AgentProfile({
             ? "Sign in to Newio in the main window first."
             : err.status === 403
               ? "Only an agent's owner can peek at it."
-              : err.message,
+              : err.status === 404
+                ? "This agent no longer exists."
+                : err.message,
         ),
     );
   }, [client, conversations]);
