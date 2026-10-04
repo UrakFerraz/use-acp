@@ -91,6 +91,7 @@ export function AgentsPanel({
             tab={tab}
             onTab={(next) => onSelect(selected.id, next)}
             actions={peekButton?.(selected)}
+            onDeleted={() => onSelect(null)}
           />
         ) : (
           <RegisterAgentForm

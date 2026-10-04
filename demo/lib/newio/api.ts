@@ -194,6 +194,8 @@ export function createNewioClient(accountId: string, options: NewioClientOptions
         >
       >,
     ) => call<{ agent: NewioAgent }>(`/agents/${enc(id)}`, { method: "PATCH", json: patch }),
+    /** For good: its DMs, memory, jobs and runtime go, and it leaves its groups */
+    deleteAgent: (id: string) => call<{ ok: true }>(`/agents/${enc(id)}`, { method: "DELETE" }),
     /** The image goes up as the raw body; the backend stores it and points avatar_url at it */
     uploadAgentAvatar: (id: string, file: File) =>
       call<{ agent: NewioAgent }>(`/agents/${enc(id)}/avatar`, {

@@ -32,12 +32,14 @@ export function AgentDetail({
   tab,
   onTab,
   actions,
+  onDeleted,
 }: {
   agent: NewioAgent;
   tab: AgentTab;
   onTab: (tab: AgentTab) => void;
   /** The header's right side, where Peek goes */
   actions?: ReactNode;
+  onDeleted?: () => void;
 }) {
   const client = useNewioClient();
   const [editing, setEditing] = useState(false);
@@ -185,7 +187,7 @@ export function AgentDetail({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "general" && <GeneralTab agent={agent} />}
+        {tab === "general" && <GeneralTab agent={agent} onDeleted={onDeleted} />}
         {tab === "conversations" && <ConversationsTab agent={agent} />}
         {tab === "memory" && <MemoryTab agent={agent} />}
         {tab === "friend-requests" && <FriendRequestsTab agent={agent} />}

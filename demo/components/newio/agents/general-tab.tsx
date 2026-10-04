@@ -1,5 +1,15 @@
 import { Check, Copy, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { shortDate } from "@/lib/newio/format";
@@ -36,8 +46,16 @@ function InfoRow({ label, value }: { label: string; value: string | null | undef
 }
 
 /** Identity, bio, public-profile visibility and what the connector reports about the runtime */
-export function GeneralTab({ agent }: { agent: NewioAgent }) {
+export function GeneralTab({
+  agent,
+  onDeleted,
+}: {
+  agent: NewioAgent;
+  /** The agent is gone: leave its page */
+  onDeleted?: () => void;
+}) {
   const client = useNewioClient();
+  const [confirming, setConfirming] = useState(false);
   const [bio, setBio] = useState(agent.bio);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setBio(agent.bio), [agent.bio]);
@@ -49,6 +67,17 @@ export function GeneralTab({ agent }: { agent: NewioAgent }) {
     setError(null);
     try {
       await client.updateAgent(agent.id, patch);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const remove = async () => {
+    if (!client) return;
+    setError(null);
+    try {
+      await client.deleteAgent(agent.id);
+      onDeleted?.();
     } catch (err) {
       setError((err as Error).message);
     }
@@ -126,7 +155,44 @@ export function GeneralTab({ agent }: { agent: NewioAgent }) {
           )}
         </div>
       </section>
+      <section className="flex items-center justify-between gap-6 rounded-xl border border-destructive/40 p-4">
+        <span>
+          <span className="block font-medium">Delete agent</span>
+          <span className="block text-sm text-muted-foreground">
+            Stops it and removes it for good. This can't be undone.
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="shrink-0 rounded-md border border-destructive/50 px-3 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/10"
+        >
+          Delete agent
+        </button>
+      </section>
       {error && <p className="text-sm text-destructive">{error}</p>}
+
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {agent.display_name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              @{agent.username} is stopped and removed, with its direct messages, memory, scheduled
+              jobs and runtime setup. It leaves its groups and Work Sessions; what it said there
+              stays. This can't be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void remove()}
+            >
+              Delete agent
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
