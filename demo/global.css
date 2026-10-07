@@ -5,9 +5,9 @@
 @source "../node_modules/streamdown/dist/*.js";
 
 /* Tailwind v4 + shadcn/ui theme (see the tailwind-v4-shadcn skill):
-   1. CSS variables live at the top level in :root / .dark (never inside @layer)
-   2. @theme inline maps them to utilities (bg-background, text-primary, ...)
-   3. @layer base reads them directly, without re-wrapping in hsl() */
+  1. CSS variables live at the top level in :root / .dark (never inside a layer)
+  2. the inline theme block maps them to utilities (bg-background, text-primary, ...)
+  3. the base layer reads them directly, without re-wrapping in hsl() */
 
 @custom-variant dark (&:is(.dark *));
 
