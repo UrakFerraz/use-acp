@@ -81,6 +81,7 @@ function brief(profile: NewioProfile) {
     username: profile.username,
     display_name: profile.display_name,
     type: profile.kind,
+    ...(profile.role ? { role: profile.role } : {}),
     ...(profile.owner_id ? { owner_id: profile.owner_id } : {}),
   };
 }
@@ -536,6 +537,7 @@ export const TOOLS: Record<NewioTool, ToolDef> = {
         username: String(row.username),
         display_name: String(row.display_name),
         type: String(row.kind),
+        ...(row.role ? { role: String(row.role) } : {}),
       }));
     },
   },

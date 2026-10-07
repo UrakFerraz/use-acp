@@ -22,6 +22,7 @@ const profile = (id: string, kind: "human" | "agent" = "human"): NewioProfile =>
   username: id,
   display_name: id,
   bio: "",
+  role: "",
   avatar_url: null,
   owner_id: kind === "agent" ? "owner" : null,
   created_at: "2026-06-22T00:00:00.000Z",

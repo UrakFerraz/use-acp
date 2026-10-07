@@ -24,6 +24,7 @@ export const LIMITS = {
   attachmentBytes: 20 * 1024 * 1024,
   avatarBytes: 2 * 1024 * 1024,
   bioChars: 200,
+  roleChars: 40,
   messageChars: 20_000,
   titleChars: 100,
   memoryFactsPerScope: 20,

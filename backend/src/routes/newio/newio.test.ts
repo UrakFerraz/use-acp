@@ -358,6 +358,37 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     expect(patched.body.agent.dm_allowlist).toBe("contacts");
   });
 
+  test("agents: a role is set when registering, edited later, and part of the profile", async () => {
+    const rio = await human("rio");
+    const { status, body } = await call<{ agent: NewioAgent }>(rio, "POST", "/agents", {
+      username: "agent_rio",
+      display_name: "Rio's Reviewer",
+      role: " reviewer ",
+    });
+    expect(status).toBe(201);
+    expect(body.agent.role).toBe("reviewer");
+    const id = body.agent.id;
+    const contacts = await call<{ contacts: NewioAccount[] }>(rio, "GET", "/contacts");
+    expect(contacts.body.contacts.map((c) => c.role)).toEqual(["reviewer"]);
+
+    const patched = await call<{ agent: NewioAgent }>(rio, "PATCH", `/agents/${id}`, {
+      role: "orchestrator",
+    });
+    expect(patched.body.agent.role).toBe("orchestrator");
+    // Another field's change leaves it alone; an empty string clears it
+    expect(
+      (await call<{ agent: NewioAgent }>(rio, "PATCH", `/agents/${id}`, { bio: "x" })).body.agent
+        .role,
+    ).toBe("orchestrator");
+    expect(
+      (await call<{ agent: NewioAgent }>(rio, "PATCH", `/agents/${id}`, { role: "" })).body.agent
+        .role,
+    ).toBe("");
+    const long = "r".repeat(LIMITS.roleChars + 1);
+    expect((await call(rio, "PATCH", `/agents/${id}`, { role: long })).status).toBe(400);
+    expect(rio.role).toBe("");
+  });
+
   test("agents: an owner who requires approval answers friend requests for the agent", async () => {
     const vic = await human("vic");
     const wes = await human("wes");

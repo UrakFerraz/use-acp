@@ -23,6 +23,7 @@ const agentAccount: NewioAgent = {
   username: "agent_alex",
   display_name: "Alex Claude (Coder)",
   bio: "",
+  role: "",
   avatar_url: null,
   owner_id: OWNER,
   created_at: "2026-06-22T00:00:00.000Z",

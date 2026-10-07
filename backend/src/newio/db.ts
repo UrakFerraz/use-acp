@@ -22,6 +22,7 @@ export function toProfile(row: Row): NewioProfile {
     username: String(row.username),
     display_name: String(row.display_name),
     bio: String(row.bio ?? ""),
+    role: String(row.role ?? ""),
     avatar_url: (row.avatar_url as string | null) ?? null,
     owner_id: (row.owner_id as string | null) ?? null,
     created_at: iso(row.created_at),
@@ -40,8 +41,8 @@ export function toAccount(row: Row): NewioAccount {
 
 /** The public half of an account */
 export function profileOf(account: NewioAccount): NewioProfile {
-  const { id, kind, username, display_name, bio, avatar_url, owner_id, created_at } = account;
-  return { id, kind, username, display_name, bio, avatar_url, owner_id, created_at };
+  const { id, kind, username, display_name, bio, role, avatar_url, owner_id, created_at } = account;
+  return { id, kind, username, display_name, bio, role, avatar_url, owner_id, created_at };
 }
 
 export function toMember(row: Row): NewioMember {
@@ -80,6 +81,7 @@ export function accountColumns(alias: string): string {
     "username",
     "display_name",
     "bio",
+    "role",
     "avatar_url",
     "owner_id",
     "created_at",

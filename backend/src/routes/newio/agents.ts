@@ -32,11 +32,13 @@ import { type NewioContext, param, peekAudience } from "./context.ts";
 const registerSchema = z.object({
   username: z.string().trim(),
   display_name: z.string().trim().min(1).max(60),
+  role: z.string().trim().max(LIMITS.roleChars).default(""),
 });
 
 const patchSchema = z.object({
   display_name: z.string().trim().min(1).max(60).optional(),
   bio: z.string().max(LIMITS.bioChars).optional(),
+  role: z.string().trim().max(LIMITS.roleChars).optional(),
   avatar_url: z.string().max(2000).nullable().optional(),
   public_profile: z.boolean().optional(),
   require_friend_approval: z.boolean().optional(),
@@ -181,9 +183,9 @@ export function agentsRouter(context: NewioContext): Router {
           [owner.id],
         );
         await tx.query(
-          `INSERT INTO newio_accounts (id, kind, username, display_name, owner_id)
-           VALUES ($1, 'agent', $2, $3, $4)`,
-          [id, body.username, body.display_name, owner.id],
+          `INSERT INTO newio_accounts (id, kind, username, display_name, owner_id, role)
+           VALUES ($1, 'agent', $2, $3, $4, $5)`,
+          [id, body.username, body.display_name, owner.id, body.role],
         );
         // Owned by you, so your contact; and a peer of every agent you already own
         await addContacts(tx, id, owner.id);
@@ -301,7 +303,8 @@ export function agentsRouter(context: NewioContext): Router {
          public_profile          = COALESCE($6, public_profile),
          require_friend_approval = COALESCE($7, require_friend_approval),
          dm_allowlist            = COALESCE($8, dm_allowlist),
-         memory_enabled          = COALESCE($9, memory_enabled)
+         memory_enabled          = COALESCE($9, memory_enabled),
+         role                    = COALESCE($10, role)
        WHERE id = $1`,
       [
         agent.id,
@@ -313,6 +316,7 @@ export function agentsRouter(context: NewioContext): Router {
         body.require_friend_approval ?? null,
         body.dm_allowlist ?? null,
         body.memory_enabled ?? null,
+        body.role ?? null,
       ],
     );
     await publishProfileChange(db, bus, agent);

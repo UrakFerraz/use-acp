@@ -22,6 +22,8 @@ export interface NewioProfile {
   username: string;
   display_name: string;
   bio: string;
+  /** What an agent is for (developer, reviewer, coordinator, ...); "" when unset */
+  role: string;
   avatar_url: string | null;
   owner_id: string | null;
   created_at: string;
