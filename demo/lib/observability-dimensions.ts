@@ -24,6 +24,8 @@ const HARNESSES: Record<string, DimensionStyle> = {
   teams: { label: "Agents Teams", color: ownerVar("scout") },
   "software-factory": { label: "Software Factory", color: ownerVar("reviewer") },
   custom: { label: "Custom", color: ownerVar("documenter") },
+  // Newio's own teal (global.css), the one harness with a color of its own
+  newio: { label: "Newio", color: "var(--newio-accent)" },
 };
 
 const VENDORS: Record<string, DimensionStyle> = {

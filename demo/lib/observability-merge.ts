@@ -43,7 +43,7 @@ export function aggregateFromRollup(
     sessionId: rollup.sessionId,
     agentId: rollup.agentId,
     agentName: rollup.agentName ?? undefined,
-    title: titleOf(rollup.sessionId),
+    title: titleOf(rollup.sessionId) ?? rollup.label ?? undefined,
     turnsCount: rollup.turnsCount,
     inputTokens: rollup.inputTokens,
     outputTokens: rollup.outputTokens,

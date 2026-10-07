@@ -17,6 +17,7 @@ describe("observability dimensions", () => {
       label: "Software Factory",
       color: "var(--factory-reviewer)",
     });
+    expect(harnessStyle("newio")).toEqual({ label: "Newio", color: "var(--newio-accent)" });
     expect(vendorStyle("anthropic").label).toBe("Anthropic");
     expect(vendorStyle("openai").color).not.toBe(vendorStyle("google").color);
   });
