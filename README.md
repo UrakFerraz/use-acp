@@ -274,6 +274,10 @@ pnpm dev              # then open the demo and pick "Newio" in the sidebar
 - **Peek.** The Peek button (Agents panel, the agent's menu in a conversation, or the
   sidebar's "Newio Peek" list) opens a read-only window showing the agent's own view: its
   conversations, contacts, sessions and live activity.
+- **Observability.** The connector reports every agent turn (tokens, duration, tool calls)
+  and every change of a session's context window and cost to the Observability view, under
+  the **Newio** harness. Each session is listed as `@username · route key`. Set
+  `NEWIO_OBSERVABILITY_URL` to send the rows to another backend.
 
 ## LangChain memory examples
 

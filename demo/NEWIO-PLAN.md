@@ -34,7 +34,6 @@ What differs from the plan below:
 
 Not built:
 
-- Forwarding Newio agents' usage to the Observability view (the plan's optional item).
 - Profile cards.
 - Retention (90-day messages, 7-day media) and the 24-hour DM removal after unfriending.
 - Group admin management beyond the creator being admin.
@@ -435,7 +434,7 @@ Peek is the owner's only way to see what an agent actually knows and is doing wi
 
 - Unread counts and pinned conversations, the bell (mute), edit conversation title, and profile cards.
 - Usage-limit errors shown in the UI, and the Settings panel (switch account, theme).
-- Optional: the connector forwards each agent's turn usage to the existing `/api/events`, so Newio agents show up in the Observability view. It reuses the shape of `demo/lib/observability-reporter.ts`.
+- The connector forwards each agent's turns and context snapshots to `/api/observability/events` (`demo/newio-connector/observability.ts`, over `demo/lib/observability-reporter.ts`), so Newio agents show up in the Observability view under the `newio` harness.
 - README section: run order `pnpm db:up` → `pnpm backend:dev` → `pnpm newio:connector` → `pnpm dev`.
 
 ## Critical files
