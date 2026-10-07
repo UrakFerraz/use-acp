@@ -16,6 +16,7 @@ interface SpendRow extends TokenSumRow {
   session_id: string;
   agent_id: string;
   agent_name: string | null;
+  label: string | null;
   model: string | null;
   harness: string;
   vendor: string | null;
@@ -36,6 +37,7 @@ interface ContextRow {
   session_id: string;
   agent_id: string;
   agent_name: string | null;
+  label: string | null;
   model: string | null;
   harness: string;
   vendor: string | null;
@@ -53,6 +55,11 @@ const identity = (column: string) =>
   `coalesce((array_agg(${column} ORDER BY occurred_at DESC)
                FILTER (WHERE context_id = session_id))[1],
             (array_agg(${column} ORDER BY occurred_at DESC))[1]) AS ${column}`;
+
+// Only the root's own label names the session; a teammate's or factory agent's does not
+const ROOT_LABEL = `(array_agg(context_label ORDER BY occurred_at DESC)
+                      FILTER (WHERE context_id = session_id AND context_label IS NOT NULL))[1]
+                    AS label`;
 
 /**
  * One row per root session, in the shape of the dashboard's `SessionAggregates`, so the existing
@@ -72,7 +79,7 @@ export async function sessionRollups(
   const spendWhere = buildWhere(["turn", "agent_turn"], filters);
   const spend = await db.query(
     `SELECT session_id,
-            ${identity("agent_id")}, ${identity("agent_name")}, ${identity("model")},
+            ${identity("agent_id")}, ${identity("agent_name")}, ${ROOT_LABEL}, ${identity("model")},
             ${identity("harness")}, ${identity("vendor")}, ${identity("effort")},
             count(*) FILTER (WHERE kind = 'turn')::int AS turns,
             count(total_tokens)::int AS reporting_turns,
@@ -103,7 +110,7 @@ export async function sessionRollups(
         ORDER BY context_id, occurred_at DESC, id DESC
      )
      SELECT session_id,
-            ${identity("agent_id")}, ${identity("agent_name")}, ${identity("model")},
+            ${identity("agent_id")}, ${identity("agent_name")}, ${ROOT_LABEL}, ${identity("model")},
             ${identity("harness")}, ${identity("vendor")}, ${identity("effort")},
             (array_agg(context_used) FILTER (WHERE context_id = session_id))[1] AS context_used,
             (array_agg(context_size) FILTER (WHERE context_id = session_id))[1] AS context_size,
@@ -171,6 +178,7 @@ export async function sessionRollups(
       sessionId,
       agentId: (turn?.agent_id ?? context?.agent_id) as string,
       agentName: turn?.agent_name ?? context?.agent_name ?? null,
+      label: turn?.label ?? context?.label ?? null,
       model: turn?.model ?? context?.model ?? null,
       harness: turn?.harness ?? context?.harness ?? null,
       vendor: turn?.vendor ?? context?.vendor ?? null,

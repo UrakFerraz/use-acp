@@ -83,6 +83,8 @@ export interface SummaryResponse {
 /** One session's totals, shaped for the dashboard's session table. */
 export interface SessionRollup extends TokenTotals {
   sessionId: string;
+  /** The root context's label, for sessions no chat tab can title (a Newio agent's); else null */
+  label: string | null;
   agentId: string;
   agentName: string | null;
   /** The model of the session's most recent root record */

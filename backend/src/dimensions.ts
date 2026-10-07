@@ -4,7 +4,8 @@
  * both agree on the same fixtures.
  */
 
-export type Harness = "direct" | "teams" | "software-factory" | "custom";
+/** `newio` is never derived: the Newio connector says so itself on every row it sends */
+export type Harness = "direct" | "teams" | "software-factory" | "custom" | "newio";
 export type Vendor = "anthropic" | "openai" | "google";
 
 const HARNESS_AGENTS = new Set<string>(["teams", "software-factory", "custom"]);

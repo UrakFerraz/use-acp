@@ -71,6 +71,7 @@ function deferred<T>() {
 function rollup(sessionId: string): SessionRollup {
   return {
     sessionId,
+    label: null,
     agentId: "claude",
     agentName: "Claude Code ACP",
     model: "sonnet",
@@ -124,6 +125,7 @@ function turn(id: string, sessionId = "s1"): TurnView {
   return {
     id,
     sessionId,
+    label: null,
     agentId: "claude",
     agentName: "Claude Code ACP",
     model: "sonnet",

@@ -14,6 +14,7 @@ import {
 function rollup(overrides: Partial<SessionRollup> = {}): SessionRollup {
   return {
     sessionId: "s1",
+    label: null,
     agentId: "claude",
     agentName: "Claude Code ACP",
     model: "sonnet",

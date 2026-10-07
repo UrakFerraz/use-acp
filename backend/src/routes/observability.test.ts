@@ -390,6 +390,30 @@ describe.skipIf(!DATABASE_URL)("GET /api/observability (needs OBSERVABILITY_DATA
       await db.query("DELETE FROM observability_events WHERE id = 'c-only'");
     });
 
+    test("a root context's label names its session, under the harness it was sent with", async () => {
+      const newio = { ...CLAUDE, harness: "newio", context_label: "@vera · hub" };
+      await request(
+        db,
+        "/api/observability/events",
+        post({
+          events: [
+            turn("t-newio", "s-newio", "15:00:00", newio),
+            context("c-newio", "s-newio", "15:00:01", {
+              ...newio,
+              context_used: 5,
+              context_size: 50,
+            }),
+          ],
+        }),
+      );
+      expect((await sessions("harness=newio")).map((s) => [s.sessionId, s.label])).toEqual([
+        ["s-newio", "@vera · hub"],
+      ]);
+      // A teammate's label is its own, not the session's
+      expect((await sessions()).find((s) => s.sessionId === "s3")?.label).toBeNull();
+      await db.query("DELETE FROM observability_events WHERE session_id = 's-newio'");
+    });
+
     test("a team session counts every window and all of its tokens once", async () => {
       const s3 = (await sessions()).find((s) => s.sessionId === "s3");
       expect(s3).toMatchObject({ harness: "teams", contexts: 3, totalTokens: 100, turnsCount: 1 });
