@@ -7,6 +7,7 @@ import {
   ClientSideConnection,
   type InitializeResponse,
   PROTOCOL_VERSION,
+  type PromptResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionConfigOption,
@@ -26,10 +27,12 @@ import type {
   NewioProfile,
 } from "../../backend/src/newio/contract.ts";
 import { routeKey as routeKeyFor, sessionKind } from "../../backend/src/newio/routing.ts";
+import { contextKey } from "../../src/observability.ts";
 import { spawnAgent } from "../hub/spawn.ts";
 import { findConfigOption } from "../teams-acp/session-config.ts";
 import type { BackendClient } from "./backend-client.ts";
 import { launchCommand } from "./launchers.ts";
+import type { NewioObservability, NewioScope } from "./observability.ts";
 import {
   HANDOFF,
   preamble,
@@ -52,6 +55,12 @@ export interface Delivery {
 }
 
 interface Turn {
+  /** The turn's row in the observability, which its context snapshots point back to */
+  id: string;
+  startedAt: number;
+  /** When the agent's first message or thought chunk arrived */
+  firstChunkAt: number | null;
+  toolCalls: number;
   replyTo: string | null;
   text: string;
   thought: string;
@@ -74,6 +83,8 @@ interface Session {
   /** Replaying a loaded session's history: its updates are old news */
   loading: boolean;
   context: { used: number; size: number } | null;
+  /** The last `usage_update` reported to the observability: agents repeat the same numbers */
+  contextKey: string | null;
   configOptions: SessionConfigOption[];
   modes: { current: string | null; options: NewioOption[] } | null;
   commands: string[];
@@ -90,6 +101,8 @@ export interface RuntimeOptions {
   /** The API base the agent's MCP server calls */
   apiBase: string;
   log: (line: string) => void;
+  /** Where turns and context snapshots are reported; nothing is reported without it */
+  observability?: NewioObservability;
   /** Closes a session after this long without activity (Newio: 1 hour) */
   idleMs?: number;
   /** How long an unanswered permission request waits before it's declined (Newio: 5 minutes) */
@@ -398,6 +411,7 @@ export class AgentRuntime {
         needsPreamble: true,
         loading: false,
         context: null,
+        contextKey: null,
         configOptions: [],
         modes: null,
         commands: [],
@@ -569,6 +583,10 @@ export class AgentRuntime {
     }
     const conversation = first.replyTo ? await this.#conversation(first.replyTo) : null;
     session.turn = {
+      id: randomUUID(),
+      startedAt: Date.now(),
+      firstChunkAt: null,
+      toolCalls: 0,
       replyTo: first.replyTo,
       text: "",
       thought: "",
@@ -600,10 +618,15 @@ export class AgentRuntime {
       conversation_id: first.replyTo,
       events: batch.length,
     });
+    session.turn.startedAt = Date.now();
+    let response: PromptResponse | null = null;
+    let failure: string | null = null;
     try {
-      await this.#connection?.prompt({ sessionId, prompt: [{ type: "text", text }] });
+      response =
+        (await this.#connection?.prompt({ sessionId, prompt: [{ type: "text", text }] })) ?? null;
     } catch (error) {
       const message = (error as Error).message;
+      failure = message;
       this.#log(`turn in ${session.key} failed: ${message}`);
       if (/session.*not found|unknown session/i.test(message)) {
         session.acpSessionId = null;
@@ -614,6 +637,21 @@ export class AgentRuntime {
       await this.#flush(session);
       const turn = session.turn;
       session.turn = null;
+      if (turn) {
+        this.#options.observability?.turn({
+          ...this.#scope(session, sessionId),
+          id: turn.id,
+          startedAt: turn.startedAt,
+          endedAt: Date.now(),
+          firstChunkAt: turn.firstChunkAt,
+          toolCalls: turn.toolCalls,
+          stopReason: response?.stopReason ?? null,
+          usage: response?.usage ?? null,
+          error: failure,
+          conversationId: turn.replyTo,
+          events: batch.length,
+        });
+      }
       // A permission wait or a failure may have changed it since; TS narrowed it to "working"
       const status = session.status as Session["status"];
       if (status === "working" || status === "waiting_permission") session.status = "idle";
@@ -623,6 +661,18 @@ export class AgentRuntime {
       if (turn?.capture) await turn.capture(turn.captured.trim());
       this.#scheduleLive();
     }
+  }
+
+  /** What every observability row of a session says about where it came from */
+  #scope(session: Session, sessionId: string): NewioScope {
+    const effort = findConfigOption(session.configOptions, "thought_level", "thought_level");
+    return {
+      agent: this.agent,
+      sessionId,
+      routeKey: session.key,
+      model: session.model,
+      effort: (effort?.currentValue as string | undefined) ?? null,
+    };
   }
 
   async #preamble(session: Session): Promise<string> {
@@ -713,13 +763,16 @@ export class AgentRuntime {
     const turn = session.turn;
     switch (update.sessionUpdate) {
       case "agent_message_chunk":
+        if (turn) turn.firstChunkAt ??= Date.now();
         if (turn && update.content.type === "text") turn.text += update.content.text;
         return;
       case "agent_thought_chunk":
+        if (turn) turn.firstChunkAt ??= Date.now();
         if (turn && update.content.type === "text") turn.thought += update.content.text;
         return;
       case "tool_call": {
         if (!turn) return;
+        turn.toolCalls += 1;
         await this.#flush(session);
         this.#note(session, "tool_call", update.title, {
           tool_call_id: update.toolCallId,
@@ -753,10 +806,22 @@ export class AgentRuntime {
         }
         return;
       }
-      case "usage_update":
+      case "usage_update": {
         session.context = { used: update.used, size: update.size };
         this.#scheduleLive();
+        const key = contextKey(update);
+        if (key !== session.contextKey) {
+          session.contextKey = key;
+          this.#options.observability?.context({
+            ...this.#scope(session, sessionId),
+            id: randomUUID(),
+            at: Date.now(),
+            usage: update,
+            turnId: turn?.id ?? null,
+          });
+        }
         return;
+      }
       case "current_mode_update":
         if (session.modes) session.modes.current = update.currentModeId;
         session.mode = update.currentModeId;
@@ -1020,6 +1085,7 @@ export class AgentRuntime {
     session.status = "closed";
     session.needsPreamble = true;
     session.context = null;
+    session.contextKey = null;
     this.#scheduleLive();
   }
 

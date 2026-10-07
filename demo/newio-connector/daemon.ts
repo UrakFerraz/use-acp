@@ -10,12 +10,15 @@ import { routeKey, shouldDeliver } from "../../backend/src/newio/routing.ts";
 import { arePeers } from "../../backend/src/newio/rules.ts";
 import { AgentRuntime } from "./agent-runtime.ts";
 import type { BackendClient } from "./backend-client.ts";
+import type { NewioObservability } from "./observability.ts";
 import { contactEvent, contextEvent, cronEvent, messageEvent } from "./prompt.ts";
 
 export interface DaemonOptions {
   api: BackendClient;
   apiBase: string;
   log: (line: string) => void;
+  /** Where the agents' turns and context snapshots are reported */
+  observability?: NewioObservability;
   idleMs?: number;
   permissionMs?: number;
 }
@@ -86,6 +89,8 @@ export class NewioDaemon {
     if (this.#cronTimer) clearInterval(this.#cronTimer);
     await Promise.all([...this.#runtimes.values()].map((runtime) => runtime.stop()));
     this.#runtimes.clear();
+    // After the agents: an interrupted turn still reports itself on the way out
+    await this.#options.observability?.close();
   }
 
   #queueReconcile(): Promise<void> {
@@ -125,6 +130,7 @@ export class NewioDaemon {
       api: this.#options.api,
       apiBase: this.#options.apiBase,
       log: this.#options.log,
+      observability: this.#options.observability,
       idleMs: this.#options.idleMs,
       permissionMs: this.#options.permissionMs,
     });

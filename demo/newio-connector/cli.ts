@@ -2,6 +2,7 @@
 import type { NewioAgent } from "../../backend/src/newio/contract.ts";
 import { BackendClient, DEFAULT_API, readDaemonToken } from "./backend-client.ts";
 import { NewioDaemon } from "./daemon.ts";
+import { createNewioObservability, observabilityEndpoint } from "./observability.ts";
 
 /**
  * The Newio connector, after Newio's `newio` CLI:
@@ -13,7 +14,8 @@ import { NewioDaemon } from "./daemon.ts";
  *
  * Talks to the backend at NEWIO_API (default http://127.0.0.1:3010/api/newio) with the daemon
  * token the backend wrote to ~/.newio-demo/daemon-token. Configure agents in the demo's Agents
- * panel (Runtime tab); this process runs them.
+ * panel (Runtime tab); this process runs them, and reports their turns and context windows to the
+ * same backend's observability (NEWIO_OBSERVABILITY_URL to send them elsewhere).
  */
 
 const USAGE = `usage:
@@ -35,6 +37,7 @@ async function main(argv: string[]): Promise<void> {
       api,
       apiBase: DEFAULT_API,
       log,
+      observability: createNewioObservability({ endpoint: observabilityEndpoint(DEFAULT_API) }),
       idleMs: process.env.NEWIO_IDLE_MS ? Number(process.env.NEWIO_IDLE_MS) : undefined,
       permissionMs: process.env.NEWIO_PERMISSION_MS
         ? Number(process.env.NEWIO_PERMISSION_MS)

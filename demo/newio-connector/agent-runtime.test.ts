@@ -14,6 +14,7 @@ import type {
 } from "../../backend/src/newio/contract.ts";
 import { AgentRuntime } from "./agent-runtime.ts";
 import type { BackendClient } from "./backend-client.ts";
+import type { NewioObservability, NewioSnapshot, NewioTurn } from "./observability.ts";
 
 const OWNER = "owner-1";
 
@@ -224,7 +225,22 @@ function fakeAgent() {
         await say("Hello ");
         await say("there.");
       }
-      return { stopReason: "end_turn" };
+      // Twice, as claude-agent-acp does: the repeat is not a second snapshot
+      for (let i = 0; i < 2; i++) {
+        await connection?.sessionUpdate({
+          sessionId,
+          update: {
+            sessionUpdate: "usage_update",
+            used: 1000 * prompts.length,
+            size: 200_000,
+            cost: { amount: 0.01 * prompts.length, currency: "USD" },
+          },
+        });
+      }
+      return {
+        stopReason: "end_turn",
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      };
     },
   };
   connection = new AgentSideConnection(() => agent, {
@@ -251,15 +267,23 @@ afterEach(async () => {
 function start(options: { showToolCalls?: boolean; permissionMs?: number } = {}) {
   const backend = fakeApi(options);
   const agent = fakeAgent();
+  const turns: NewioTurn[] = [];
+  const snapshots: NewioSnapshot[] = [];
+  const observability: NewioObservability = {
+    turn: (turn) => void turns.push(turn),
+    context: (snapshot) => void snapshots.push(snapshot),
+    close: async () => {},
+  };
   const runtime = new AgentRuntime(agentAccount, {
     api: backend.api,
     apiBase: "http://test/api/newio",
     log: () => {},
+    observability,
     permissionMs: options.permissionMs,
     connect: () => ({ stream: agent.stream, kill: vi.fn() }),
   });
   runtimes.push(runtime);
-  return { runtime, ...backend, agent };
+  return { runtime, ...backend, agent, turns, snapshots };
 }
 
 describe("AgentRuntime", () => {
@@ -329,6 +353,47 @@ describe("AgentRuntime", () => {
     expect(
       patched.some((p) => (p.body as { meta?: { status?: string } }).meta?.status === "expired"),
     ).toBe(true);
+  });
+
+  test("each turn and each change of the window is reported to the observability", async () => {
+    const { runtime, posted, turns, snapshots } = start();
+    await runtime.start();
+    await until(() => turns.length === 1);
+    expect(turns[0]).toMatchObject({
+      sessionId: "s1",
+      routeKey: "hub",
+      model: "opus",
+      effort: null,
+      conversationId: "dm-owner",
+      events: 1,
+      toolCalls: 0,
+      stopReason: "end_turn",
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      error: null,
+    });
+    expect(turns[0]?.firstChunkAt).not.toBeNull();
+    // The agent sent the same usage_update twice
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]).toMatchObject({
+      sessionId: "s1",
+      routeKey: "hub",
+      turnId: turns[0]?.id,
+      usage: { used: 1000, size: 200_000, cost: { amount: 0.01, currency: "USD" } },
+    });
+
+    runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "please use a tool" });
+    await until(() => posted.some((p) => p.kind === "permission_request"));
+    const request = posted.find((p) => p.kind === "permission_request");
+    runtime.onMessageUpdated({
+      id: request?.id ?? "",
+      sender_id: agentAccount.id,
+      kind: "permission_request",
+      meta: { status: "answered", answer: "allow" },
+    } as unknown as NewioMessage);
+    await until(() => turns.length === 2);
+    expect(turns[1]).toMatchObject({ sessionId: "s1", conversationId: "g1", toolCalls: 1 });
+    expect(turns[1]?.id).not.toBe(turns[0]?.id);
+    expect(snapshots.map((s) => s.usage.used)).toEqual([1000, 2000]);
   });
 
   test("the owner switches the model of the session serving a conversation", async () => {
