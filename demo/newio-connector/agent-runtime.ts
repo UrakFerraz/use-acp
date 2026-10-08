@@ -40,6 +40,7 @@ import {
   type Settled,
   wantedChoices,
 } from "./choices.ts";
+import { sessionMeta, spawnEnv } from "./engines.ts";
 import { launchCommand } from "./launchers.ts";
 import type { NewioObservability, NewioScope } from "./observability.ts";
 import {
@@ -346,7 +347,12 @@ export class AgentRuntime {
   #spawn(): { stream: Stream; kill: () => void } {
     const runtime = this.agent.runtime;
     if (!runtime) throw new Error("No runtime configured");
-    const env = Object.keys(runtime.env).length > 0 ? { ...runtime.env } : { ...process.env };
+    const base = Object.keys(runtime.env).length > 0 ? { ...runtime.env } : { ...process.env };
+    // On top of whichever it is: what the program needs for the agent's sub-agent policy
+    const { env, skipped } = spawnEnv(runtime, base);
+    for (const name of skipped) {
+      this.#log(`${name} isn't a JSON object: the sub-agent setting wasn't added to it`);
+    }
     const command = launchCommand(runtime);
     let push: ((message: AnyMessage) => void) | null = null;
     let close: (() => void) | null = null;
@@ -482,6 +488,7 @@ export class AgentRuntime {
     const connection = this.#connection;
     const cwd = this.agent.runtime?.cwd;
     if (!connection || !cwd) throw new Error("The agent isn't running");
+    const meta = this.agent.runtime ? sessionMeta(this.agent.runtime) : undefined;
     if (session.acpSessionId && session.status !== "closed") return session.acpSessionId;
     session.status = "starting";
     this.#scheduleLive();
@@ -496,6 +503,7 @@ export class AgentRuntime {
           sessionId: stored.acp_session_id,
           cwd,
           mcpServers: this.#mcpFor(session.key),
+          ...(meta ? { _meta: meta } : {}),
         });
         session.loading = false;
         this.#absorb(session, loaded);
@@ -512,7 +520,11 @@ export class AgentRuntime {
       }
     }
 
-    const created = await connection.newSession({ cwd, mcpServers: this.#mcpFor(session.key) });
+    const created = await connection.newSession({
+      cwd,
+      mcpServers: this.#mcpFor(session.key),
+      ...(meta ? { _meta: meta } : {}),
+    });
     session.acpSessionId = created.sessionId;
     this.#byAcpId.set(created.sessionId, session);
     this.#absorb(session, created);

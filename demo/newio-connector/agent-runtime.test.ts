@@ -183,6 +183,8 @@ function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
   /** Every change with the session it was made in, and prompts in between, in order */
   const sets: Array<{ sessionId: string; configId: string; value: string }> = [];
   const events: string[] = [];
+  /** The `_meta` each session was opened with */
+  const metas: unknown[] = [];
   let sessions = 0;
   const state = new Map<string, { model: string; effort: string }>();
   const optionsOf = (sessionId: string): SessionConfigOption[] => {
@@ -198,13 +200,15 @@ function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
       agentCapabilities: { loadSession: !!options.load, sessionCapabilities: { close: {} } },
       agentInfo: { name: "fake-agent", version: "1.2.3" },
     }),
-    newSession: async () => {
+    newSession: async ({ _meta }) => {
+      metas.push(_meta);
       const sessionId = `s${++sessions}`;
       state.set(sessionId, { model: "opus", effort: "low" });
       return { sessionId, configOptions: optionsOf(sessionId) };
     },
     // Like Claude Code, a loaded session comes back on the program's own model and effort
-    loadSession: async ({ sessionId }) => {
+    loadSession: async ({ sessionId, _meta }) => {
+      metas.push(_meta);
       loads.push(sessionId);
       state.set(sessionId, { model: "opus", effort: "low" });
       return { configOptions: optionsOf(sessionId) };
@@ -297,7 +301,7 @@ function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
     writable: toClient.writable,
   });
   const stream: Stream = { readable: toClient.readable, writable: toAgent.writable };
-  return { stream, prompts, cancelled, closed, loads, configChanges, sets, events };
+  return { stream, prompts, cancelled, closed, loads, configChanges, sets, events, metas };
 }
 
 async function until(check: () => boolean, ms = 3000) {
@@ -712,6 +716,50 @@ describe("AgentRuntime", () => {
       runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
       await until(() => agent.prompts.length === 3);
       expect(agent.events.slice(-2)).toEqual(["model=sonnet", "prompt"]);
+    });
+  });
+
+  describe("the agent's sub-agent policy", () => {
+    const off = { claudeCode: { options: { disallowedTools: ["Agent"] } } };
+
+    test("an agent that decides by itself opens its sessions with nothing added", async () => {
+      const { runtime, posted, agent } = start();
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.metas).toEqual([undefined]);
+    });
+
+    test("a new session is opened with it, and so is each one after", async () => {
+      const { runtime, posted, agent } = start({
+        runtime: { session_mode: "isolated", subagents: "off" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "conv:a", replyTo: "a", text: "hi" });
+      await until(() => posted.length === 2);
+      expect(agent.metas).toEqual([off, off]);
+    });
+
+    test("a resumed session is loaded with it too", async () => {
+      const { runtime, posted, agent } = start({
+        load: true,
+        sessions: [stored({})],
+        runtime: { subagents: "off" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.loads).toEqual(["old"]);
+      expect(agent.metas).toEqual([off]);
+    });
+
+    test("a change reaches the sessions opened after it", async () => {
+      const { runtime, posted, agent } = start({ runtime: { session_mode: "isolated" } });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.agent = withRuntime({ session_mode: "isolated", subagents: "off" });
+      runtime.deliver({ routeKey: "conv:a", replyTo: "a", text: "hi" });
+      await until(() => posted.length === 2);
+      expect(agent.metas).toEqual([undefined, off]);
     });
   });
 });
