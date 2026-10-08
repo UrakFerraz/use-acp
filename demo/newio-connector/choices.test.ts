@@ -127,6 +127,29 @@ describe("reportedOptions", () => {
     });
   });
 
+  test("a shortlist keeps only its models, in its order, however many the program offers", () => {
+    const many = Array.from({ length: 400 }, (_, i): [string, string] => [`m${i}`, `M${i}`]);
+    const offered = [select("model", "model", "m7", many)];
+    expect(reportedOptions(null, offered, ["m300", "m7", "not-offered"])).toEqual({
+      models: [
+        { value: "m300", name: "M300" },
+        { value: "m7", name: "M7" },
+      ],
+      efforts: { m7: [] },
+    });
+  });
+
+  test("a shortlist the program offers none of leaves its own list, and its cap", () => {
+    expect(reportedOptions(null, options("claude-opus-5"), ["elsewhere/model"])?.models).toEqual([
+      { value: "claude-opus-5", name: "Opus 5" },
+      { value: "claude-sonnet-5", name: "Sonnet 5" },
+    ]);
+    const many = Array.from({ length: 301 }, (_, i): [string, string] => [`m${i}`, `M${i}`]);
+    expect(reportedOptions(null, [select("model", "model", "m0", many)], ["x"])?.models).toEqual(
+      [],
+    );
+  });
+
   test("a program with no model option reports nothing new", () => {
     const before = reportedOptions(null, options("claude-opus-5"));
     expect(reportedOptions(before, [])).toBe(before);

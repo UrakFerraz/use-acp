@@ -16,6 +16,7 @@ import {
 } from "@agentclientprotocol/sdk";
 import type {
   AgentControl,
+  AgentType,
   NewioActivity,
   NewioAgent,
   NewioConfigOptions,
@@ -35,6 +36,7 @@ import type { BackendClient } from "./backend-client.ts";
 import {
   choiceChange,
   effortOption,
+  MODEL_SHORTLIST,
   modelOption,
   reportedOptions,
   type Settled,
@@ -564,7 +566,11 @@ export class AgentRuntime {
       };
     }
     session.mode = session.modes?.current ?? null;
-    const reported = reportedOptions(this.#reported, session.configOptions);
+    const reported = reportedOptions(
+      this.#reported,
+      session.configOptions,
+      MODEL_SHORTLIST[this.#launched?.type as AgentType],
+    );
     if (JSON.stringify(reported) !== JSON.stringify(this.#reported)) {
       this.#reported = reported;
       void this.#reportOptions();
