@@ -173,8 +173,14 @@ const effortOption = (model: string, current: string): SessionConfigOption => ({
   options: (EFFORTS[model] ?? []).map((level) => ({ value: level, name: level })),
 });
 
+const MODES = [
+  { id: "default", name: "Manual" },
+  { id: "plan", name: "Plan" },
+  { id: "auto", name: "Auto" },
+];
+
 /** A scripted ACP agent on in-memory streams */
-function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
+function fakeAgent(options: { effort?: boolean; load?: boolean; modes?: boolean } = {}) {
   const prompts: string[] = [];
   const cancelled: string[] = [];
   const closed: string[] = [];
@@ -183,6 +189,9 @@ function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
   /** Every change with the session it was made in, and prompts in between, in order */
   const sets: Array<{ sessionId: string; configId: string; value: string }> = [];
   const events: string[] = [];
+  const modeSets: Array<{ sessionId: string; modeId: string }> = [];
+  const modesOf = () =>
+    options.modes ? { modes: { currentModeId: "default", availableModes: MODES } } : {};
   /** The `_meta` each session was opened with */
   const metas: unknown[] = [];
   let sessions = 0;
@@ -204,14 +213,19 @@ function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
       metas.push(_meta);
       const sessionId = `s${++sessions}`;
       state.set(sessionId, { model: "opus", effort: "low" });
-      return { sessionId, configOptions: optionsOf(sessionId) };
+      return { sessionId, configOptions: optionsOf(sessionId), ...modesOf() };
+    },
+    setSessionMode: async ({ sessionId, modeId }) => {
+      modeSets.push({ sessionId, modeId });
+      events.push(`mode=${modeId}`);
+      return {};
     },
     // Like Claude Code, a loaded session comes back on the program's own model and effort
     loadSession: async ({ sessionId, _meta }) => {
       metas.push(_meta);
       loads.push(sessionId);
       state.set(sessionId, { model: "opus", effort: "low" });
-      return { configOptions: optionsOf(sessionId) };
+      return { configOptions: optionsOf(sessionId), ...modesOf() };
     },
     authenticate: async () => ({}),
     setSessionConfigOption: async ({ sessionId, configId, value }) => {
@@ -244,6 +258,13 @@ function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
           sessionId,
           update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: chunk } },
         });
+      if (text.includes("leave plan")) {
+        // As Claude Code does when its plan is approved
+        await connection?.sessionUpdate({
+          sessionId,
+          update: { sessionUpdate: "current_mode_update", currentModeId: "default" },
+        });
+      }
       if (text.includes("use a tool")) {
         await say("Let me check.");
         await connection?.sessionUpdate({
@@ -301,7 +322,18 @@ function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
     writable: toClient.writable,
   });
   const stream: Stream = { readable: toClient.readable, writable: toAgent.writable };
-  return { stream, prompts, cancelled, closed, loads, configChanges, sets, events, metas };
+  return {
+    stream,
+    prompts,
+    cancelled,
+    closed,
+    loads,
+    configChanges,
+    sets,
+    events,
+    metas,
+    modeSets,
+  };
 }
 
 async function until(check: () => boolean, ms = 3000) {
@@ -334,6 +366,7 @@ function start(
     sessions?: Array<Record<string, unknown>>;
     effort?: boolean;
     load?: boolean;
+    modes?: boolean;
   } = {},
 ) {
   const backend = fakeApi(options);
@@ -367,6 +400,7 @@ const stored = (row: Record<string, unknown>) => ({
   mode: null,
   handoff_note: null,
   pick_model: null,
+  pick_mode: null,
   status: "open",
   ...row,
 });
@@ -760,6 +794,125 @@ describe("AgentRuntime", () => {
       runtime.deliver({ routeKey: "conv:a", replyTo: "a", text: "hi" });
       await until(() => posted.length === 2);
       expect(agent.metas).toEqual([undefined, off]);
+    });
+  });
+
+  describe("the agent's permission mode", () => {
+    const modeOf = (runtime: AgentRuntime) => runtime.liveState().sessions[0]?.mode?.current;
+
+    test("an agent without one is left in its program's own mode, and its modes are reported", async () => {
+      const { runtime, posted, patched, agent } = start({ modes: true });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.modeSets).toEqual([]);
+      const reports = patched
+        .map((p) => (p.body as { config_options?: { modes?: unknown } }).config_options)
+        .filter((options) => options !== undefined);
+      expect(reports).toHaveLength(1);
+      expect(reports[0]?.modes).toEqual([
+        { value: "default", name: "Manual" },
+        { value: "plan", name: "Plan" },
+        { value: "auto", name: "Auto" },
+      ]);
+    });
+
+    test("a session opens in it, before its first prompt", async () => {
+      const { runtime, posted, agent } = start({
+        modes: true,
+        runtime: { permission_mode: "plan" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.events).toEqual(["mode=plan", "prompt"]);
+      expect(modeOf(runtime)).toBe("plan");
+    });
+
+    test("a mode the agent moves to by itself is left alone", async () => {
+      const { runtime, posted, agent } = start({
+        modes: true,
+        runtime: { permission_mode: "plan" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "leave plan" });
+      await until(() => posted.length === 2);
+      expect(modeOf(runtime)).toBe("default");
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 3);
+      expect(agent.modeSets).toEqual([{ sessionId: "s1", modeId: "plan" }]);
+    });
+
+    test("a resumed session, and one opened after a rotation, open in it again", async () => {
+      const { runtime, posted, agent } = start({
+        modes: true,
+        load: true,
+        sessions: [stored({ mode: "auto" })],
+        runtime: { permission_mode: "plan" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      // The mode it was last in is not put back when the agent has one
+      expect(agent.modeSets).toEqual([{ sessionId: "old", modeId: "plan" }]);
+      await runtime.control({ action: "new_session", conversation_id: "dm-owner" });
+      await until(() => agent.closed.includes("old"));
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      expect(agent.modeSets.at(-1)).toEqual({ sessionId: "s1", modeId: "plan" });
+    });
+
+    test("without one, a resumed session returns to the mode it was last in, as before", async () => {
+      const { runtime, posted, agent } = start({
+        modes: true,
+        load: true,
+        sessions: [stored({ mode: "auto" })],
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.modeSets).toEqual([{ sessionId: "old", modeId: "auto" }]);
+    });
+
+    test("the mode picked for a conversation outranks the agent's, and is saved as a pick", async () => {
+      const { runtime, posted, puts, agent } = start({
+        modes: true,
+        runtime: { permission_mode: "plan" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      await runtime.control({ action: "set_mode", conversation_id: "dm-owner", value: "auto" });
+      expect(puts.at(-1)?.body).toMatchObject({ pick_mode: "auto", pick_model: null });
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      expect(agent.modeSets.map((set) => set.modeId)).toEqual(["plan", "auto"]);
+      expect(runtime.liveState().sessions[0]).toMatchObject({ pick_mode: "auto" });
+    });
+
+    test("changing the agent's mode drops the picks and reaches idle sessions at once", async () => {
+      const { runtime, posted, agent } = start({ modes: true });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      await runtime.control({ action: "set_mode", conversation_id: "dm-owner", value: "auto" });
+      // The model alone leaves the picked mode
+      runtime.agent = withRuntime({ model: "opus" });
+      expect(runtime.liveState().sessions[0]).toMatchObject({ pick_mode: "auto" });
+      runtime.agent = withRuntime({ model: "opus", permission_mode: "plan" });
+      await until(() => agent.modeSets.length === 2);
+      expect(agent.modeSets[1]).toEqual({ sessionId: "s1", modeId: "plan" });
+      expect(runtime.liveState().sessions[0]).toMatchObject({ pick_mode: null });
+    });
+
+    test("a mode the program doesn't offer is skipped, and said once", async () => {
+      const { runtime, posted, agent, logs } = start({
+        modes: true,
+        runtime: { permission_mode: "yolo" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      expect(agent.modeSets).toEqual([]);
+      expect(logs.filter((line) => line.includes('no permission mode like "yolo"'))).toHaveLength(
+        1,
+      );
     });
   });
 });

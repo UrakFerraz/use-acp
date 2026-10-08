@@ -4,6 +4,7 @@ import {
   choiceChange,
   effortOption,
   modelOption,
+  modeValue,
   reportedOptions,
   wantedChoices,
 } from "./choices.ts";
@@ -43,16 +44,22 @@ describe("wantedChoices", () => {
     expect(wantedChoices({ model: "opus", effort: "high" }, "sonnet")).toEqual({
       model: "sonnet",
       effort: "high",
+      mode: null,
     });
-    expect(wantedChoices({ model: "opus", effort: null }, null)).toEqual({
+    expect(wantedChoices({ model: "opus", effort: null }, null)).toMatchObject({
       model: "opus",
       effort: null,
     });
   });
 
+  test("a conversation's picked mode outranks the agent's permission mode", () => {
+    expect(wantedChoices({ permission_mode: "plan" }, null).mode).toBe("plan");
+    expect(wantedChoices({ permission_mode: "plan" }, null, "auto").mode).toBe("auto");
+  });
+
   test("nothing set wants nothing", () => {
-    expect(wantedChoices({}, null)).toEqual({ model: null, effort: null });
-    expect(wantedChoices(null, null)).toEqual({ model: null, effort: null });
+    expect(wantedChoices({}, null)).toEqual({ model: null, effort: null, mode: null });
+    expect(wantedChoices(null, null)).toEqual({ model: null, effort: null, mode: null });
   });
 });
 
@@ -99,7 +106,34 @@ describe("choiceChange", () => {
   });
 });
 
+describe("modeValue", () => {
+  const modes = [
+    { value: "default", name: "Manual" },
+    { value: "acceptEdits", name: "Accept edits" },
+  ];
+
+  test("finds a mode by its id, whatever the case, or by its name", () => {
+    expect(modeValue(modes, "acceptEdits")).toBe("acceptEdits");
+    expect(modeValue(modes, "acceptedits")).toBe("acceptEdits");
+    expect(modeValue(modes, "manual")).toBe("default");
+  });
+
+  test("finds nothing the program doesn't offer", () => {
+    expect(modeValue(modes, "plan")).toBeUndefined();
+    expect(modeValue([], "default")).toBeUndefined();
+  });
+});
+
 describe("reportedOptions", () => {
+  test("carries the session's permission modes, and keeps them when a session shows none", () => {
+    const modes = [{ value: "plan", name: "Plan" }];
+    const first = reportedOptions(null, options("claude-opus-5"), [], modes);
+    expect(first?.modes).toEqual(modes);
+    expect(reportedOptions(first, options("claude-sonnet-5"))?.modes).toEqual(modes);
+    // A program with modes and no model option still has them listed
+    expect(reportedOptions(null, [], [], modes)).toEqual({ models: [], efforts: {}, modes });
+  });
+
   const low = { value: "low", name: "Low" };
   const high = { value: "high", name: "High" };
 

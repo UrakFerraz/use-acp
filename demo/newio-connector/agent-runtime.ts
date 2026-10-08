@@ -38,6 +38,7 @@ import {
   effortOption,
   MODEL_SHORTLIST,
   modelOption,
+  modeValue,
   reportedOptions,
   type Settled,
   wantedChoices,
@@ -104,8 +105,10 @@ interface Session {
   mode: string | null;
   /** The model the owner picked for this session's conversation, which outranks the agent's */
   pick: string | null;
+  /** The permission mode the owner picked for it, which outranks the agent's too */
+  pickMode: string | null;
   /** What the wanted model and effort turned into here, so the same change isn't asked twice */
-  settled: { model: Settled | null; effort: Settled | null };
+  settled: { model: Settled | null; effort: Settled | null; mode: Settled | null };
   /** Changes of model and effort, one after the other */
   applying: Promise<void>;
   handoff: string | null;
@@ -174,6 +177,7 @@ export class AgentRuntime {
       mode: string | null;
       handoff_note: string | null;
       pick_model: string | null;
+      pick_mode: string | null;
     }
   >();
   /** The models and effort levels last reported to the backend, for the Runtime tab's lists */
@@ -203,11 +207,17 @@ export class AgentRuntime {
     this.#agent = next;
     const modelChanged = (before?.model ?? null) !== (next.runtime?.model ?? null);
     const effortChanged = (before?.effort ?? null) !== (next.runtime?.effort ?? null);
-    if (!modelChanged && !effortChanged) return;
+    const modeChanged =
+      (before?.permission_mode ?? null) !== (next.runtime?.permission_mode ?? null);
+    if (!modelChanged && !effortChanged && !modeChanged) return;
     if (modelChanged) {
       // The agent's model replaces the ones picked per conversation, as it did in the backend
       for (const session of this.#sessions.values()) session.pick = null;
       for (const stored of this.#persisted.values()) stored.pick_model = null;
+    }
+    if (modeChanged) {
+      for (const session of this.#sessions.values()) session.pickMode = null;
+      for (const stored of this.#persisted.values()) stored.pick_mode = null;
     }
     // A session in a turn takes the change when its next turn starts
     for (const session of this.#sessions.values()) {
@@ -312,11 +322,16 @@ export class AgentRuntime {
           mode: string | null;
           handoff_note: string | null;
           pick_model?: string | null;
+          pick_mode?: string | null;
           status: string;
         }>;
       }>(`/agents/${this.agent.id}/sessions`);
       for (const row of sessions) {
-        this.#persisted.set(row.route_key, { ...row, pick_model: row.pick_model ?? null });
+        this.#persisted.set(row.route_key, {
+          ...row,
+          pick_model: row.pick_model ?? null,
+          pick_mode: row.pick_mode ?? null,
+        });
       }
       this.#log(`running (${info?.name ?? "agent"} ${info?.version ?? ""})`);
       this.#scheduleLive();
@@ -473,7 +488,8 @@ export class AgentRuntime {
         model: null,
         mode: null,
         pick: this.#persisted.get(key)?.pick_model ?? null,
-        settled: { model: null, effort: null },
+        pickMode: this.#persisted.get(key)?.pick_mode ?? null,
+        settled: { model: null, effort: null, mode: null },
         applying: Promise.resolve(),
         handoff: this.#persisted.get(key)?.handoff_note ?? null,
         turn: null,
@@ -509,6 +525,7 @@ export class AgentRuntime {
         });
         session.loading = false;
         this.#absorb(session, loaded);
+        session.settled.mode = null;
         session.needsPreamble = false;
         session.status = "idle";
         this.#log(`resumed session ${session.key}`);
@@ -530,6 +547,8 @@ export class AgentRuntime {
     session.acpSessionId = created.sessionId;
     this.#byAcpId.set(created.sessionId, session);
     this.#absorb(session, created);
+    // A session opens in the agent's permission mode once; where it goes from there is its own
+    session.settled.mode = null;
     session.needsPreamble = true;
     session.status = "idle";
     this.#note(session, "session", "Opened a fresh session");
@@ -570,6 +589,7 @@ export class AgentRuntime {
       this.#reported,
       session.configOptions,
       MODEL_SHORTLIST[this.#launched?.type as AgentType],
+      session.modes?.options,
     );
     if (JSON.stringify(reported) !== JSON.stringify(this.#reported)) {
       this.#reported = reported;
@@ -604,7 +624,7 @@ export class AgentRuntime {
   }
 
   async #apply(session: Session): Promise<void> {
-    const wanted = wantedChoices(this.agent.runtime, session.pick);
+    const wanted = wantedChoices(this.agent.runtime, session.pick, session.pickMode);
     // The model first: programs build the effort levels from the model in use
     for (const kind of ["model", "effort"] as const) {
       const connection = this.#connection;
@@ -625,6 +645,16 @@ export class AgentRuntime {
       session.settled[kind] = { want, got: now?.currentValue ?? null };
       this.#scheduleLive();
     }
+    // The mode once per session and per change: agents move on by themselves (out of plan, say)
+    const mode = wanted.mode;
+    if (!mode || !session.acpSessionId || session.settled.mode?.want === mode) return;
+    const value = modeValue(session.modes?.options ?? [], mode);
+    session.settled.mode = { want: mode, got: value ?? null };
+    if (value === undefined) {
+      this.#log(`${session.key}: the agent offers no permission mode like "${mode}"`);
+    } else if (value !== session.mode) {
+      await this.#setMode(session, value, false);
+    }
   }
 
   /** Puts a resumed or re-created session back on the model and mode the owner chose */
@@ -633,10 +663,10 @@ export class AgentRuntime {
     stored: { model: string | null; mode: string | null },
   ): Promise<void> {
     // A model set for the agent or picked for the conversation is applied when the turn starts
-    const { model } = wantedChoices(this.agent.runtime, session.pick);
+    const { model, mode } = wantedChoices(this.agent.runtime, session.pick, session.pickMode);
     if (!model && stored.model && stored.model !== session.model)
       await this.#setModel(session, stored.model, false).catch(() => {});
-    if (stored.mode && stored.mode !== session.mode)
+    if (!mode && stored.mode && stored.mode !== session.mode)
       await this.#setMode(session, stored.mode, false).catch(() => {});
   }
 
@@ -650,7 +680,7 @@ export class AgentRuntime {
         mode: session.mode,
         handoff_note: session.handoff,
         // Only when the owner picked: a turn's save must not undo the backend clearing picks
-        ...(withPick ? { pick_model: session.pick } : {}),
+        ...(withPick ? { pick_model: session.pick, pick_mode: session.pickMode } : {}),
       })
       .catch((error: Error) => this.#log(`could not save session: ${error.message}`));
     this.#persisted.set(session.key, {
@@ -659,6 +689,7 @@ export class AgentRuntime {
       mode: session.mode,
       handoff_note: session.handoff,
       pick_model: session.pick,
+      pick_mode: session.pickMode,
     });
   }
 
@@ -1135,9 +1166,12 @@ export class AgentRuntime {
       case "set_mode":
         for (const session of await this.#targets(command.conversation_id)) {
           await this.#open(session).catch(() => {});
-          await this.#setMode(session, command.value, true).catch((error: Error) =>
+          session.pickMode = command.value;
+          session.settled.mode = { want: command.value, got: command.value };
+          await this.#setMode(session, command.value, false).catch((error: Error) =>
             this.#log(`set mode failed: ${error.message}`),
           );
+          if (session.acpSessionId) await this.#persist(session, "open", true);
         }
         return;
       default:
@@ -1200,6 +1234,7 @@ export class AgentRuntime {
           mode: session.mode,
           handoff_note: session.handoff,
           pick_model: session.pick,
+          pick_mode: session.pickMode,
         });
         await this.#persist(session, "closed");
         this.#log(`rotated ${session.key}`);
@@ -1299,6 +1334,7 @@ export class AgentRuntime {
         model: model ? { current: session.model, options: flattenOptions(model) } : null,
         effort: effort ? { current: effort.currentValue, options: flattenOptions(effort) } : null,
         pick: session.pick,
+        pick_mode: session.pickMode,
         mode: session.modes,
         commands: session.commands,
         last_activity_at: new Date(session.lastActivity).toISOString(),
