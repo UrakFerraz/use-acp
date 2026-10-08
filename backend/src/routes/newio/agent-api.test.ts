@@ -137,6 +137,66 @@ describe.skipIf(!DATABASE_URL)(
       });
     });
 
+    test("the daemon reports what an agent's program offers, until the program changes", async () => {
+      const { owner, agent } = await setup("opts");
+      const options = {
+        models: [{ value: "opus", name: "Opus" }],
+        efforts: { opus: [{ value: "high", name: "High" }] },
+      };
+      const runtime = async () =>
+        (await call<{ agent: NewioAgent }>(as(owner), "GET", `/agents/${agent.id}`)).body.agent
+          .runtime;
+      await call(daemon, "PATCH", `/daemon/agents/${agent.id}/runtime`, {
+        status: "running",
+        config_options: options,
+      });
+      // A state report without them leaves them alone
+      await call(daemon, "PATCH", `/daemon/agents/${agent.id}/runtime`, { status: "running" });
+      expect((await runtime())?.config_options).toEqual(options);
+
+      const save = { type: "claude-code", cwd: "/tmp", model: "opus" };
+      await call(as(owner), "PUT", `/agents/${agent.id}/runtime`, save);
+      expect((await runtime())?.config_options).toEqual(options);
+      await call(as(owner), "PUT", `/agents/${agent.id}/runtime`, { ...save, type: "codex" });
+      expect(await runtime()).toMatchObject({ type: "codex", config_options: null });
+    });
+
+    test("a session's picked model is kept apart from the one it runs on, and the agent's model replaces it", async () => {
+      const { owner, agent } = await setup("pick");
+      const other = await setup("pick2");
+      const put = (id: string, body: Record<string, unknown>) =>
+        call(daemon, "PUT", `/daemon/agents/${id}/sessions/hub`, { kind: "hub", ...body });
+      const row = async (id: string) =>
+        (
+          await call<{ sessions: Array<Record<string, unknown>> }>(
+            daemon,
+            "GET",
+            `/daemon/agents/${id}/sessions`,
+          )
+        ).body.sessions[0];
+      const save = (extra: Record<string, unknown>) =>
+        call(as(owner), "PUT", `/agents/${agent.id}/runtime`, {
+          type: "claude-code",
+          cwd: "/tmp",
+          ...extra,
+        });
+
+      await put(agent.id, { acp_session_id: "s1", model: "sonnet", pick_model: "opus" });
+      await put(other.agent.id, { acp_session_id: "s2", pick_model: "opus" });
+      // A turn's save doesn't carry the pick, and leaves it alone
+      await put(agent.id, { acp_session_id: "s1", model: "haiku" });
+      expect(await row(agent.id)).toMatchObject({ model: "haiku", pick_model: "opus" });
+
+      await save({ effort: "high" });
+      expect(await row(agent.id)).toMatchObject({ pick_model: "opus" });
+      await save({ model: "sonnet" });
+      expect(await row(agent.id)).toMatchObject({ model: "haiku", pick_model: null });
+      expect(await row(other.agent.id)).toMatchObject({ pick_model: "opus" });
+
+      await put(other.agent.id, { acp_session_id: "s2", pick_model: null });
+      expect(await row(other.agent.id)).toMatchObject({ pick_model: null });
+    });
+
     test("an agent token only works until a new one is minted", async () => {
       const { agent, tool } = await setup("tok");
       const old = tool("hub");

@@ -150,6 +150,13 @@ export interface NewioAgentInfo {
   capabilities?: Record<string, unknown>;
 }
 
+/** The models and effort levels an agent's program last offered, for the Runtime tab's lists */
+export interface NewioConfigOptions {
+  models: NewioOption[];
+  /** Effort levels by model value: programs build the list from the model in use */
+  efforts: Record<string, NewioOption[]>;
+}
+
 /** How the connector launches an agent: Newio's `newio agent add/update/env`, as a form */
 export interface NewioRuntime {
   type: AgentType;
@@ -159,6 +166,12 @@ export interface NewioRuntime {
   cwd: string;
   session_mode: SessionMode;
   env: Record<string, string>;
+  /** The model every session of the agent runs on; unset leaves each session on its own */
+  model?: string | null;
+  /** The reasoning effort every session runs on; unset leaves the program's own */
+  effort?: string | null;
+  /** What the program last offered, as the connector reported it */
+  config_options?: NewioConfigOptions | null;
   desired_state: "running" | "stopped";
   /** What the connector last said: stopped, starting, running, error */
   status: string;

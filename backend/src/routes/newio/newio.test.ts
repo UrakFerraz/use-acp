@@ -447,6 +447,36 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     expect(after.body.agent.runtime?.desired_state).toBe("running");
   });
 
+  test("agents: a model and effort are saved with the runtime, and a save without them keeps them", async () => {
+    const moe = await human("moe");
+    const { body } = await call<{ agent: NewioAgent }>(moe, "POST", "/agents", {
+      username: "agent_moe",
+      display_name: "Moe's Agent",
+    });
+    const route = `/agents/${body.agent.id}/runtime`;
+    const runtime = { type: "claude-code", cwd: "/tmp/agent" };
+    const save = (extra: Record<string, unknown>) =>
+      call<{ agent: NewioAgent }>(moe, "PUT", route, { ...runtime, ...extra });
+
+    expect((await save({})).body.agent.runtime).toMatchObject({
+      model: null,
+      effort: null,
+      config_options: null,
+    });
+    expect((await save({ model: "opus", effort: "high" })).body.agent.runtime).toMatchObject({
+      model: "opus",
+      effort: "high",
+    });
+    // A client that doesn't know the fields leaves them out
+    expect((await save({})).body.agent.runtime).toMatchObject({ model: "opus", effort: "high" });
+    expect((await save({ model: null })).body.agent.runtime).toMatchObject({
+      model: null,
+      effort: "high",
+    });
+    expect((await save({ model: "" })).status).toBe(400);
+    expect((await save({ effort: "x".repeat(201) })).status).toBe(400);
+  });
+
   test("agents: the owner edits global memory within the limits", async () => {
     const yan = await human("yan");
     const { body } = await call<{ agent: NewioAgent }>(yan, "POST", "/agents", {

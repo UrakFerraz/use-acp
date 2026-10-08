@@ -39,10 +39,19 @@ export function requireDaemon(token: () => string): RequestHandler {
   };
 }
 
+const optionSchema = z.object({ value: z.string().max(300), name: z.string().max(300) });
+
 const stateSchema = z.object({
   status: z.enum(["stopped", "starting", "running", "error"]),
   detail: z.string().max(4000).nullable().optional(),
   agent_info: z.record(z.string(), z.unknown()).nullable().optional(),
+  config_options: z
+    .object({
+      models: z.array(optionSchema).max(500),
+      efforts: z.record(z.string().max(300), z.array(optionSchema).max(50)),
+    })
+    .nullable()
+    .optional(),
 });
 
 const messageSchema = z.object({
@@ -79,6 +88,8 @@ const sessionSchema = z.object({
   model: z.string().nullable().optional(),
   mode: z.string().nullable().optional(),
   handoff_note: z.string().max(20_000).nullable().optional(),
+  // Left out means unchanged; null clears
+  pick_model: z.string().max(200).nullable().optional(),
 });
 
 /** The rows behind every agent the connector should know about, with owner and runtime */
@@ -134,7 +145,9 @@ export function daemonRouter({ db, bus, live, activity, daemonToken }: NewioCont
     const agent = await agentOf(param(req.params.id));
     await db.query(
       `UPDATE newio_agent_runtimes SET status = $2, detail = $3,
-         agent_info = CASE WHEN $4::boolean THEN $5::jsonb ELSE agent_info END, updated_at = now()
+         agent_info = CASE WHEN $4::boolean THEN $5::jsonb ELSE agent_info END,
+         config_options = CASE WHEN $6::boolean THEN $7::jsonb ELSE config_options END,
+         updated_at = now()
        WHERE agent_id = $1`,
       [
         agent.id,
@@ -142,6 +155,8 @@ export function daemonRouter({ db, bus, live, activity, daemonToken }: NewioCont
         body.detail ?? null,
         body.agent_info !== undefined,
         body.agent_info ? JSON.stringify(body.agent_info) : null,
+        body.config_options !== undefined,
+        body.config_options ? JSON.stringify(body.config_options) : null,
       ],
     );
     if (body.status === "stopped" || body.status === "error") {
@@ -263,12 +278,14 @@ export function daemonRouter({ db, bus, live, activity, daemonToken }: NewioCont
   router.put("/agents/:id/sessions/:routeKey", async (req, res) => {
     const body = sessionSchema.parse(req.body);
     await db.query(
-      `INSERT INTO newio_sessions (agent_id, route_key, acp_session_id, kind, status, model, mode, handoff_note)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO newio_sessions
+         (agent_id, route_key, acp_session_id, kind, status, model, mode, handoff_note, pick_model)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (agent_id, route_key) DO UPDATE SET
          acp_session_id = EXCLUDED.acp_session_id, kind = EXCLUDED.kind, status = EXCLUDED.status,
          model = COALESCE(EXCLUDED.model, newio_sessions.model),
          mode = COALESCE(EXCLUDED.mode, newio_sessions.mode),
+         pick_model = CASE WHEN $10::boolean THEN EXCLUDED.pick_model ELSE newio_sessions.pick_model END,
          handoff_note = EXCLUDED.handoff_note, last_activity_at = now()`,
       [
         param(req.params.id),
@@ -279,6 +296,8 @@ export function daemonRouter({ db, bus, live, activity, daemonToken }: NewioCont
         body.model ?? null,
         body.mode ?? null,
         body.handoff_note ?? null,
+        body.pick_model ?? null,
+        body.pick_model !== undefined,
       ],
     );
     res.json({ ok: true });

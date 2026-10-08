@@ -54,6 +54,9 @@ const runtimeSchema = z
     cwd: z.string().trim().min(1).max(4000),
     session_mode: z.enum(["shared", "isolated", "chat-shared"]).default("chat-shared"),
     env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(32_000)).default({}),
+    // Left out means unchanged; null clears
+    model: z.string().trim().min(1).max(200).nullable().optional(),
+    effort: z.string().trim().min(1).max(200).nullable().optional(),
   })
   .refine((runtime) => runtime.type !== "custom" || !!runtime.command, {
     message: "A custom agent needs a command",
@@ -83,6 +86,9 @@ function toRuntime(row: Record<string, unknown>): NewioRuntime {
     cwd: String(row.cwd),
     session_mode: row.session_mode as NewioRuntime["session_mode"],
     env: (row.env as Record<string, string> | null) ?? {},
+    model: (row.model as string | null) ?? null,
+    effort: (row.effort as string | null) ?? null,
+    config_options: (row.config_options as NewioRuntime["config_options"]) ?? null,
     desired_state: row.desired_state as NewioRuntime["desired_state"],
     status: String(row.status),
     detail: (row.detail as string | null) ?? null,
@@ -356,12 +362,20 @@ export function agentsRouter(context: NewioContext): Router {
   router.put("/agents/:id/runtime", async (req, res) => {
     const body = runtimeSchema.parse(req.body);
     const agent = await ownedAgent(db, me(res), param(req.params.id));
+    const before = agent.runtime;
+    const model = body.model === undefined ? (before?.model ?? null) : body.model;
+    const effort = body.effort === undefined ? (before?.effort ?? null) : body.effort;
+    // Another program offers other models: what the last one reported no longer applies
+    const sameProgram = before?.type === body.type && before?.command === body.command;
     await db.query(
-      `INSERT INTO newio_agent_runtimes (agent_id, type, command, args, cwd, session_mode, env)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO newio_agent_runtimes
+         (agent_id, type, command, args, cwd, session_mode, env, model, effort)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (agent_id) DO UPDATE SET
          type = EXCLUDED.type, command = EXCLUDED.command, args = EXCLUDED.args,
          cwd = EXCLUDED.cwd, session_mode = EXCLUDED.session_mode, env = EXCLUDED.env,
+         model = EXCLUDED.model, effort = EXCLUDED.effort,
+         config_options = CASE WHEN $10::boolean THEN newio_agent_runtimes.config_options END,
          updated_at = now()`,
       [
         agent.id,
@@ -371,8 +385,15 @@ export function agentsRouter(context: NewioContext): Router {
         body.cwd,
         body.session_mode,
         JSON.stringify(body.env),
+        model,
+        effort,
+        sameProgram,
       ],
     );
+    // The agent's model replaces the ones picked for its conversations
+    if (model !== (before?.model ?? null)) {
+      await db.query("UPDATE newio_sessions SET pick_model = NULL WHERE agent_id = $1", [agent.id]);
+    }
     await announce(agent, "runtime.updated");
     res.json({ agent: await ownedAgent(db, me(res), agent.id) });
   });
