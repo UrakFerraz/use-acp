@@ -18,6 +18,7 @@ import type {
   AgentControl,
   NewioActivity,
   NewioAgent,
+  NewioConfigOptions,
   NewioConversation,
   NewioLiveSession,
   NewioLiveState,
@@ -31,6 +32,14 @@ import { contextKey } from "../../src/observability.ts";
 import { spawnAgent } from "../hub/spawn.ts";
 import { findConfigOption } from "../teams-acp/session-config.ts";
 import type { BackendClient } from "./backend-client.ts";
+import {
+  choiceChange,
+  effortOption,
+  modelOption,
+  reportedOptions,
+  type Settled,
+  wantedChoices,
+} from "./choices.ts";
 import { launchCommand } from "./launchers.ts";
 import type { NewioObservability, NewioScope } from "./observability.ts";
 import {
@@ -90,6 +99,12 @@ interface Session {
   commands: string[];
   model: string | null;
   mode: string | null;
+  /** The model the owner picked for this session's conversation, which outranks the agent's */
+  pick: string | null;
+  /** What the wanted model and effort turned into here, so the same change isn't asked twice */
+  settled: { model: Settled | null; effort: Settled | null };
+  /** Changes of model and effort, one after the other */
+  applying: Promise<void>;
   handoff: string | null;
   turn: Turn | null;
   idle: ReturnType<typeof setTimeout> | null;
@@ -141,7 +156,7 @@ function firstIPv4(): string | null {
  * only, its thoughts, tool calls and permission requests.
  */
 export class AgentRuntime {
-  agent: NewioAgent;
+  #agent: NewioAgent;
   readonly #options: RuntimeOptions;
   #connection: ClientSideConnection | null = null;
   #kill: (() => void) | null = null;
@@ -155,8 +170,13 @@ export class AgentRuntime {
       model: string | null;
       mode: string | null;
       handoff_note: string | null;
+      pick_model: string | null;
     }
   >();
+  /** The models and effort levels last reported to the backend, for the Runtime tab's lists */
+  #reported: NewioConfigOptions | null = null;
+  /** The program this process is: what it offers says nothing about another one */
+  #launched: { type: string; command: string | null } | null = null;
   #permissions = new Map<string, (answer: string | null) => void>();
   #liveTimer: ReturnType<typeof setTimeout> | null = null;
   #stderr = "";
@@ -166,8 +186,30 @@ export class AgentRuntime {
   #ownerDm: string | null = null;
 
   constructor(agent: NewioAgent, options: RuntimeOptions) {
-    this.agent = agent;
+    this.#agent = agent;
     this.#options = options;
+  }
+
+  get agent(): NewioAgent {
+    return this.#agent;
+  }
+
+  /** The connector hands the agent over again whenever its account or runtime changed */
+  set agent(next: NewioAgent) {
+    const before = this.#agent.runtime;
+    this.#agent = next;
+    const modelChanged = (before?.model ?? null) !== (next.runtime?.model ?? null);
+    const effortChanged = (before?.effort ?? null) !== (next.runtime?.effort ?? null);
+    if (!modelChanged && !effortChanged) return;
+    if (modelChanged) {
+      // The agent's model replaces the ones picked per conversation, as it did in the backend
+      for (const session of this.#sessions.values()) session.pick = null;
+      for (const stored of this.#persisted.values()) stored.pick_model = null;
+    }
+    // A session in a turn takes the change when its next turn starts
+    for (const session of this.#sessions.values()) {
+      if (session.acpSessionId && !session.busy) void this.#applyChoices(session);
+    }
   }
 
   get status() {
@@ -211,6 +253,8 @@ export class AgentRuntime {
     if (!runtime) throw new Error("No runtime configured");
     this.#stopping = false;
     this.#stderr = "";
+    this.#reported = runtime.config_options ?? null;
+    this.#launched = { type: runtime.type, command: runtime.command };
     await this.#report("starting", `Launching ${this.#describeLaunch()}`);
     try {
       const { token } = await this.#options.api.post<{ token: string }>(
@@ -264,10 +308,13 @@ export class AgentRuntime {
           model: string | null;
           mode: string | null;
           handoff_note: string | null;
+          pick_model?: string | null;
           status: string;
         }>;
       }>(`/agents/${this.agent.id}/sessions`);
-      for (const row of sessions) this.#persisted.set(row.route_key, row);
+      for (const row of sessions) {
+        this.#persisted.set(row.route_key, { ...row, pick_model: row.pick_model ?? null });
+      }
       this.#log(`running (${info?.name ?? "agent"} ${info?.version ?? ""})`);
       this.#scheduleLive();
       await this.#greet();
@@ -417,6 +464,9 @@ export class AgentRuntime {
         commands: [],
         model: null,
         mode: null,
+        pick: this.#persisted.get(key)?.pick_model ?? null,
+        settled: { model: null, effort: null },
+        applying: Promise.resolve(),
         handoff: this.#persisted.get(key)?.handoff_note ?? null,
         turn: null,
         idle: null,
@@ -502,6 +552,61 @@ export class AgentRuntime {
       };
     }
     session.mode = session.modes?.current ?? null;
+    const reported = reportedOptions(this.#reported, session.configOptions);
+    if (JSON.stringify(reported) !== JSON.stringify(this.#reported)) {
+      this.#reported = reported;
+      void this.#reportOptions();
+    }
+  }
+
+  /** Tells the backend which models and effort levels the program offers */
+  async #reportOptions(): Promise<void> {
+    const runtime = this.agent.runtime;
+    const launched = this.#launched;
+    if (this.#status !== "running" || !runtime || !launched) return;
+    // The owner saved another program since: these lists aren't its
+    if (runtime.type !== launched.type || runtime.command !== launched.command) return;
+    await this.#options.api
+      .patch(`/agents/${this.agent.id}/runtime`, {
+        status: this.#status,
+        detail: null,
+        config_options: this.#reported,
+      })
+      .catch((error: Error) => this.#log(`could not report options: ${error.message}`));
+  }
+
+  /** Puts a session on the model and effort it should run on; nothing is sent when it is there */
+  #applyChoices(session: Session): Promise<void> {
+    session.applying = session.applying
+      .then(() => this.#apply(session))
+      .catch((error: Error) => {
+        this.#log(`couldn't set the model or effort of ${session.key}: ${error.message}`);
+      });
+    return session.applying;
+  }
+
+  async #apply(session: Session): Promise<void> {
+    const wanted = wantedChoices(this.agent.runtime, session.pick);
+    // The model first: programs build the effort levels from the model in use
+    for (const kind of ["model", "effort"] as const) {
+      const connection = this.#connection;
+      const sessionId = session.acpSessionId;
+      const want = wanted[kind];
+      if (!connection || !sessionId || !want) continue;
+      const option = (kind === "model" ? modelOption : effortOption)(session.configOptions);
+      const { change, missing } = choiceChange(option, want, session.settled[kind]);
+      if (missing) {
+        this.#log(`${session.key}: the agent offers no ${kind} like "${want}"`);
+        session.settled[kind] = { want, got: option?.currentValue ?? null };
+      }
+      if (!change) continue;
+      const response = await connection.setSessionConfigOption({ sessionId, ...change });
+      session.configOptions = response.configOptions;
+      this.#syncChoices(session);
+      const now = (kind === "model" ? modelOption : effortOption)(session.configOptions);
+      session.settled[kind] = { want, got: now?.currentValue ?? null };
+      this.#scheduleLive();
+    }
   }
 
   /** Puts a resumed or re-created session back on the model and mode the owner chose */
@@ -509,13 +614,15 @@ export class AgentRuntime {
     session: Session,
     stored: { model: string | null; mode: string | null },
   ): Promise<void> {
-    if (stored.model && stored.model !== session.model)
+    // A model set for the agent or picked for the conversation is applied when the turn starts
+    const { model } = wantedChoices(this.agent.runtime, session.pick);
+    if (!model && stored.model && stored.model !== session.model)
       await this.#setModel(session, stored.model, false).catch(() => {});
     if (stored.mode && stored.mode !== session.mode)
       await this.#setMode(session, stored.mode, false).catch(() => {});
   }
 
-  async #persist(session: Session, status: "open" | "closed"): Promise<void> {
+  async #persist(session: Session, status: "open" | "closed", withPick = false): Promise<void> {
     await this.#options.api
       .put(`/agents/${this.agent.id}/sessions/${encodeURIComponent(session.key)}`, {
         acp_session_id: session.acpSessionId,
@@ -524,6 +631,8 @@ export class AgentRuntime {
         model: session.model,
         mode: session.mode,
         handoff_note: session.handoff,
+        // Only when the owner picked: a turn's save must not undo the backend clearing picks
+        ...(withPick ? { pick_model: session.pick } : {}),
       })
       .catch((error: Error) => this.#log(`could not save session: ${error.message}`));
     this.#persisted.set(session.key, {
@@ -531,6 +640,7 @@ export class AgentRuntime {
       model: session.model,
       mode: session.mode,
       handoff_note: session.handoff,
+      pick_model: session.pick,
     });
   }
 
@@ -581,6 +691,7 @@ export class AgentRuntime {
       session.status = "closed";
       return;
     }
+    await this.#applyChoices(session);
     const conversation = first.replyTo ? await this.#conversation(first.replyTo) : null;
     session.turn = {
       id: randomUUID(),
@@ -995,9 +1106,12 @@ export class AgentRuntime {
       case "set_model":
         for (const session of await this.#targets(command.conversation_id)) {
           await this.#open(session).catch(() => {});
-          await this.#setModel(session, command.value, true).catch((error: Error) =>
+          // The owner's pick for this conversation, which outranks the agent's own model
+          session.pick = command.value;
+          await this.#setModel(session, command.value, false).catch((error: Error) =>
             this.#log(`set model failed: ${error.message}`),
           );
+          if (session.acpSessionId) await this.#persist(session, "open", true);
         }
         return;
       case "set_mode":
@@ -1067,6 +1181,7 @@ export class AgentRuntime {
           model: session.model,
           mode: session.mode,
           handoff_note: session.handoff,
+          pick_model: session.pick,
         });
         await this.#persist(session, "closed");
         this.#log(`rotated ${session.key}`);
@@ -1155,6 +1270,7 @@ export class AgentRuntime {
   liveState(): NewioLiveState {
     const sessions: NewioLiveSession[] = [...this.#sessions.values()].map((session) => {
       const model = findConfigOption(session.configOptions, "model", "model");
+      const effort = effortOption(session.configOptions);
       return {
         route_key: session.key,
         kind: sessionKind(session.key),
@@ -1163,6 +1279,8 @@ export class AgentRuntime {
         context: session.context,
         queued: session.queue.length,
         model: model ? { current: session.model, options: flattenOptions(model) } : null,
+        effort: effort ? { current: effort.currentValue, options: flattenOptions(effort) } : null,
+        pick: session.pick,
         mode: session.modes,
         commands: session.commands,
         last_activity_at: new Date(session.lastActivity).toISOString(),

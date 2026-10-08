@@ -16,7 +16,7 @@ import { effortChoices, modelChoices, NOT_SET } from "@/lib/newio/runtime-choice
 import { cn } from "@/lib/utils";
 import { DEFAULT_FOLDER } from "@/lib/workspace-folder";
 import type { AgentType, NewioAgent, SessionMode } from "../../../../backend/src/newio/contract.ts";
-import { useNewioClient } from "../newio-context";
+import { useNewio, useNewioClient } from "../newio-context";
 
 interface Draft {
   type: AgentType;
@@ -51,6 +51,7 @@ function draftOf(agent: NewioAgent): Draft {
  */
 export function RuntimeTab({ agent }: { agent: NewioAgent }) {
   const client = useNewioClient();
+  const live = useNewio((state) => state.agentLive[agent.id]);
   const [draft, setDraft] = useState<Draft>(() => draftOf(agent));
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -296,6 +297,29 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
           </p>
         </div>
 
+        {live && live.sessions.length > 0 && (
+          <div className="space-y-1.5">
+            <Label>Sessions</Label>
+            <ul aria-label="Sessions" className="divide-y rounded-lg border text-sm">
+              {live.sessions.map((session) => (
+                <li key={session.route_key} className="flex items-center gap-3 px-3 py-2">
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                    {session.route_key}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {[session.model?.current, session.effort?.current]
+                      .filter(Boolean)
+                      .join(" · ") || "—"}
+                  </span>
+                  {session.pick && (
+                    <span className="text-xs text-muted-foreground">picked in conversation</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <Label>Environment</Label>
@@ -367,7 +391,8 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
           <Button type="submit">{saved ? "Saved" : "Save runtime"}</Button>
           {agent.runtime && running && (
             <span className="text-xs text-muted-foreground">
-              Changes apply on the agent's next start.
+              Model and effort reach each session at its next turn; other changes apply on the
+              agent's next start.
             </span>
           )}
         </div>

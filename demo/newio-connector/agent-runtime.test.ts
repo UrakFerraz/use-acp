@@ -11,6 +11,7 @@ import type {
   NewioAgent,
   NewioConversation,
   NewioMessage,
+  NewioRuntime,
 } from "../../backend/src/newio/contract.ts";
 import { AgentRuntime } from "./agent-runtime.ts";
 import type { BackendClient } from "./backend-client.ts";
@@ -98,7 +99,9 @@ function conversation(
 }
 
 /** A backend stand-in that answers the daemon routes and records what was posted */
-function fakeApi(options: { showToolCalls?: boolean } = {}) {
+function fakeApi(
+  options: { showToolCalls?: boolean; sessions?: Array<Record<string, unknown>> } = {},
+) {
   const posted: Array<{
     conversation_id: string;
     kind: string;
@@ -108,11 +111,12 @@ function fakeApi(options: { showToolCalls?: boolean } = {}) {
     id: string;
   }> = [];
   const patched: Array<{ route: string; body: unknown }> = [];
+  const puts: Array<{ route: string; body: Record<string, unknown> }> = [];
   const calls: string[] = [];
   const api = {
     get: async (route: string) => {
       calls.push(`GET ${route}`);
-      if (route.endsWith("/sessions")) return { sessions: [] };
+      if (route.endsWith("/sessions")) return { sessions: options.sessions ?? [] };
       if (route.endsWith("/context")) return { owner: null, memory: null };
       const match = /\/conversations\/(.+)$/.exec(route);
       if (match?.[1])
@@ -132,8 +136,9 @@ function fakeApi(options: { showToolCalls?: boolean } = {}) {
       }
       throw new Error(`unexpected POST ${route}`);
     },
-    put: async (route: string) => {
+    put: async (route: string, body: Record<string, unknown> = {}) => {
       calls.push(`PUT ${route}`);
+      puts.push({ route, body });
       return { ok: true };
     },
     patch: async (route: string, body: unknown) => {
@@ -141,7 +146,7 @@ function fakeApi(options: { showToolCalls?: boolean } = {}) {
       return { ok: true };
     },
   };
-  return { api: api as unknown as BackendClient, posted, patched, calls };
+  return { api: api as unknown as BackendClient, posted, patched, puts, calls };
 }
 
 const modelOption = (current: string): SessionConfigOption => ({
@@ -156,36 +161,80 @@ const modelOption = (current: string): SessionConfigOption => ({
   ],
 });
 
+/** The effort levels each model takes: as with Claude Code, they depend on the model */
+const EFFORTS: Record<string, string[]> = { opus: ["low", "high"], sonnet: ["low"] };
+
+const effortOption = (model: string, current: string): SessionConfigOption => ({
+  type: "select",
+  id: "effort",
+  name: "Effort",
+  category: "thought_level",
+  currentValue: current,
+  options: (EFFORTS[model] ?? []).map((level) => ({ value: level, name: level })),
+});
+
 /** A scripted ACP agent on in-memory streams */
-function fakeAgent() {
+function fakeAgent(options: { effort?: boolean; load?: boolean } = {}) {
   const prompts: string[] = [];
   const cancelled: string[] = [];
+  const closed: string[] = [];
+  const loads: string[] = [];
   const configChanges: Array<{ configId: string; value: string }> = [];
+  /** Every change with the session it was made in, and prompts in between, in order */
+  const sets: Array<{ sessionId: string; configId: string; value: string }> = [];
+  const events: string[] = [];
   let sessions = 0;
-  let model = "opus";
+  const state = new Map<string, { model: string; effort: string }>();
+  const optionsOf = (sessionId: string): SessionConfigOption[] => {
+    const { model, effort } = state.get(sessionId) ?? { model: "opus", effort: "low" };
+    return [modelOption(model), ...(options.effort ? [effortOption(model, effort)] : [])];
+  };
   const toAgent = new TransformStream<AnyMessage, AnyMessage>();
   const toClient = new TransformStream<AnyMessage, AnyMessage>();
   let connection: AgentSideConnection | null = null;
   const agent: Agent = {
     initialize: async () => ({
       protocolVersion: PROTOCOL_VERSION,
-      agentCapabilities: { loadSession: false, sessionCapabilities: { close: {} } },
+      agentCapabilities: { loadSession: !!options.load, sessionCapabilities: { close: {} } },
       agentInfo: { name: "fake-agent", version: "1.2.3" },
     }),
-    newSession: async () => ({ sessionId: `s${++sessions}`, configOptions: [modelOption(model)] }),
+    newSession: async () => {
+      const sessionId = `s${++sessions}`;
+      state.set(sessionId, { model: "opus", effort: "low" });
+      return { sessionId, configOptions: optionsOf(sessionId) };
+    },
+    // Like Claude Code, a loaded session comes back on the program's own model and effort
+    loadSession: async ({ sessionId }) => {
+      loads.push(sessionId);
+      state.set(sessionId, { model: "opus", effort: "low" });
+      return { configOptions: optionsOf(sessionId) };
+    },
     authenticate: async () => ({}),
-    setSessionConfigOption: async ({ configId, value }) => {
+    setSessionConfigOption: async ({ sessionId, configId, value }) => {
       configChanges.push({ configId, value: String(value) });
-      model = String(value);
-      return { configOptions: [modelOption(model)] };
+      sets.push({ sessionId, configId, value: String(value) });
+      events.push(`${configId}=${value}`);
+      const current = state.get(sessionId) ?? { model: "opus", effort: "low" };
+      if (configId === "model") {
+        const levels = EFFORTS[String(value)] ?? [];
+        const effort = levels.includes(current.effort) ? current.effort : (levels[0] ?? "");
+        state.set(sessionId, { model: String(value), effort });
+      } else {
+        state.set(sessionId, { ...current, effort: String(value) });
+      }
+      return { configOptions: optionsOf(sessionId) };
     },
     cancel: async ({ sessionId }) => {
       cancelled.push(sessionId);
     },
-    closeSession: async () => ({}),
+    closeSession: async ({ sessionId }) => {
+      closed.push(sessionId);
+      return {};
+    },
     prompt: async ({ sessionId, prompt }) => {
       const text = prompt.map((block) => (block.type === "text" ? block.text : "")).join("");
       prompts.push(text);
+      events.push("prompt");
       const say = (chunk: string) =>
         connection?.sessionUpdate({
           sessionId,
@@ -248,7 +297,7 @@ function fakeAgent() {
     writable: toClient.writable,
   });
   const stream: Stream = { readable: toClient.readable, writable: toAgent.writable };
-  return { stream, prompts, cancelled, configChanges };
+  return { stream, prompts, cancelled, closed, loads, configChanges, sets, events };
 }
 
 async function until(check: () => boolean, ms = 3000) {
@@ -264,9 +313,28 @@ afterEach(async () => {
   for (const runtime of runtimes.splice(0)) await runtime.stop();
 });
 
-function start(options: { showToolCalls?: boolean; permissionMs?: number } = {}) {
+/** The test agent with some of its runtime changed, as the owner saving the Runtime tab does */
+const withRuntime = (patch: Partial<NewioRuntime>): NewioAgent => ({
+  ...agentAccount,
+  runtime: { ...(agentAccount.runtime as NewioRuntime), ...patch },
+});
+
+function start(
+  options: {
+    showToolCalls?: boolean;
+    permissionMs?: number;
+    idleMs?: number;
+    /** What the owner set in the Runtime tab */
+    runtime?: Partial<NewioRuntime>;
+    /** The session rows the backend has for the agent */
+    sessions?: Array<Record<string, unknown>>;
+    effort?: boolean;
+    load?: boolean;
+  } = {},
+) {
   const backend = fakeApi(options);
-  const agent = fakeAgent();
+  const agent = fakeAgent(options);
+  const logs: string[] = [];
   const turns: NewioTurn[] = [];
   const snapshots: NewioSnapshot[] = [];
   const observability: NewioObservability = {
@@ -274,17 +342,30 @@ function start(options: { showToolCalls?: boolean; permissionMs?: number } = {})
     context: (snapshot) => void snapshots.push(snapshot),
     close: async () => {},
   };
-  const runtime = new AgentRuntime(agentAccount, {
+  const runtime = new AgentRuntime(withRuntime(options.runtime ?? {}), {
     api: backend.api,
     apiBase: "http://test/api/newio",
-    log: () => {},
+    log: (line) => void logs.push(line),
     observability,
     permissionMs: options.permissionMs,
+    idleMs: options.idleMs,
     connect: () => ({ stream: agent.stream, kill: vi.fn() }),
   });
   runtimes.push(runtime);
-  return { runtime, ...backend, agent, turns, snapshots };
+  return { runtime, ...backend, agent, turns, snapshots, logs };
 }
+
+/** A session row as the backend stores it */
+const stored = (row: Record<string, unknown>) => ({
+  route_key: "hub",
+  acp_session_id: "old",
+  model: null,
+  mode: null,
+  handoff_note: null,
+  pick_model: null,
+  status: "open",
+  ...row,
+});
 
 describe("AgentRuntime", () => {
   test("starts, reports who it is, and greets its owner in their DM", async () => {
@@ -404,5 +485,233 @@ describe("AgentRuntime", () => {
     expect(agent.configChanges).toEqual([{ configId: "model", value: "sonnet" }]);
     const hub = runtime.liveState().sessions.find((s) => s.route_key === "hub");
     expect(hub?.model).toMatchObject({ current: "sonnet" });
+  });
+
+  describe("the agent's model and effort", () => {
+    const optionReports = (patched: Array<{ body: unknown }>) =>
+      patched
+        .map((p) => (p.body as { config_options?: unknown }).config_options)
+        .filter((options) => options !== undefined);
+
+    test("an agent with neither set is left alone, and what its program offers is reported once", async () => {
+      const { runtime, posted, patched, agent } = start({ effort: true });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      expect(agent.sets).toEqual([]);
+      expect(optionReports(patched)).toEqual([
+        {
+          models: [
+            { value: "opus", name: "Opus" },
+            { value: "sonnet", name: "Sonnet" },
+          ],
+          efforts: {
+            opus: [
+              { value: "low", name: "low" },
+              { value: "high", name: "high" },
+            ],
+          },
+        },
+      ]);
+    });
+
+    test("a fresh session is put on them before its first prompt: the model, then the effort", async () => {
+      const { runtime, posted, agent, turns } = start({
+        effort: true,
+        runtime: { model: "opus", effort: "high" },
+      });
+      await runtime.start();
+      await until(() => turns.length === 1);
+      // Already on opus: only the effort had to change
+      expect(agent.events).toEqual(["effort=high", "prompt"]);
+      expect(turns[0]).toMatchObject({ model: "opus", effort: "high" });
+
+      runtime.agent = withRuntime({ model: "sonnet", effort: "low" });
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      expect(agent.events).toEqual(["effort=high", "prompt", "model=sonnet", "prompt"]);
+      expect(turns[1]).toMatchObject({ model: "sonnet", effort: "low" });
+      const hub = runtime.liveState().sessions.find((s) => s.route_key === "hub");
+      expect(hub).toMatchObject({
+        model: { current: "sonnet" },
+        effort: { current: "low", options: [{ value: "low", name: "low" }] },
+        pick: null,
+      });
+    });
+
+    test("the levels of each model seen are reported, and nothing again until they change", async () => {
+      const { runtime, posted, patched } = start({ effort: true, runtime: { model: "sonnet" } });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      const reports = optionReports(patched);
+      expect(reports).toHaveLength(2);
+      expect(reports[1]).toMatchObject({
+        efforts: {
+          opus: [
+            { value: "low", name: "low" },
+            { value: "high", name: "high" },
+          ],
+          sonnet: [{ value: "low", name: "low" }],
+        },
+      });
+    });
+
+    test("an effort the model doesn't take is skipped, and said once", async () => {
+      const { runtime, posted, agent, logs } = start({
+        effort: true,
+        runtime: { model: "sonnet", effort: "high" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      expect(agent.sets).toEqual([{ sessionId: "s1", configId: "model", value: "sonnet" }]);
+      expect(logs.filter((line) => line.includes('no effort like "high"'))).toHaveLength(1);
+    });
+
+    test("every session of the agent gets them, each in its own ACP session", async () => {
+      const { runtime, posted, agent } = start({
+        runtime: { session_mode: "isolated", model: "sonnet" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "conv:a", replyTo: "a", text: "hi" });
+      runtime.deliver({ routeKey: "conv:b", replyTo: "b", text: "hi" });
+      await until(() => posted.length === 3);
+      expect(agent.sets.map((set) => `${set.sessionId} ${set.configId}=${set.value}`)).toEqual(
+        expect.arrayContaining(["s1 model=sonnet", "s2 model=sonnet", "s3 model=sonnet"]),
+      );
+      expect(agent.sets).toHaveLength(3);
+    });
+
+    test("two agents in one conversation keep their own session and model", async () => {
+      const first = start({ runtime: { model: "sonnet" } });
+      const second = start({ runtime: { model: "opus" } });
+      await first.runtime.start();
+      await second.runtime.start();
+      first.runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      second.runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => first.posted.length === 2 && second.posted.length === 2);
+      expect(first.agent.sets).toEqual([{ sessionId: "s1", configId: "model", value: "sonnet" }]);
+      expect(second.agent.sets).toEqual([]);
+      expect(first.turns.map((turn) => turn.model)).toEqual(["sonnet", "sonnet"]);
+      expect(second.turns.map((turn) => turn.model)).toEqual(["opus", "opus"]);
+    });
+
+    test("a resumed session is put back on them", async () => {
+      const { runtime, posted, agent } = start({
+        effort: true,
+        load: true,
+        sessions: [stored({ model: "opus" })],
+        runtime: { model: "sonnet", effort: "low" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.loads).toEqual(["old"]);
+      expect(agent.sets).toEqual([{ sessionId: "old", configId: "model", value: "sonnet" }]);
+    });
+
+    test("without them, a resumed session returns to the model it last ran on, as before", async () => {
+      const { runtime, posted, agent } = start({
+        load: true,
+        sessions: [stored({ model: "sonnet" })],
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.sets).toEqual([{ sessionId: "old", configId: "model", value: "sonnet" }]);
+    });
+
+    test("with a model set, the one a session last ran on is not put back", async () => {
+      const { runtime, posted, agent } = start({
+        load: true,
+        sessions: [stored({ model: "sonnet" })],
+        runtime: { model: "opus" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.sets).toEqual([]);
+    });
+
+    test("a session opened after a rotation or an idle close gets them again", async () => {
+      const { runtime, posted, agent } = start({ runtime: { model: "sonnet" }, idleMs: 300 });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      await runtime.control({ action: "new_session", conversation_id: "dm-owner" });
+      await until(() => agent.closed.includes("s1"));
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      await until(() => agent.closed.includes("s2"));
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi again" });
+      await until(() => posted.length === 3);
+      expect(agent.sets.map((set) => `${set.sessionId} ${set.configId}=${set.value}`)).toEqual([
+        "s1 model=sonnet",
+        "s2 model=sonnet",
+        "s3 model=sonnet",
+      ]);
+    });
+
+    test("the model picked for a conversation outranks the agent's, and is saved as a pick", async () => {
+      const { runtime, posted, puts, agent } = start({ runtime: { model: "opus" } });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      await runtime.control({ action: "set_model", conversation_id: "dm-owner", value: "sonnet" });
+      expect(puts.at(-1)?.body).toMatchObject({ pick_model: "sonnet", acp_session_id: "s1" });
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => posted.length === 2);
+      // The next turn doesn't put the agent's model back, nor does its save touch the pick
+      expect(agent.sets).toEqual([{ sessionId: "s1", configId: "model", value: "sonnet" }]);
+      expect(puts.at(-1)?.body).not.toHaveProperty("pick_model");
+      expect(runtime.liveState().sessions[0]).toMatchObject({ pick: "sonnet" });
+    });
+
+    test("a pick the backend stored is applied when its session opens", async () => {
+      const { runtime, posted, agent } = start({
+        load: true,
+        sessions: [stored({ pick_model: "sonnet" })],
+        runtime: { model: "opus" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      expect(agent.sets).toEqual([{ sessionId: "old", configId: "model", value: "sonnet" }]);
+    });
+
+    test("changing the agent's model drops the picks and reaches idle sessions at once", async () => {
+      const { runtime, posted, agent } = start({ runtime: { effort: null } });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      await runtime.control({ action: "set_model", conversation_id: "dm-owner", value: "sonnet" });
+      // Effort alone leaves the pick
+      runtime.agent = withRuntime({ effort: "low" });
+      expect(runtime.liveState().sessions[0]).toMatchObject({ pick: "sonnet" });
+      runtime.agent = withRuntime({ effort: "low", model: "opus" });
+      await until(() => agent.sets.length === 2);
+      expect(agent.sets[1]).toEqual({ sessionId: "s1", configId: "model", value: "opus" });
+      expect(runtime.liveState().sessions[0]).toMatchObject({ pick: null });
+    });
+
+    test("a session in a turn keeps its model until the next turn starts", async () => {
+      const { runtime, posted, agent } = start();
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "please use a tool" });
+      await until(() => posted.some((p) => p.kind === "permission_request"));
+      runtime.agent = withRuntime({ model: "sonnet" });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(agent.sets).toEqual([]);
+      const request = posted.find((p) => p.kind === "permission_request");
+      runtime.onMessageUpdated({
+        id: request?.id ?? "",
+        sender_id: agentAccount.id,
+        kind: "permission_request",
+        meta: { status: "answered", answer: "allow" },
+      } as unknown as NewioMessage);
+      await until(() => posted.some((p) => p.body === "Done: 2 contacts."));
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "hi" });
+      await until(() => agent.prompts.length === 3);
+      expect(agent.events.slice(-2)).toEqual(["model=sonnet", "prompt"]);
+    });
   });
 });

@@ -223,6 +223,10 @@ export interface NewioLiveSession {
   context: { used: number; size: number } | null;
   queued: number;
   model: { current: string | null; options: NewioOption[] } | null;
+  /** The reasoning effort it runs on; null when its program offers none for the model */
+  effort?: { current: string | null; options: NewioOption[] } | null;
+  /** The model the owner picked for its conversation, which outranks the agent's own */
+  pick?: string | null;
   mode: { current: string | null; options: NewioOption[] } | null;
   /** Slash commands the agent offers, so the menu can enable Compact */
   commands: string[];

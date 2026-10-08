@@ -6,6 +6,8 @@ import { type NewioSource, NewioSync } from "@/lib/newio/store";
 import type {
   NewioAgent,
   NewioConfigOptions,
+  NewioLiveSession,
+  NewioLiveState,
   NewioRuntime,
 } from "../../../../backend/src/newio/contract.ts";
 import { NewioProvider } from "../newio-context";
@@ -62,10 +64,11 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(agent: NewioAgent) {
+async function render(agent: NewioAgent, live?: NewioLiveState) {
   const saveRuntime = vi.fn().mockResolvedValue({ agent });
   const client = { saveRuntime } as unknown as NewioClient;
   const sync = new NewioSync({ viewerId: "owner", readOnly: false } as NewioSource);
+  if (live) sync.store.setState({ agentLive: { [agent.id]: live } });
   await act(async () => {
     root.render(
       <NewioProvider sync={sync} client={client}>
@@ -167,5 +170,41 @@ describe("the Runtime tab's model and effort", () => {
       model: null,
       effort: null,
     });
+  });
+
+  test("show what each of the agent's sessions is running on", async () => {
+    const session = (patch: Partial<NewioLiveSession>): NewioLiveSession => ({
+      route_key: "conv:a",
+      kind: "conversation",
+      conversation_id: null,
+      status: "idle",
+      context: null,
+      queued: 0,
+      model: { current: "opus", options: [] },
+      effort: { current: "high", options: [] },
+      mode: null,
+      commands: [],
+      last_activity_at: "2026-06-24T09:00:00.000Z",
+      ...patch,
+    });
+    await render(agentWith({ model: "opus", effort: "high" }), {
+      agent_id: "a1",
+      status: "running",
+      session_mode: "isolated",
+      sessions: [
+        session({}),
+        session({ route_key: "conv:b", model: { current: "haiku", options: [] }, pick: "haiku" }),
+      ],
+      updated_at: "2026-06-24T09:00:00.000Z",
+    });
+    const rows = [...container.querySelectorAll('[aria-label="Sessions"] li')].map(
+      (row) => row.textContent,
+    );
+    expect(rows).toEqual(["conv:aopus · high", "conv:bhaiku · highpicked in conversation"]);
+  });
+
+  test("list no sessions for an agent that isn't running", async () => {
+    await render(agentWith({}));
+    expect(container.querySelector('[aria-label="Sessions"]')).toBeNull();
   });
 });

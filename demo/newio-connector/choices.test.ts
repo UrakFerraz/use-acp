@@ -1,0 +1,135 @@
+import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import { describe, expect, test } from "vitest";
+import {
+  choiceChange,
+  effortOption,
+  modelOption,
+  reportedOptions,
+  wantedChoices,
+} from "./choices.ts";
+
+const select = (
+  id: string,
+  category: string,
+  current: string,
+  values: Array<[string, string]>,
+): SessionConfigOption => ({
+  type: "select",
+  id,
+  name: id,
+  category,
+  currentValue: current,
+  options: values.map(([value, name]) => ({ value, name })),
+});
+
+const MODELS: Array<[string, string]> = [
+  ["claude-opus-5", "Opus 5"],
+  ["claude-sonnet-5", "Sonnet 5"],
+];
+const options = (model: string, effort?: string): SessionConfigOption[] => [
+  select("model", "model", model, MODELS),
+  ...(effort
+    ? [
+        select("reasoning_effort", "thought_level", effort, [
+          ["low", "Low"],
+          ["high", "High"],
+        ]),
+      ]
+    : []),
+];
+
+describe("wantedChoices", () => {
+  test("a conversation's pick outranks the agent's model; effort is the agent's", () => {
+    expect(wantedChoices({ model: "opus", effort: "high" }, "sonnet")).toEqual({
+      model: "sonnet",
+      effort: "high",
+    });
+    expect(wantedChoices({ model: "opus", effort: null }, null)).toEqual({
+      model: "opus",
+      effort: null,
+    });
+  });
+
+  test("nothing set wants nothing", () => {
+    expect(wantedChoices({}, null)).toEqual({ model: null, effort: null });
+    expect(wantedChoices(null, null)).toEqual({ model: null, effort: null });
+  });
+});
+
+describe("choiceChange", () => {
+  test("nothing wanted, or nothing offered, changes nothing", () => {
+    expect(choiceChange(modelOption(options("claude-opus-5")), null, null)).toEqual({});
+    expect(choiceChange(effortOption(options("claude-opus-5")), "high", null)).toEqual({});
+  });
+
+  test("a name the program knows becomes the value it uses", () => {
+    expect(choiceChange(modelOption(options("claude-opus-5")), "sonnet", null)).toEqual({
+      change: { configId: "model", value: "claude-sonnet-5" },
+    });
+  });
+
+  test("already there changes nothing", () => {
+    expect(choiceChange(modelOption(options("claude-opus-5")), "opus", null)).toEqual({});
+  });
+
+  test("the effort option is found by its category, whatever the program calls it", () => {
+    expect(choiceChange(effortOption(options("claude-opus-5", "low")), "high", null)).toEqual({
+      change: { configId: "reasoning_effort", value: "high" },
+    });
+  });
+
+  test("a value the program has nothing like is missing", () => {
+    expect(choiceChange(modelOption(options("claude-opus-5")), "gpt", null)).toEqual({
+      missing: true,
+    });
+  });
+
+  test("a change the program answered with another name is not asked again", () => {
+    // Asked for sonnet; the program now reports an id that is not in its own list
+    const moved = modelOption(options("sonnet-latest"));
+    const settled = { want: "sonnet", got: "sonnet-latest" };
+    expect(choiceChange(moved, "sonnet", settled)).toEqual({});
+    // Until the session is somewhere else again, or something else is wanted
+    expect(choiceChange(modelOption(options("claude-opus-5")), "sonnet", settled)).toEqual({
+      change: { configId: "model", value: "claude-sonnet-5" },
+    });
+    expect(choiceChange(moved, "opus", settled)).toEqual({
+      change: { configId: "model", value: "claude-opus-5" },
+    });
+  });
+});
+
+describe("reportedOptions", () => {
+  const low = { value: "low", name: "Low" };
+  const high = { value: "high", name: "High" };
+
+  test("lists the models, and the effort levels of the model in use", () => {
+    expect(reportedOptions(null, options("claude-opus-5", "low"))).toEqual({
+      models: [
+        { value: "claude-opus-5", name: "Opus 5" },
+        { value: "claude-sonnet-5", name: "Sonnet 5" },
+      ],
+      efforts: { "claude-opus-5": [low, high] },
+    });
+  });
+
+  test("keeps the levels other models showed before", () => {
+    const first = reportedOptions(null, options("claude-opus-5", "low"));
+    const second = reportedOptions(first, options("claude-sonnet-5"));
+    expect(second?.efforts).toEqual({ "claude-opus-5": [low, high], "claude-sonnet-5": [] });
+  });
+
+  test("a catalogue too long to pick from is not listed", () => {
+    const many = Array.from({ length: 301 }, (_, i): [string, string] => [`m${i}`, `M${i}`]);
+    expect(reportedOptions(null, [select("model", "model", "m0", many)])).toEqual({
+      models: [],
+      efforts: {},
+    });
+  });
+
+  test("a program with no model option reports nothing new", () => {
+    const before = reportedOptions(null, options("claude-opus-5"));
+    expect(reportedOptions(before, [])).toBe(before);
+    expect(reportedOptions(null, [])).toBeNull();
+  });
+});
