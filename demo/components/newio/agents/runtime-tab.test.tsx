@@ -111,6 +111,9 @@ describe("the Runtime tab's model and effort", () => {
       env: {},
       model: "opus",
       effort: null,
+      subagents: "agent",
+      team_model: null,
+      team_effort: null,
     });
   });
 
@@ -206,5 +209,87 @@ describe("the Runtime tab's model and effort", () => {
   test("list no sessions for an agent that isn't running", async () => {
     await render(agentWith({}));
     expect(container.querySelector('[aria-label="Sessions"]')).toBeNull();
+  });
+});
+
+describe("the Runtime tab's sub-agents", () => {
+  test("are the agent's call unless saved otherwise, and saved with the rest", async () => {
+    const saveRuntime = await render(agentWith({}));
+    expect(field("Sub-agents")?.textContent).toContain("Agent decides");
+    expect(field("Team model")).toBeNull();
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({
+      subagents: "agent",
+      team_model: null,
+      team_effort: null,
+    });
+  });
+
+  test("as a team take a model, and an effort only where the program has one", async () => {
+    const saveRuntime = await render(agentWith({ subagents: "team", team_model: "haiku" }));
+    expect((field("Team model") as HTMLInputElement).value).toBe("haiku");
+    // Claude Code sets a sub-agent's effort only in its own definition
+    expect((field("Team effort") as HTMLInputElement).disabled).toBe(true);
+    expect(container.textContent).toContain("takes this when it opens");
+    await type(field("Team model"), "sonnet");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({
+      subagents: "team",
+      team_model: "sonnet",
+    });
+  });
+
+  test("take an effort too on a program that has one, from its next start", async () => {
+    await render(agentWith({ type: "codex", subagents: "team" }));
+    expect((field("Team effort") as HTMLInputElement).disabled).toBe(false);
+    expect(container.textContent).toContain("when the agent next starts");
+  });
+
+  test("cannot be changed for a program that decides by itself", async () => {
+    await render(agentWith({ type: "agy" }));
+    expect((field("Sub-agents") as HTMLButtonElement).disabled).toBe(true);
+    expect(container.textContent).toContain("decides about sub-agents by itself");
+  });
+
+  test("fall back to the agent's call when another program can't do the same", async () => {
+    const saveRuntime = await render(agentWith({ subagents: "off" }));
+    const program = container.querySelector("select");
+    await act(async () => {
+      if (program) program.value = "agy";
+      program?.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ type: "agy", subagents: "agent" });
+  });
+
+  test("as a team pick from the program's lists once it has reported them", async () => {
+    const saveRuntime = await render(
+      agentWith({
+        type: "codex",
+        subagents: "team",
+        team_model: "haiku",
+        config_options: {
+          models: OPTIONS.models,
+          efforts: { haiku: [{ value: "low", name: "Low" }] },
+        },
+      }),
+    );
+    expect(field("Team model")?.tagName).toBe("BUTTON");
+    expect(field("Team model")?.textContent).toContain("Haiku");
+    expect(field("Team effort")?.tagName).toBe("BUTTON");
+    // Radix mirrors each select in a native one: the team's effort is the last
+    const selects = container.querySelectorAll("select");
+    const effort = selects[selects.length - 1];
+    expect([...(effort?.options ?? [])].map((o) => o.value)).toEqual(["__not_set__", "low"]);
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({
+      team_model: "haiku",
+      team_effort: null,
+    });
+  });
+
+  test("as a team show an unset model as the agent's own", async () => {
+    await render(agentWith({ subagents: "team", config_options: OPTIONS }));
+    expect(field("Team model")?.textContent).toContain("Same as the agent");
   });
 });

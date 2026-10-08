@@ -137,6 +137,13 @@ export type AgentType = (typeof AGENT_TYPES)[number];
 
 export type SessionMode = "shared" | "isolated" | "chat-shared";
 
+/**
+ * Whether an agent's sessions may start sub-agents: the agent's own call (what its program does
+ * by itself), never, or as a team the connector sets up
+ */
+export const SUBAGENT_POLICIES = ["agent", "off", "team"] as const;
+export type SubagentPolicy = (typeof SUBAGENT_POLICIES)[number];
+
 /** What the connector reported about a running agent (the General tab's "Agent Info") */
 export interface NewioAgentInfo {
   protocol: string;
@@ -172,6 +179,10 @@ export interface NewioRuntime {
   effort?: string | null;
   /** What the program last offered, as the connector reported it */
   config_options?: NewioConfigOptions | null;
+  subagents?: SubagentPolicy;
+  /** The model and effort a team's sub-agents run on; unset follows the program's own rule */
+  team_model?: string | null;
+  team_effort?: string | null;
   desired_state: "running" | "stopped";
   /** What the connector last said: stopped, starting, running, error */
   status: string;

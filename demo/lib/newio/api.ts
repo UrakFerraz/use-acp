@@ -217,7 +217,17 @@ export function createNewioClient(accountId: string, options: NewioClientOptions
       id: string,
       runtime: Pick<
         NewioRuntime,
-        "type" | "command" | "args" | "cwd" | "session_mode" | "env" | "model" | "effort"
+        | "type"
+        | "command"
+        | "args"
+        | "cwd"
+        | "session_mode"
+        | "env"
+        | "model"
+        | "effort"
+        | "subagents"
+        | "team_model"
+        | "team_effort"
       >,
     ) =>
       call<{ agent: NewioAgent }>(`/agents/${enc(id)}/runtime`, { method: "PUT", json: runtime }),

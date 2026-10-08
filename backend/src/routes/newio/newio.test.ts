@@ -477,6 +477,36 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     expect((await save({ effort: "x".repeat(201) })).status).toBe(400);
   });
 
+  test("agents: whether sessions start sub-agents is the agent's call until the owner says otherwise", async () => {
+    const pia = await human("pia");
+    const { body } = await call<{ agent: NewioAgent }>(pia, "POST", "/agents", {
+      username: "agent_pia",
+      display_name: "Pia's Agent",
+    });
+    const runtime = { type: "claude-code", cwd: "/tmp/agent" };
+    const save = (extra: Record<string, unknown>) =>
+      call<{ agent: NewioAgent }>(pia, "PUT", `/agents/${body.agent.id}/runtime`, {
+        ...runtime,
+        ...extra,
+      });
+
+    expect((await save({})).body.agent.runtime).toMatchObject({
+      subagents: "agent",
+      team_model: null,
+      team_effort: null,
+    });
+    const team = { subagents: "team", team_model: "haiku", team_effort: "low" };
+    expect((await save(team)).body.agent.runtime).toMatchObject(team);
+    // A client that doesn't know the fields leaves them out
+    expect((await save({})).body.agent.runtime).toMatchObject(team);
+    expect((await save({ subagents: "off", team_model: null })).body.agent.runtime).toMatchObject({
+      subagents: "off",
+      team_model: null,
+      team_effort: "low",
+    });
+    expect((await save({ subagents: "sometimes" })).status).toBe(400);
+  });
+
   test("agents: the owner edits global memory within the limits", async () => {
     const yan = await human("yan");
     const { body } = await call<{ agent: NewioAgent }>(yan, "POST", "/agents", {

@@ -12,6 +12,7 @@ import {
   type NewioAccount,
   type NewioAgent,
   type NewioRuntime,
+  SUBAGENT_POLICIES,
 } from "../../newio/contract.ts";
 import { accountColumns, iso, isUniqueViolation, toAccount, withTx } from "../../newio/db.ts";
 import { captureEnv } from "../../newio/env.ts";
@@ -57,6 +58,9 @@ const runtimeSchema = z
     // Left out means unchanged; null clears
     model: z.string().trim().min(1).max(200).nullable().optional(),
     effort: z.string().trim().min(1).max(200).nullable().optional(),
+    subagents: z.enum(SUBAGENT_POLICIES).optional(),
+    team_model: z.string().trim().min(1).max(200).nullable().optional(),
+    team_effort: z.string().trim().min(1).max(200).nullable().optional(),
   })
   .refine((runtime) => runtime.type !== "custom" || !!runtime.command, {
     message: "A custom agent needs a command",
@@ -89,6 +93,9 @@ function toRuntime(row: Record<string, unknown>): NewioRuntime {
     model: (row.model as string | null) ?? null,
     effort: (row.effort as string | null) ?? null,
     config_options: (row.config_options as NewioRuntime["config_options"]) ?? null,
+    subagents: (row.subagents as NewioRuntime["subagents"]) ?? "agent",
+    team_model: (row.team_model as string | null) ?? null,
+    team_effort: (row.team_effort as string | null) ?? null,
     desired_state: row.desired_state as NewioRuntime["desired_state"],
     status: String(row.status),
     detail: (row.detail as string | null) ?? null,
@@ -365,16 +372,23 @@ export function agentsRouter(context: NewioContext): Router {
     const before = agent.runtime;
     const model = body.model === undefined ? (before?.model ?? null) : body.model;
     const effort = body.effort === undefined ? (before?.effort ?? null) : body.effort;
+    const subagents = body.subagents ?? before?.subagents ?? "agent";
+    const teamModel =
+      body.team_model === undefined ? (before?.team_model ?? null) : body.team_model;
+    const teamEffort =
+      body.team_effort === undefined ? (before?.team_effort ?? null) : body.team_effort;
     // Another program offers other models: what the last one reported no longer applies
     const sameProgram = before?.type === body.type && before?.command === body.command;
     await db.query(
       `INSERT INTO newio_agent_runtimes
-         (agent_id, type, command, args, cwd, session_mode, env, model, effort)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         (agent_id, type, command, args, cwd, session_mode, env, model, effort,
+          subagents, team_model, team_effort)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13)
        ON CONFLICT (agent_id) DO UPDATE SET
          type = EXCLUDED.type, command = EXCLUDED.command, args = EXCLUDED.args,
          cwd = EXCLUDED.cwd, session_mode = EXCLUDED.session_mode, env = EXCLUDED.env,
-         model = EXCLUDED.model, effort = EXCLUDED.effort,
+         model = EXCLUDED.model, effort = EXCLUDED.effort, subagents = EXCLUDED.subagents,
+         team_model = EXCLUDED.team_model, team_effort = EXCLUDED.team_effort,
          config_options = CASE WHEN $10::boolean THEN newio_agent_runtimes.config_options END,
          updated_at = now()`,
       [
@@ -388,6 +402,9 @@ export function agentsRouter(context: NewioContext): Router {
         model,
         effort,
         sameProgram,
+        subagents,
+        teamModel,
+        teamEffort,
       ],
     );
     // The agent's model replaces the ones picked for its conversations

@@ -13,9 +13,15 @@ import {
 import { WorkspaceFolder } from "@/components/workspace-folder";
 import { AGENT_TYPE_OPTIONS, runtimeStatus, SESSION_MODE_OPTIONS } from "@/lib/newio/agent-types";
 import { effortChoices, modelChoices, NOT_SET } from "@/lib/newio/runtime-choices";
+import { SUBAGENT_OPTIONS, SUBAGENT_SUPPORT, supportsPolicy } from "@/lib/newio/subagents";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FOLDER } from "@/lib/workspace-folder";
-import type { AgentType, NewioAgent, SessionMode } from "../../../../backend/src/newio/contract.ts";
+import type {
+  AgentType,
+  NewioAgent,
+  SessionMode,
+  SubagentPolicy,
+} from "../../../../backend/src/newio/contract.ts";
 import { useNewio, useNewioClient } from "../newio-context";
 
 interface Draft {
@@ -28,6 +34,9 @@ interface Draft {
   /** "" is not set */
   model: string;
   effort: string;
+  subagents: SubagentPolicy;
+  team_model: string;
+  team_effort: string;
 }
 
 function draftOf(agent: NewioAgent): Draft {
@@ -41,6 +50,9 @@ function draftOf(agent: NewioAgent): Draft {
     env: Object.entries(runtime?.env ?? {}).map(([key, value]) => ({ key, value })),
     model: runtime?.model ?? "",
     effort: runtime?.effort ?? "",
+    subagents: runtime?.subagents ?? "agent",
+    team_model: runtime?.team_model ?? "",
+    team_effort: runtime?.team_effort ?? "",
   };
 }
 
@@ -66,6 +78,14 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
   const models = modelChoices(reported, draft.model || null);
   const efforts = effortChoices(reported, draft.model || null, draft.effort || null);
   const listed = (reported?.models.length ?? 0) > 0;
+  const team = SUBAGENT_SUPPORT[draft.type];
+  // A team picks from the same lists as the agent; its effort levels follow its own model
+  const teamModels = modelChoices(reported, draft.team_model || null);
+  const teamEfforts = effortChoices(
+    reported,
+    draft.team_model || draft.model || null,
+    draft.team_effort || null,
+  );
 
   if (!client) return null;
 
@@ -85,6 +105,9 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
         ),
         model: draft.model.trim() || null,
         effort: draft.effort.trim() || null,
+        subagents: draft.subagents,
+        team_model: draft.team_model.trim() || null,
+        team_effort: draft.team_effort.trim() || null,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
@@ -146,7 +169,19 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
           <Select
             value={draft.type}
             // Another program names its models its own way
-            onValueChange={(value) => set({ type: value as AgentType, model: "", effort: "" })}
+            onValueChange={(value) =>
+              set({
+                type: value as AgentType,
+                model: "",
+                effort: "",
+                // Kept only where the other program can do the same
+                subagents: supportsPolicy(value as AgentType, draft.subagents)
+                  ? draft.subagents
+                  : "agent",
+                team_model: "",
+                team_effort: "",
+              })
+            }
           >
             <SelectTrigger className="w-full" aria-label="Agent program">
               <SelectValue />
@@ -295,6 +330,115 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
                 "This program offers no separate effort level; where it is part of the model's name, pick it there."
               : "Start the agent once to pick from what its program offers; until then, type a name it knows."}
           </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label>Sub-agents</Label>
+          <Select
+            value={draft.subagents}
+            disabled={!team}
+            onValueChange={(value) => set({ subagents: value as SubagentPolicy })}
+          >
+            <SelectTrigger className="w-full" aria-label="Sub-agents">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SUBAGENT_OPTIONS.filter((o) => supportsPolicy(draft.type, o.policy)).map((o) => (
+                <SelectItem key={o.policy} value={o.policy}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {team
+              ? `${SUBAGENT_OPTIONS.find((o) => o.policy === draft.subagents)?.hint} ${
+                  draft.subagents === "agent"
+                    ? ""
+                    : team.applies === "session"
+                      ? "A session takes this when it opens; restart the agent to reach open ones."
+                      : "This takes hold when the agent next starts."
+                }`
+              : "This program decides about sub-agents by itself."}
+          </p>
+          {team && draft.subagents === "team" && (
+            <div className="grid gap-4 pt-1 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="runtime-team-model">Team model</Label>
+                {listed ? (
+                  <Select
+                    value={draft.team_model || NOT_SET}
+                    disabled={!team.teamModel}
+                    onValueChange={(value) =>
+                      set({ team_model: value === NOT_SET ? "" : value, team_effort: "" })
+                    }
+                  >
+                    <SelectTrigger
+                      id="runtime-team-model"
+                      className="w-full"
+                      aria-label="Team model"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NOT_SET}>Same as the agent</SelectItem>
+                      {teamModels.map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id="runtime-team-model"
+                    aria-label="Team model"
+                    value={draft.team_model}
+                    disabled={!team.teamModel}
+                    placeholder="Same as the agent"
+                    onChange={(event) => set({ team_model: event.target.value })}
+                  />
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="runtime-team-effort">Team effort</Label>
+                {listed && team.teamEffort ? (
+                  <Select
+                    value={draft.team_effort || NOT_SET}
+                    disabled={teamEfforts.length === 0}
+                    onValueChange={(value) => set({ team_effort: value === NOT_SET ? "" : value })}
+                  >
+                    <SelectTrigger
+                      id="runtime-team-effort"
+                      className="w-full"
+                      aria-label="Team effort"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NOT_SET}>Same as the agent</SelectItem>
+                      {teamEfforts.map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id="runtime-team-effort"
+                    aria-label="Team effort"
+                    value={draft.team_effort}
+                    disabled={!team.teamEffort}
+                    placeholder={
+                      team.teamEffort ? "Same as the agent" : "Not offered by this program"
+                    }
+                    onChange={(event) => set({ team_effort: event.target.value })}
+                  />
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {live && live.sessions.length > 0 && (
