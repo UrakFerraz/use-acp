@@ -86,7 +86,7 @@ Copy this file to `demo/NEWIO-ROLE-PERMISSIONS-PLAN.md` (next to `demo/NEWIO-PLA
 
 ## Stage B1 — Permissions: backend storage, catalog, options endpoint
 
-- `backend/migrations/009_newio_permission_mode.sql` (new):
+- `backend/migrations/011_newio_permission_mode.sql` (new):
   `ALTER TABLE newio_agent_runtimes ADD COLUMN IF NOT EXISTS permission_mode text;`
 - `contract.ts`: `NewioRuntime.permission_mode: string | null`; new
   `NewioPermissionOptionsResponse { options: NewioOption[]; source: "reported" | "catalog"; default_mode: string | null }`
@@ -132,7 +132,7 @@ Copy this file to `demo/NEWIO-ROLE-PERMISSIONS-PLAN.md` (next to `demo/NEWIO-PLA
 
 ## Stage B4 — Permissions: reported options replace the catalog
 
-- `backend/migrations/010_newio_permission_options.sql` (new):
+- `backend/migrations/012_newio_permission_options.sql` (new):
   `ALTER TABLE newio_agent_runtimes ADD COLUMN IF NOT EXISTS permission_options jsonb;`
 - `contract.ts`: `NewioRuntime.permission_options: NewioOption[] | null`.
 - `backend/src/routes/newio/daemon.ts`: `stateSchema` gains optional
@@ -155,7 +155,7 @@ Copy this file to `demo/NEWIO-ROLE-PERMISSIONS-PLAN.md` (next to `demo/NEWIO-PLA
 
 ## End-to-end verification (after the last stage)
 
-`pnpm backend:dev` (migrations 008–010 apply), `pnpm newio:connector`, `pnpm dev`. Register an
+`pnpm backend:dev` (migrations 008–012 apply), `pnpm newio:connector`, `pnpm dev`. Register an
 agent with role "reviewer" → badge shows. Runtime tab: pick "Scripted demo agent", Permissions =
 Plan, save, Start → the control menu shows the session in Plan mode, Peek's first prompt
 contains "Your role: reviewer", and reopening the Runtime tab says the options are reported by

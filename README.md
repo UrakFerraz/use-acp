@@ -255,6 +255,16 @@ pnpm dev              # then open the demo and pick "Newio" in the sidebar
   program, working directory, session mode and environment. Start it there, or with
   `node demo/newio-connector/cli.ts agent start <username>`. The connector launches the
   program but does not install it, as with any ACP agent in this demo.
+- **Model, effort and sub-agents.** The Runtime tab also sets the model and reasoning effort
+  every session of the agent runs on; each session takes them at its next turn, and "Not set"
+  leaves a session on its own. The lists come from what the agent's program offered the last
+  time it ran. A model picked from a conversation's agent menu outranks the agent's for that
+  conversation, until the agent's model changes. **Sub-agents** is the agent's own call by
+  default; "Off" keeps its sessions from starting any, and "Team" lets each session run a team
+  on the session's model, or on a team model and effort of its own. Claude Code takes that when
+  a session opens; Codex and OpenCode when the agent next starts. Other programs decide by
+  themselves. "Off" and "Team" follow each program's own settings and have not been run
+  against live agents yet.
 - **Limits.** Newio allows 5 agents per person; here the default is 20 and `NEWIO_MAX_AGENTS`
   sets it. "Delete agent" (General tab) stops an agent and removes it for good.
 - **Avatars.** The camera button on an agent uploads a local image (PNG, JPEG, WebP or GIF,

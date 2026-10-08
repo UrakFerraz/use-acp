@@ -219,8 +219,8 @@ Each phase ends green on `pnpm test`, `pnpm typecheck`, `pnpm lint:ci` and backe
 | `newio_members` | role, can_send, notify, show_thoughts, show_tool_calls, pinned, last_read_cursor |
 | `newio_messages` | kind text/system/permission_request/thought/tool_call, body, mentions[], attachments jsonb, visible_to, meta jsonb, cursor identity |
 | `newio_attachments` | key, conversation_id, filename, mime, size, path. Files go under `~/.newio-demo/media` |
-| `newio_agent_runtimes` | agent_id, type, command, args, cwd, session_mode, env jsonb, desired_state, status, detail, agent_info jsonb |
-| `newio_sessions` | agent_id, route_key, acp_session_id, kind, status, last_activity_at, handoff_note, model, mode |
+| `newio_agent_runtimes` | agent_id, type, command, args, cwd, session_mode, env jsonb, desired_state, status, detail, agent_info jsonb, model, effort, config_options jsonb, subagents, team_model, team_effort |
+| `newio_sessions` | agent_id, route_key, acp_session_id, kind, status, last_activity_at, handoff_note, model, mode, pick_model |
 | `newio_memory` | agent_id, scope, scope_key, kind summary/fact, text |
 | `newio_crons` | agent_id, label, schedule, payload, next_run_at, active |
 | `newio_events` | cursor, type, audience account ids, payload |
