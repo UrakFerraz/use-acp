@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select";
 import { WorkspaceFolder } from "@/components/workspace-folder";
 import { AGENT_TYPE_OPTIONS, runtimeStatus, SESSION_MODE_OPTIONS } from "@/lib/newio/agent-types";
+import { effortChoices, modelChoices, NOT_SET } from "@/lib/newio/runtime-choices";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FOLDER } from "@/lib/workspace-folder";
 import type { AgentType, NewioAgent, SessionMode } from "../../../../backend/src/newio/contract.ts";
@@ -24,6 +25,9 @@ interface Draft {
   cwd: string;
   session_mode: SessionMode;
   env: Array<{ key: string; value: string }>;
+  /** "" is not set */
+  model: string;
+  effort: string;
 }
 
 function draftOf(agent: NewioAgent): Draft {
@@ -35,6 +39,8 @@ function draftOf(agent: NewioAgent): Draft {
     cwd: runtime?.cwd ?? DEFAULT_FOLDER,
     session_mode: runtime?.session_mode ?? "chat-shared",
     env: Object.entries(runtime?.env ?? {}).map(([key, value]) => ({ key, value })),
+    model: runtime?.model ?? "",
+    effort: runtime?.effort ?? "",
   };
 }
 
@@ -52,6 +58,13 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
   useEffect(() => setDraft(draftOf(agent)), [agent.id]);
   const status = runtimeStatus(agent.runtime?.status);
   const option = AGENT_TYPE_OPTIONS.find((o) => o.type === draft.type);
+  // What the saved program offered says nothing about another one
+  const sameProgram =
+    agent.runtime?.type === draft.type && agent.runtime.command === (draft.command.trim() || null);
+  const reported = sameProgram ? agent.runtime?.config_options : null;
+  const models = modelChoices(reported, draft.model || null);
+  const efforts = effortChoices(reported, draft.model || null, draft.effort || null);
+  const listed = (reported?.models.length ?? 0) > 0;
 
   if (!client) return null;
 
@@ -69,6 +82,8 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
         env: Object.fromEntries(
           draft.env.filter((row) => row.key.trim()).map((row) => [row.key.trim(), row.value]),
         ),
+        model: draft.model.trim() || null,
+        effort: draft.effort.trim() || null,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
@@ -127,7 +142,11 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
       >
         <div className="space-y-1.5">
           <Label>Agent program</Label>
-          <Select value={draft.type} onValueChange={(value) => set({ type: value as AgentType })}>
+          <Select
+            value={draft.type}
+            // Another program names its models its own way
+            onValueChange={(value) => set({ type: value as AgentType, model: "", effort: "" })}
+          >
             <SelectTrigger className="w-full" aria-label="Agent program">
               <SelectValue />
             </SelectTrigger>
@@ -202,6 +221,78 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
           </Select>
           <p className="text-xs text-muted-foreground">
             {SESSION_MODE_OPTIONS.find((o) => o.mode === draft.session_mode)?.hint}
+          </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="runtime-model">Model</Label>
+            {listed ? (
+              <Select
+                value={draft.model || NOT_SET}
+                onValueChange={(value) =>
+                  set({ model: value === NOT_SET ? "" : value, effort: "" })
+                }
+              >
+                <SelectTrigger id="runtime-model" className="w-full" aria-label="Model">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOT_SET}>Not set</SelectItem>
+                  {models.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                id="runtime-model"
+                aria-label="Model"
+                value={draft.model}
+                placeholder="Not set"
+                onChange={(event) => set({ model: event.target.value })}
+              />
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="runtime-effort">Effort</Label>
+            {listed ? (
+              <Select
+                value={draft.effort || NOT_SET}
+                disabled={efforts.length === 0}
+                onValueChange={(value) => set({ effort: value === NOT_SET ? "" : value })}
+              >
+                <SelectTrigger id="runtime-effort" className="w-full" aria-label="Effort">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOT_SET}>Not set</SelectItem>
+                  {efforts.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                id="runtime-effort"
+                aria-label="Effort"
+                value={draft.effort}
+                placeholder="Not set"
+                onChange={(event) => set({ effort: event.target.value })}
+              />
+            )}
+          </div>
+          <p className="-mt-2 text-xs text-muted-foreground sm:col-span-2">
+            Every session of this agent runs on them. Not set leaves each session on its own model
+            and the program's own effort.{" "}
+            {listed
+              ? efforts.length === 0 &&
+                "This program offers no separate effort level; where it is part of the model's name, pick it there."
+              : "Start the agent once to pick from what its program offers; until then, type a name it knows."}
           </p>
         </div>
 

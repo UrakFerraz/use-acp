@@ -215,7 +215,10 @@ export function createNewioClient(accountId: string, options: NewioClientOptions
       call<NewioFriendRequestsResponse>(`/friend-requests?for=${enc(id)}`),
     saveRuntime: (
       id: string,
-      runtime: Pick<NewioRuntime, "type" | "command" | "args" | "cwd" | "session_mode" | "env">,
+      runtime: Pick<
+        NewioRuntime,
+        "type" | "command" | "args" | "cwd" | "session_mode" | "env" | "model" | "effort"
+      >,
     ) =>
       call<{ agent: NewioAgent }>(`/agents/${enc(id)}/runtime`, { method: "PUT", json: runtime }),
     captureEnv: (id: string, mode: "basic" | "all") =>

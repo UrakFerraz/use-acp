@@ -1,0 +1,171 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { NewioClient } from "@/lib/newio/api";
+import { type NewioSource, NewioSync } from "@/lib/newio/store";
+import type {
+  NewioAgent,
+  NewioConfigOptions,
+  NewioRuntime,
+} from "../../../../backend/src/newio/contract.ts";
+import { NewioProvider } from "../newio-context";
+import { RuntimeTab } from "./runtime-tab";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// The folder picker talks to the filesystem API; the runtime form only needs its value
+vi.mock("@/components/workspace-folder", () => ({ WorkspaceFolder: () => null }));
+
+const OPTIONS: NewioConfigOptions = {
+  models: [
+    { value: "opus", name: "Opus" },
+    { value: "haiku", name: "Haiku" },
+  ],
+  efforts: { opus: [{ value: "high", name: "High" }] },
+};
+
+function agentWith(runtime: Partial<NewioRuntime>): NewioAgent {
+  return {
+    id: "a1",
+    kind: "agent",
+    username: "helper",
+    display_name: "Helper",
+    owner_id: "owner",
+    runtime: {
+      type: "claude-code",
+      command: null,
+      args: [],
+      cwd: "/work",
+      session_mode: "isolated",
+      env: {},
+      desired_state: "stopped",
+      status: "stopped",
+      detail: null,
+      agent_info: null,
+      updated_at: "2026-06-24T09:00:00.000Z",
+      ...runtime,
+    },
+  } as NewioAgent;
+}
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+async function render(agent: NewioAgent) {
+  const saveRuntime = vi.fn().mockResolvedValue({ agent });
+  const client = { saveRuntime } as unknown as NewioClient;
+  const sync = new NewioSync({ viewerId: "owner", readOnly: false } as NewioSource);
+  await act(async () => {
+    root.render(
+      <NewioProvider sync={sync} client={client}>
+        <RuntimeTab agent={agent} />
+      </NewioProvider>,
+    );
+  });
+  return saveRuntime;
+}
+
+const field = (label: string) => container.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+
+async function type(element: Element | null, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(element, value);
+    element?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function submit() {
+  await act(async () => {
+    container.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true }));
+  });
+}
+
+describe("the Runtime tab's model and effort", () => {
+  test("are typed until the program has reported what it offers", async () => {
+    const saveRuntime = await render(agentWith({}));
+    expect(field("Model")?.tagName).toBe("INPUT");
+    expect(field("Effort")?.tagName).toBe("INPUT");
+    await type(field("Model"), " opus ");
+    await submit();
+    expect(saveRuntime).toHaveBeenCalledWith("a1", {
+      type: "claude-code",
+      command: null,
+      args: [],
+      cwd: "/work",
+      session_mode: "isolated",
+      env: {},
+      model: "opus",
+      effort: null,
+    });
+  });
+
+  test("are picked from the program's lists, and saved as they were", async () => {
+    const saveRuntime = await render(
+      agentWith({ model: "opus", effort: "high", config_options: OPTIONS }),
+    );
+    expect(field("Model")?.tagName).toBe("BUTTON");
+    expect(field("Effort")?.tagName).toBe("BUTTON");
+    expect(field("Model")?.textContent).toContain("Opus");
+    expect(field("Effort")?.textContent).toContain("High");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ model: "opus", effort: "high" });
+  });
+
+  test("save nothing when left not set", async () => {
+    const saveRuntime = await render(agentWith({ config_options: OPTIONS }));
+    expect(field("Model")?.textContent).toContain("Not set");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ model: null, effort: null });
+  });
+
+  test("keep a saved model the program did not list", async () => {
+    const saveRuntime = await render(agentWith({ model: "sonnet", config_options: OPTIONS }));
+    expect(field("Model")?.textContent).toContain("sonnet");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ model: "sonnet" });
+  });
+
+  test("have no effort to pick when the program offers none", async () => {
+    await render(agentWith({ config_options: { models: OPTIONS.models, efforts: {} } }));
+    expect((field("Effort") as HTMLButtonElement).disabled).toBe(true);
+    expect(container.textContent).toContain("offers no separate effort level");
+  });
+
+  test("go back to typing when the command no longer matches the saved program", async () => {
+    await render(agentWith({ model: "opus", config_options: OPTIONS }));
+    await type(container.querySelector("#runtime-command"), "/opt/other-agent");
+    expect(field("Model")?.tagName).toBe("INPUT");
+    expect((field("Model") as HTMLInputElement).value).toBe("opus");
+  });
+
+  test("are cleared when another program is chosen", async () => {
+    const saveRuntime = await render(
+      agentWith({ model: "opus", effort: "high", config_options: OPTIONS }),
+    );
+    // Radix mirrors each select in a native one inside a form; the first is the agent program
+    const program = container.querySelector("select");
+    await act(async () => {
+      if (program) program.value = "codex";
+      program?.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(field("Model")?.tagName).toBe("INPUT");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({
+      type: "codex",
+      model: null,
+      effort: null,
+    });
+  });
+});
