@@ -114,6 +114,7 @@ describe("the Runtime tab's model and effort", () => {
       subagents: "agent",
       team_model: null,
       team_effort: null,
+      permission_mode: null,
     });
   });
 
@@ -291,5 +292,82 @@ describe("the Runtime tab's sub-agents", () => {
   test("as a team show an unset model as the agent's own", async () => {
     await render(agentWith({ subagents: "team", config_options: OPTIONS }));
     expect(field("Team model")?.textContent).toContain("Same as the agent");
+  });
+});
+
+describe("the Runtime tab's permissions", () => {
+  const MODES = [
+    { value: "default", name: "Manual" },
+    { value: "plan", name: "Plan" },
+  ];
+  const reported = { ...OPTIONS, modes: MODES };
+
+  test("are typed until the program has reported its modes", async () => {
+    const saveRuntime = await render(agentWith({ config_options: OPTIONS }));
+    expect(field("Permissions")?.tagName).toBe("INPUT");
+    await type(field("Permissions"), "plan");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ permission_mode: "plan" });
+  });
+
+  test("are picked from the program's modes, and saved as they were", async () => {
+    const saveRuntime = await render(
+      agentWith({ permission_mode: "plan", config_options: reported }),
+    );
+    expect(field("Permissions")?.tagName).toBe("BUTTON");
+    expect(field("Permissions")?.textContent).toContain("Plan");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ permission_mode: "plan" });
+  });
+
+  test("save nothing when left not set, and keep a saved mode the program did not list", async () => {
+    const unset = await render(agentWith({ config_options: reported }));
+    expect(field("Permissions")?.textContent).toContain("Not set");
+    await submit();
+    expect(unset.mock.calls[0]?.[1]).toMatchObject({ permission_mode: null });
+    act(() => root.unmount());
+    root = createRoot(container);
+    await render(agentWith({ permission_mode: "auto", config_options: reported }));
+    expect(field("Permissions")?.textContent).toContain("auto");
+  });
+
+  test("are cleared when another program is chosen", async () => {
+    const saveRuntime = await render(
+      agentWith({ permission_mode: "plan", config_options: reported }),
+    );
+    const program = container.querySelector("select");
+    await act(async () => {
+      if (program) program.value = "codex";
+      program?.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(field("Permissions")?.tagName).toBe("INPUT");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ type: "codex", permission_mode: null });
+  });
+
+  test("show the mode each session is in", async () => {
+    await render(agentWith({}), {
+      agent_id: "a1",
+      status: "running",
+      session_mode: "isolated",
+      sessions: [
+        {
+          route_key: "hub",
+          kind: "hub",
+          conversation_id: null,
+          status: "idle",
+          context: null,
+          queued: 0,
+          model: { current: "opus", options: [] },
+          mode: { current: "plan", options: MODES },
+          commands: [],
+          last_activity_at: "2026-06-24T09:00:00.000Z",
+        },
+      ],
+      updated_at: "2026-06-24T09:00:00.000Z",
+    });
+    expect(container.querySelector('[aria-label="Sessions"] li')?.textContent).toBe(
+      "hubopus · plan",
+    );
   });
 });

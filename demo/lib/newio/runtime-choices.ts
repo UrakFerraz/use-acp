@@ -3,7 +3,8 @@ import type { NewioConfigOptions, NewioOption } from "../../../backend/src/newio
 /** The select value that stands for "nothing set": Radix has no empty item value */
 export const NOT_SET = "__not_set__";
 
-function withSaved(options: NewioOption[], saved: string | null): NewioOption[] {
+/** A list with the saved value added when it isn't there: saved before the program reported it */
+export function withSaved(options: NewioOption[], saved: string | null): NewioOption[] {
   if (!saved || options.some((option) => option.value === saved)) return options;
   // Saved before the program reported it, or typed by hand: keep it selectable
   return [...options, { value: saved, name: saved }];

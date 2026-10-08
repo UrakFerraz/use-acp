@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/select";
 import { WorkspaceFolder } from "@/components/workspace-folder";
 import { AGENT_TYPE_OPTIONS, runtimeStatus, SESSION_MODE_OPTIONS } from "@/lib/newio/agent-types";
-import { effortChoices, modelChoices, NOT_SET } from "@/lib/newio/runtime-choices";
+import { effortChoices, modelChoices, NOT_SET, withSaved } from "@/lib/newio/runtime-choices";
 import { SUBAGENT_OPTIONS, SUBAGENT_SUPPORT, supportsPolicy } from "@/lib/newio/subagents";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FOLDER } from "@/lib/workspace-folder";
@@ -37,6 +37,7 @@ interface Draft {
   subagents: SubagentPolicy;
   team_model: string;
   team_effort: string;
+  permission_mode: string;
 }
 
 function draftOf(agent: NewioAgent): Draft {
@@ -53,6 +54,7 @@ function draftOf(agent: NewioAgent): Draft {
     subagents: runtime?.subagents ?? "agent",
     team_model: runtime?.team_model ?? "",
     team_effort: runtime?.team_effort ?? "",
+    permission_mode: runtime?.permission_mode ?? "",
   };
 }
 
@@ -79,6 +81,8 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
   const efforts = effortChoices(reported, draft.model || null, draft.effort || null);
   const listed = (reported?.models.length ?? 0) > 0;
   const team = SUBAGENT_SUPPORT[draft.type];
+  const modes = withSaved(reported?.modes ?? [], draft.permission_mode || null);
+  const modesListed = (reported?.modes?.length ?? 0) > 0;
   // A team picks from the same lists as the agent; its effort levels follow its own model
   const teamModels = modelChoices(reported, draft.team_model || null);
   const teamEfforts = effortChoices(
@@ -108,6 +112,7 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
         subagents: draft.subagents,
         team_model: draft.team_model.trim() || null,
         team_effort: draft.team_effort.trim() || null,
+        permission_mode: draft.permission_mode.trim() || null,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
@@ -180,6 +185,7 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
                   : "agent",
                 team_model: "",
                 team_effort: "",
+                permission_mode: "",
               })
             }
           >
@@ -441,6 +447,42 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
           )}
         </div>
 
+        <div className="space-y-1.5">
+          <Label htmlFor="runtime-permissions">Permissions</Label>
+          {modesListed ? (
+            <Select
+              value={draft.permission_mode || NOT_SET}
+              onValueChange={(value) => set({ permission_mode: value === NOT_SET ? "" : value })}
+            >
+              <SelectTrigger id="runtime-permissions" className="w-full" aria-label="Permissions">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NOT_SET}>Not set</SelectItem>
+                {modes.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Input
+              id="runtime-permissions"
+              aria-label="Permissions"
+              value={draft.permission_mode}
+              placeholder="Not set"
+              onChange={(event) => set({ permission_mode: event.target.value })}
+            />
+          )}
+          <p className="text-xs text-muted-foreground">
+            The mode every session of this agent opens in, from the ones its program offers. Not set
+            leaves the program's own. A session takes it when it opens and when it changes here;
+            after that the agent may move on by itself, as when a plan is approved.
+            {!modesListed && " Start the agent once to pick from its program's modes."}
+          </p>
+        </div>
+
         {live && live.sessions.length > 0 && (
           <div className="space-y-1.5">
             <Label>Sessions</Label>
@@ -451,7 +493,7 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
                     {session.route_key}
                   </span>
                   <span className="text-muted-foreground">
-                    {[session.model?.current, session.effort?.current]
+                    {[session.model?.current, session.effort?.current, session.mode?.current]
                       .filter(Boolean)
                       .join(" · ") || "—"}
                   </span>
