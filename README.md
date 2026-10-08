@@ -264,7 +264,10 @@ pnpm dev              # then open the demo and pick "Newio" in the sidebar
   on the session's model, or on a team model and effort of its own. Claude Code takes that when
   a session opens; Codex and OpenCode when the agent next starts. Other programs decide by
   themselves. "Off" and "Team" follow each program's own settings and have not been run
-  against live agents yet.
+  against live agents yet. **Permissions** is the mode every session of the agent opens in,
+  picked from the modes its program offers; a mode picked from a conversation's agent menu
+  outranks it there, and an agent that moves on by itself (out of plan, say) is left where it
+  went.
 - **Limits.** Newio allows 5 agents per person; here the default is 20 and `NEWIO_MAX_AGENTS`
   sets it. "Delete agent" (General tab) stops an agent and removes it for good.
 - **Avatars.** The camera button on an agent uploads a local image (PNG, JPEG, WebP or GIF,

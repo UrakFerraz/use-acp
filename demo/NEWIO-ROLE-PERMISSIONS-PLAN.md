@@ -84,6 +84,12 @@ Copy this file to `demo/NEWIO-ROLE-PERMISSIONS-PLAN.md` (next to `demo/NEWIO-PLA
 - **Gate** + manual: register with role "reviewer" → badge; edit it in the Runtime tab.
   Commit: `feat(demo): role field when registering and editing a Newio agent`.
 
+> **Track B was built differently.** The Runtime tab's Permissions select shipped with the
+> model and effort work: `newio_agent_runtimes.permission_mode` (migration 011), the list is
+> the modes the program last reported (`config_options.modes`) instead of a catalog and an
+> options endpoint, and a conversation's pick is kept in `newio_sessions.pick_mode`. Stages
+> B1 to B4 below are kept as written, for the record.
+
 ## Stage B1 — Permissions: backend storage, catalog, options endpoint
 
 - `backend/migrations/011_newio_permission_mode.sql` (new):
