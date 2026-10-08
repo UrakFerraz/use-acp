@@ -507,6 +507,30 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     expect((await save({ subagents: "sometimes" })).status).toBe(400);
   });
 
+  test("agents: a permission mode is saved with the runtime, and a save without it keeps it", async () => {
+    const quin = await human("quin");
+    const { body } = await call<{ agent: NewioAgent }>(quin, "POST", "/agents", {
+      username: "agent_quin",
+      display_name: "Quin's Agent",
+    });
+    const save = (extra: Record<string, unknown>) =>
+      call<{ agent: NewioAgent }>(quin, "PUT", `/agents/${body.agent.id}/runtime`, {
+        type: "claude-code",
+        cwd: "/tmp/agent",
+        ...extra,
+      });
+
+    expect((await save({})).body.agent.runtime).toMatchObject({ permission_mode: null });
+    expect((await save({ permission_mode: "plan" })).body.agent.runtime).toMatchObject({
+      permission_mode: "plan",
+    });
+    expect((await save({})).body.agent.runtime).toMatchObject({ permission_mode: "plan" });
+    expect((await save({ permission_mode: null })).body.agent.runtime).toMatchObject({
+      permission_mode: null,
+    });
+    expect((await save({ permission_mode: "" })).status).toBe(400);
+  });
+
   test("agents: the owner edits global memory within the limits", async () => {
     const yan = await human("yan");
     const { body } = await call<{ agent: NewioAgent }>(yan, "POST", "/agents", {

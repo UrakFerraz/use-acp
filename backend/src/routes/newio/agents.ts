@@ -61,6 +61,7 @@ const runtimeSchema = z
     subagents: z.enum(SUBAGENT_POLICIES).optional(),
     team_model: z.string().trim().min(1).max(200).nullable().optional(),
     team_effort: z.string().trim().min(1).max(200).nullable().optional(),
+    permission_mode: z.string().trim().min(1).max(200).nullable().optional(),
   })
   .refine((runtime) => runtime.type !== "custom" || !!runtime.command, {
     message: "A custom agent needs a command",
@@ -96,6 +97,7 @@ function toRuntime(row: Record<string, unknown>): NewioRuntime {
     subagents: (row.subagents as NewioRuntime["subagents"]) ?? "agent",
     team_model: (row.team_model as string | null) ?? null,
     team_effort: (row.team_effort as string | null) ?? null,
+    permission_mode: (row.permission_mode as string | null) ?? null,
     desired_state: row.desired_state as NewioRuntime["desired_state"],
     status: String(row.status),
     detail: (row.detail as string | null) ?? null,
@@ -377,18 +379,21 @@ export function agentsRouter(context: NewioContext): Router {
       body.team_model === undefined ? (before?.team_model ?? null) : body.team_model;
     const teamEffort =
       body.team_effort === undefined ? (before?.team_effort ?? null) : body.team_effort;
+    const permissionMode =
+      body.permission_mode === undefined ? (before?.permission_mode ?? null) : body.permission_mode;
     // Another program offers other models: what the last one reported no longer applies
     const sameProgram = before?.type === body.type && before?.command === body.command;
     await db.query(
       `INSERT INTO newio_agent_runtimes
          (agent_id, type, command, args, cwd, session_mode, env, model, effort,
-          subagents, team_model, team_effort)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13)
+          subagents, team_model, team_effort, permission_mode)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14)
        ON CONFLICT (agent_id) DO UPDATE SET
          type = EXCLUDED.type, command = EXCLUDED.command, args = EXCLUDED.args,
          cwd = EXCLUDED.cwd, session_mode = EXCLUDED.session_mode, env = EXCLUDED.env,
          model = EXCLUDED.model, effort = EXCLUDED.effort, subagents = EXCLUDED.subagents,
          team_model = EXCLUDED.team_model, team_effort = EXCLUDED.team_effort,
+         permission_mode = EXCLUDED.permission_mode,
          config_options = CASE WHEN $10::boolean THEN newio_agent_runtimes.config_options END,
          updated_at = now()`,
       [
@@ -405,11 +410,15 @@ export function agentsRouter(context: NewioContext): Router {
         subagents,
         teamModel,
         teamEffort,
+        permissionMode,
       ],
     );
     // The agent's model replaces the ones picked for its conversations
     if (model !== (before?.model ?? null)) {
       await db.query("UPDATE newio_sessions SET pick_model = NULL WHERE agent_id = $1", [agent.id]);
+    }
+    if (permissionMode !== (before?.permission_mode ?? null)) {
+      await db.query("UPDATE newio_sessions SET pick_mode = NULL WHERE agent_id = $1", [agent.id]);
     }
     await announce(agent, "runtime.updated");
     res.json({ agent: await ownedAgent(db, me(res), agent.id) });

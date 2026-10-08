@@ -31,6 +31,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
       "008_newio_agent_role.sql",
       "009_newio_agent_model.sql",
       "010_newio_agent_subagents.sql",
+      "011_newio_agent_permission_mode.sql",
     ]);
 
     const columns = await db.query(
@@ -126,6 +127,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         "008_newio_agent_role.sql",
         "009_newio_agent_model.sql",
         "010_newio_agent_subagents.sql",
+        "011_newio_agent_permission_mode.sql",
       ]);
       const { rows } = await legacy.db.query(
         `SELECT id, kind, context_id, context_parent_id, context_kind, context_label, harness,
@@ -244,6 +246,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         "008_newio_agent_role.sql",
         "009_newio_agent_model.sql",
         "010_newio_agent_subagents.sql",
+        "011_newio_agent_permission_mode.sql",
       ]);
       expect(await prompt()).toEqual([
         { id: "cl", prompt: 80 },

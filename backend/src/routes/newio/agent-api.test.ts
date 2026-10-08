@@ -197,6 +197,65 @@ describe.skipIf(!DATABASE_URL)(
       expect(await row(other.agent.id)).toMatchObject({ pick_model: null });
     });
 
+    test("a session's picked mode is kept apart from the one it is in, and the agent's mode replaces it", async () => {
+      const { owner, agent } = await setup("pmode");
+      const other = await setup("pmode2");
+      const put = (id: string, body: Record<string, unknown>) =>
+        call(daemon, "PUT", `/daemon/agents/${id}/sessions/hub`, { kind: "hub", ...body });
+      const row = async (id: string) =>
+        (
+          await call<{ sessions: Array<Record<string, unknown>> }>(
+            daemon,
+            "GET",
+            `/daemon/agents/${id}/sessions`,
+          )
+        ).body.sessions[0];
+      const save = (extra: Record<string, unknown>) =>
+        call(as(owner), "PUT", `/agents/${agent.id}/runtime`, {
+          type: "claude-code",
+          cwd: "/tmp",
+          ...extra,
+        });
+
+      await put(agent.id, { mode: "default", pick_mode: "plan", pick_model: "opus" });
+      await put(other.agent.id, { pick_mode: "plan" });
+      // A turn's save carries neither pick, and leaves both alone
+      await put(agent.id, { mode: "acceptEdits" });
+      expect(await row(agent.id)).toMatchObject({
+        mode: "acceptEdits",
+        pick_mode: "plan",
+        pick_model: "opus",
+      });
+
+      // The agent's model is another matter: mode picks stay
+      await save({ model: "sonnet" });
+      expect(await row(agent.id)).toMatchObject({ pick_mode: "plan", pick_model: null });
+      await save({ model: "sonnet", permission_mode: "default" });
+      expect(await row(agent.id)).toMatchObject({ mode: "acceptEdits", pick_mode: null });
+      expect(await row(other.agent.id)).toMatchObject({ pick_mode: "plan" });
+
+      await put(other.agent.id, { pick_mode: null });
+      expect(await row(other.agent.id)).toMatchObject({ pick_mode: null });
+    });
+
+    test("the daemon reports the permission modes a program offers with its models", async () => {
+      const { owner, agent } = await setup("modes");
+      const options = {
+        models: [{ value: "opus", name: "Opus" }],
+        efforts: {},
+        modes: [
+          { value: "default", name: "Manual" },
+          { value: "plan", name: "Plan" },
+        ],
+      };
+      await call(daemon, "PATCH", `/daemon/agents/${agent.id}/runtime`, {
+        status: "running",
+        config_options: options,
+      });
+      const seen = await call<{ agent: NewioAgent }>(as(owner), "GET", `/agents/${agent.id}`);
+      expect(seen.body.agent.runtime?.config_options).toEqual(options);
+    });
+
     test("an agent token only works until a new one is minted", async () => {
       const { agent, tool } = await setup("tok");
       const old = tool("hub");

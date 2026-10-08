@@ -162,6 +162,8 @@ export interface NewioConfigOptions {
   models: NewioOption[];
   /** Effort levels by model value: programs build the list from the model in use */
   efforts: Record<string, NewioOption[]>;
+  /** The permission modes a session can be put in */
+  modes?: NewioOption[];
 }
 
 /** How the connector launches an agent: Newio's `newio agent add/update/env`, as a form */
@@ -183,6 +185,8 @@ export interface NewioRuntime {
   /** The model and effort a team's sub-agents run on; unset follows the program's own rule */
   team_model?: string | null;
   team_effort?: string | null;
+  /** The permission mode every session of the agent opens in; unset leaves the program's own */
+  permission_mode?: string | null;
   desired_state: "running" | "stopped";
   /** What the connector last said: stopped, starting, running, error */
   status: string;
@@ -238,6 +242,8 @@ export interface NewioLiveSession {
   effort?: { current: string | null; options: NewioOption[] } | null;
   /** The model the owner picked for its conversation, which outranks the agent's own */
   pick?: string | null;
+  /** The mode the owner picked for its conversation, which outranks the agent's own */
+  pick_mode?: string | null;
   mode: { current: string | null; options: NewioOption[] } | null;
   /** Slash commands the agent offers, so the menu can enable Compact */
   commands: string[];
