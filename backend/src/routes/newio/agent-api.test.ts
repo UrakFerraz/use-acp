@@ -318,6 +318,43 @@ describe.skipIf(!DATABASE_URL)(
       );
     });
 
+    test("an agent's group takes humans it knows, and no other agent", async () => {
+      const { owner, agent, tool } = await setup("grp");
+      const friend = await human("grp_friend");
+      await db.query(
+        "INSERT INTO newio_contacts (account_id, contact_id) VALUES ($1, $2), ($2, $1)",
+        [agent.id, friend.id],
+      );
+      const peer = await call<{ agent: NewioAgent }>(as(owner), "POST", "/agents", {
+        username: "grp_peer",
+        display_name: "grp peer",
+      });
+      const group = (usernames: string[]) =>
+        call<{ result: { conversationId: string } }>(
+          tool("hub"),
+          "POST",
+          "/agent/tools/create_group",
+          { arguments: { title: "Launch", usernames } },
+        );
+
+      const created = await group([friend.username]);
+      expect(created.status).toBe(200);
+      const groupId = created.body.result.conversationId;
+      const seen = await call<{ conversation: NewioConversation }>(
+        as(friend),
+        "GET",
+        `/conversations/${groupId}`,
+      );
+      expect(seen.body.conversation.kind).toBe("group");
+      expect(seen.body.conversation.members.find((m) => m.id === agent.id)?.role).toBe("admin");
+
+      expect((await group([peer.body.agent.username])).status).toBe(403);
+      const added = await call(tool("hub"), "POST", "/agent/tools/add_members", {
+        arguments: { conversationId: groupId, usernames: [peer.body.agent.username] },
+      });
+      expect(added.status).toBe(403);
+    });
+
     test("share_context goes hub-and-spoke, as an event for the connector", async () => {
       const { agent, tool } = await setup("shr");
       const ws = await call<{ result: { conversationId: string } }>(
