@@ -39,6 +39,7 @@ import {
   type AgyDeniedAction,
   type AgyModel,
   type AgyResult,
+  type AgyUsage,
   addUsage,
   approvalMessage,
   busyMessage,
@@ -50,7 +51,10 @@ import {
   MODE_CONFIG_ID,
   MODEL_CONFIG_ID,
   type Mode,
+  noteStepUsage,
   parseModels,
+  runUsage,
+  type StepUsages,
   stepToSessionUpdates,
   toolCallId,
   toolKind,
@@ -78,6 +82,8 @@ interface Session {
   closing: Promise<unknown> | undefined;
   allowForSession: boolean;
   turn: Turn | undefined;
+  // The conversation's running total as agy last reported it, to tell what a run added
+  lastTotal: AgyUsage | undefined;
 }
 
 interface DeniedToolCall {
@@ -87,7 +93,15 @@ interface DeniedToolCall {
 }
 
 type TurnOutcome =
-  | { result: AgyResult; deniedToolCalls: DeniedToolCall[] }
+  | {
+      result: AgyResult;
+      deniedToolCalls: DeniedToolCall[];
+      // What this run itself used, and how many model calls that took
+      usage: AgyUsage | undefined;
+      modelCalls: number;
+      // The usage is the conversation's total: nothing said what this run added
+      cumulative: boolean;
+    }
   | { result: "cancelled"; deniedToolCalls: [] };
 
 function argValue(name: string): string | undefined {
@@ -187,10 +201,11 @@ class AgyAgent implements Agent {
 
     let outcome = await this.#runTurn(session, userMessage(params.prompt), false);
     // One ACP turn can span several agy runs when an action is denied and then approved.
-    // Each run reports only its own tokens, so they are summed rather than overwritten.
-    let usage = outcome.result === "cancelled" ? undefined : outcome.result.usage;
+    // Each run's usage is its own, so they are summed rather than overwritten.
+    let usage = outcome.result === "cancelled" ? undefined : outcome.usage;
     let runs = 1;
-    let modelTurns = outcome.result === "cancelled" ? 0 : (outcome.result.num_turns ?? 0);
+    let modelTurns = outcome.result === "cancelled" ? 0 : outcome.modelCalls;
+    let cumulative = outcome.result !== "cancelled" && outcome.cumulative;
     while (outcome.result !== "cancelled" && outcome.result.denied_actions?.length) {
       const denied = outcome.result.denied_actions;
       // Plan mode denies edits on purpose, and nothing is denied once permissions are skipped
@@ -209,8 +224,9 @@ class AgyAgent implements Agent {
       outcome = await this.#runTurn(session, userMessageLine(approvalMessage(denied)), true);
       runs += 1;
       if (outcome.result !== "cancelled") {
-        usage = addUsage(usage, outcome.result.usage);
-        modelTurns += outcome.result.num_turns ?? 0;
+        usage = addUsage(usage, outcome.usage);
+        modelTurns += outcome.modelCalls;
+        cumulative ||= outcome.cumulative;
       }
     }
 
@@ -243,7 +259,15 @@ class AgyAgent implements Agent {
       },
       // agy does not report a context window, so there is no honest usage_update to send.
       // These say how much work the turn really was, which retries otherwise hide.
-      _meta: { "use-acp/agy": { runs, modelTurns, durationSeconds: result.duration_seconds } },
+      _meta: {
+        "use-acp/agy": {
+          runs,
+          modelTurns,
+          durationSeconds: result.duration_seconds,
+          // Said only when true: the usage above is the whole conversation's, not this turn's
+          ...(cumulative ? { usageScope: "session_cumulative" } : {}),
+        },
+      },
     };
   }
 
@@ -275,6 +299,7 @@ class AgyAgent implements Agent {
       closing: undefined,
       allowForSession: false,
       turn: undefined,
+      lastTotal: undefined,
     };
   }
 
@@ -367,6 +392,7 @@ class AgyAgent implements Agent {
       if (turn.cancelled) return { result: "cancelled", deniedToolCalls: [] };
 
       const known = new Set<string>();
+      const stepUsages: StepUsages = new Map();
       const deniedToolCalls: DeniedToolCall[] = [];
       // Keep updates in order, and flush them before the prompt returns
       let updates = Promise.resolve();
@@ -374,6 +400,7 @@ class AgyAgent implements Agent {
         child.onEvent = (event) => {
           if (event.event === "step_update" && "step_update" in event) {
             const step = event.step_update;
+            noteStepUsage(stepUsages, step);
             for (const update of stepToSessionUpdates(step, known)) {
               updates = updates.then(() => this.#notify(session, update));
             }
@@ -405,7 +432,13 @@ class AgyAgent implements Agent {
         return { result: "cancelled", deniedToolCalls: [] };
       }
       await updates;
-      return { result, deniedToolCalls: result.denied_actions?.length ? deniedToolCalls : [] };
+      const spent = runUsage(stepUsages, result.usage, session.lastTotal);
+      session.lastTotal = result.usage ?? session.lastTotal;
+      return {
+        result,
+        deniedToolCalls: result.denied_actions?.length ? deniedToolCalls : [],
+        ...spent,
+      };
     } finally {
       session.turn = undefined;
     }

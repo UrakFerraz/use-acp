@@ -46,11 +46,12 @@ export interface AgyResult {
   status: string;
   response: string;
   error?: string;
+  /** The conversation's running total, not this run's: see {@link runUsage} */
   usage?: AgyUsage;
   denied_actions?: AgyDeniedAction[];
   /** How long agy took, including its own overhead around the model calls */
   duration_seconds?: number;
-  /** Model turns agy ran to produce this result */
+  /** User turns the conversation has taken so far, this one included */
   num_turns?: number;
 }
 
@@ -246,12 +247,66 @@ function toolLocations(tool: AgyToolInfo) {
   });
 }
 
+/** What each model step of a run used, by step index: a step that reports twice counts once */
+export type StepUsages = Map<number, AgyUsage>;
+
+export function noteStepUsage(steps: StepUsages, step: AgyStep): void {
+  if (step.usage) steps.set(step.step_index, step.usage);
+}
+
+/**
+ * What a conversation's running total grew by since `baseline`. A total that fell below it is a
+ * conversation that started over, so it counts whole. Undefined without both ends.
+ */
+export function usageSince(
+  total: AgyUsage | undefined,
+  baseline: AgyUsage | undefined,
+): AgyUsage | undefined {
+  if (!total || !baseline) return undefined;
+  if (total.input_tokens < baseline.input_tokens || total.total_tokens < baseline.total_tokens) {
+    return total;
+  }
+  return {
+    input_tokens: total.input_tokens - baseline.input_tokens,
+    output_tokens: Math.max(0, total.output_tokens - baseline.output_tokens),
+    thinking_tokens: Math.max(0, (total.thinking_tokens ?? 0) - (baseline.thinking_tokens ?? 0)),
+    cache_read_tokens: Math.max(
+      0,
+      (total.cache_read_tokens ?? 0) - (baseline.cache_read_tokens ?? 0),
+    ),
+    total_tokens: total.total_tokens - baseline.total_tokens,
+  };
+}
+
+/**
+ * What one run itself used.
+ *
+ * agy's `result.usage` is the conversation's running total, so returning it as the turn's usage
+ * (as the bridge did) made every turn carry all the turns before it. Each model step says what
+ * that one call used, and the steps of a run add up to exactly what the total grew by, so they
+ * are the run's usage. An agy that reports no step usage falls back to the growth of the total
+ * since the last result this bridge saw; with no such result (a conversation resumed after a
+ * restart) all that is known is the total, which is returned marked `cumulative`.
+ */
+export function runUsage(
+  steps: StepUsages,
+  total: AgyUsage | undefined,
+  baseline: AgyUsage | undefined,
+): { usage: AgyUsage | undefined; cumulative: boolean; modelCalls: number } {
+  let usage: AgyUsage | undefined;
+  for (const step of steps.values()) usage = addUsage(usage, step);
+  if (usage) return { usage, cumulative: false, modelCalls: steps.size };
+  const grown = usageSince(total, baseline);
+  if (grown) return { usage: grown, cumulative: false, modelCalls: 0 };
+  return { usage: total, cumulative: total !== undefined, modelCalls: 0 };
+}
+
 /**
  * Adds a run's usage to what the turn has spent so far.
  *
  * One ACP turn can be several agy runs: a denied action is re-run after the user approves it.
- * Each run reports only its own usage, so taking the last one — which is what the bridge used
- * to return — silently discarded every earlier attempt's tokens.
+ * Each run's usage (see {@link runUsage}) is its own, so taking the last one — which is what the
+ * bridge once returned — silently discarded every earlier attempt's tokens.
  */
 export function addUsage(
   total: AgyUsage | undefined,
