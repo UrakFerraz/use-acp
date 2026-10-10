@@ -187,6 +187,8 @@ export interface NewioRuntime {
   team_effort?: string | null;
   /** The permission mode every session of the agent opens in; unset leaves the program's own */
   permission_mode?: string | null;
+  /** Whether the agent may convene its owner's other agents: put them into the groups it runs */
+  coordinator?: boolean;
   desired_state: "running" | "stopped";
   /** What the connector last said: stopped, starting, running, error */
   status: string;

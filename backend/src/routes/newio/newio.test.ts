@@ -531,6 +531,30 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     expect((await save({ permission_mode: "" })).status).toBe(400);
   });
 
+  test("agents: the coordinator flag is saved with the runtime, and a save without it keeps it", async () => {
+    const rita = await human("rita");
+    const { body } = await call<{ agent: NewioAgent }>(rita, "POST", "/agents", {
+      username: "agent_rita",
+      display_name: "Rita's Agent",
+    });
+    const save = (extra: Record<string, unknown>) =>
+      call<{ agent: NewioAgent }>(rita, "PUT", `/agents/${body.agent.id}/runtime`, {
+        type: "claude-code",
+        cwd: "/tmp/agent",
+        ...extra,
+      });
+
+    expect((await save({})).body.agent.runtime).toMatchObject({ coordinator: false });
+    expect((await save({ coordinator: true })).body.agent.runtime).toMatchObject({
+      coordinator: true,
+    });
+    expect((await save({})).body.agent.runtime).toMatchObject({ coordinator: true });
+    expect((await save({ coordinator: false })).body.agent.runtime).toMatchObject({
+      coordinator: false,
+    });
+    expect((await save({ coordinator: "yes" })).status).toBe(400);
+  });
+
   test("agents: the owner edits global memory within the limits", async () => {
     const yan = await human("yan");
     const { body } = await call<{ agent: NewioAgent }>(yan, "POST", "/agents", {
