@@ -19,6 +19,7 @@ import { Freshness } from "./freshness";
 import { KpiStrip } from "./kpi-strip";
 import { SessionDetail } from "./session-detail";
 import { SessionsTable } from "./sessions-table";
+import { TokenDetail } from "./token-detail";
 
 const BREAKDOWNS: GroupBy[] = ["agent", "model", "harness", "vendor", "effort"];
 
@@ -155,6 +156,8 @@ export function ObservabilityPage({
           />
 
           <KpiStrip metrics={metrics} />
+
+          <TokenDetail metrics={metrics} />
 
           {online && history.summary && (
             <Card>
