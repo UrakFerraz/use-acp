@@ -906,6 +906,7 @@ export class AgentRuntime {
       mode: this.#mode,
       routeKey: session.key,
       memory,
+      coordinator: this.agent.runtime?.coordinator ?? false,
       handoff,
     });
   }

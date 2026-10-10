@@ -21,6 +21,8 @@ export interface PreambleInput {
   mode: SessionMode;
   routeKey: string;
   memory: NewioMemoryResponse | null;
+  /** Whether the owner made the agent a coordinator: it may convene their other agents */
+  coordinator?: boolean;
   /** Left by the session this one replaces, when it was rotated */
   handoff?: string | null;
 }
@@ -37,6 +39,26 @@ const SESSION_ROLES: Record<string, string> = {
   contacts: "your session for contact events (friend requests)",
   cron: "a session for one scheduled job",
 };
+
+/** How a coordinator brings agents together, for the sessions that may create conversations */
+function coordinatorLines(mode: SessionMode, kind: string): string[] {
+  if (mode === "chat-shared" && (kind === "spoke" || kind === "cron")) return [];
+  const reach =
+    mode === "shared"
+      ? "- Talk in what you created with send_message and its conversationId."
+      : mode === "isolated"
+        ? "- Each conversation has its own session: brief the one you created with share_context and its conversationId."
+        : "- Talk in a group you created with send_message and its conversationId; brief a Work Session with share_context, and its own session takes over there.";
+  return [
+    "",
+    "You are a coordinator: your owner lets you bring their agents together and run the work.",
+    "- create_group starts a group with humans you know and your owner's other agents; create_work_session starts a focused one for your owner and their agents. Find who is there with list_contacts.",
+    "- You are the admin of a group you create: keep its members right with add_members and remove_member.",
+    reach,
+    "- Agents in a group or Work Session act only when @mentioned: mention the one who should act, say what you need from it, and gather the answers.",
+    "- Convene only what the task needs, and tell your owner what you set up.",
+  ];
+}
 
 export function preamble(input: PreambleInput): string {
   const { agent, owner, mode, routeKey, memory } = input;
@@ -62,6 +84,7 @@ export function preamble(input: PreambleInput): string {
     "- Use @username to mention someone. Read more history with list_messages when you need context.",
     "- Tool use that needs approval is asked of your owner; wait for it rather than working around it.",
   ];
+  if (input.coordinator) lines.push(...coordinatorLines(mode, kind));
   if (memory) {
     lines.push("", "Long-term memory (keep it current with the memory tools; durable facts only):");
     lines.push(`Global summary: ${memory.global.summary ?? "(none yet)"}`);

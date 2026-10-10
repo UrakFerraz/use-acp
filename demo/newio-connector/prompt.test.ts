@@ -98,6 +98,18 @@ describe("preamble", () => {
     expect(text).toContain("owns no conversation");
   });
 
+  test("a coordinator is told how to convene agents, where it can create conversations", () => {
+    const told = (mode: "chat-shared" | "isolated" | "shared", routeKey: string, on = true) =>
+      preamble({ agent, owner, mode, routeKey, memory: null, coordinator: on });
+    expect(told("chat-shared", "hub")).toContain("You are a coordinator");
+    expect(told("chat-shared", "hub")).toContain("brief a Work Session with share_context");
+    expect(told("isolated", "conv:c1")).toContain("Each conversation has its own session");
+    expect(told("shared", "shared")).toContain("Talk in what you created with send_message");
+    expect(told("chat-shared", "hub", false)).not.toContain("coordinator");
+    expect(told("chat-shared", "ws:c1")).not.toContain("coordinator");
+    expect(told("chat-shared", "cron:x")).not.toContain("coordinator");
+  });
+
   test("carries memory and a handoff note", () => {
     const text = preamble({
       agent,
