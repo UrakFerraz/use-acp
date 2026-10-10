@@ -56,7 +56,7 @@ function Section({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-1.5 px-4 py-1.5 text-[13px] text-muted-foreground hover:text-foreground"
+        className="flex w-full items-center gap-1.5 px-4 py-1.5 text-[13px] text-muted-foreground hover:text-foreground max-md:px-3"
         aria-expanded={open}
       >
         <Chevron className="size-3.5" />
@@ -85,7 +85,7 @@ function Row({
         type="button"
         onClick={onOpen}
         className={cn(
-          "flex w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-newio-pane-active",
+          "flex w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-newio-pane-active max-md:gap-2.5 max-md:px-3 max-md:py-1.5",
           active && "bg-newio-pane-active",
         )}
       >
@@ -156,8 +156,8 @@ export function ConversationList({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-16 shrink-0 items-center justify-between px-4">
-        <h2 className="text-lg font-semibold">Conversations</h2>
+      <header className="flex h-16 shrink-0 items-center justify-between px-4 max-md:h-12 max-md:px-3">
+        <h2 className="text-lg font-semibold max-md:text-base">Conversations</h2>
         {onCompose && (
           <button
             type="button"
@@ -169,7 +169,7 @@ export function ConversationList({
           </button>
         )}
       </header>
-      <div className="border-b px-4 pb-3">
+      <div className="border-b px-4 pb-3 max-md:px-3 max-md:pb-2">
         <label className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm">
           <Search className="size-4 text-muted-foreground" />
           <input

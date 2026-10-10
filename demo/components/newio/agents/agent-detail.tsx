@@ -161,7 +161,11 @@ export function AgentDetail({
         <div className="pt-3">{actions}</div>
       </header>
 
-      <div role="tablist" className="mt-5 flex gap-1 border-b px-8">
+      {/* Five tabs don't fit a narrow screen: there the strip scrolls sideways */}
+      <div
+        role="tablist"
+        className="mt-5 flex gap-1 border-b px-8 max-md:overflow-x-auto max-md:overflow-y-hidden max-md:whitespace-nowrap"
+      >
         {TABS.map(({ id, label }) => (
           <button
             key={id}
