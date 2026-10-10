@@ -191,6 +191,48 @@ describe("POST /api/observability/events: validation", () => {
     });
   });
 
+  test("says what an agent's token counts cover when the sender doesn't", async () => {
+    expect(await stored(turnRow())).toMatchObject({
+      usage_scope: "turn",
+      thought_in_output: true,
+    });
+    // Their prompt response carries only the turn's last model call
+    expect(await stored(turnRow({ agent_id: "codex", model: "gpt-5.5" }))).toMatchObject({
+      usage_scope: "last_call",
+      thought_in_output: true,
+    });
+    expect(await stored(turnRow({ agent_id: "opencode", model: null }))).toMatchObject({
+      usage_scope: "last_call",
+      thought_in_output: false,
+    });
+    expect(await stored(turnRow({ agent_id: "custom" }))).toMatchObject({
+      usage_scope: "turn",
+      thought_in_output: null,
+    });
+    // A snapshot has no tokens to describe
+    expect(await stored(contextRow({ agent_id: "codex" }))).toMatchObject({
+      usage_scope: "turn",
+      thought_in_output: null,
+    });
+  });
+
+  test("keeps the scope, source and turn detail a sender worked out", async () => {
+    const detail = {
+      agent_id: "codex",
+      usage_scope: "turn",
+      usage_source: "engine_log",
+      thought_in_output: false,
+      model_exact: "gpt-5.5-2026-08-01",
+      model_calls: 5,
+      first_output_ms: 120,
+      permission_wait_ms: 4000,
+      permission_requests: 2,
+    };
+    expect(await stored(turnRow(detail))).toMatchObject(detail);
+    expect((await rejected(turnRow({ usage_scope: "sometimes" }))).status).toBe(400);
+    expect((await rejected(turnRow({ permission_wait_ms: -1 }))).status).toBe(400);
+  });
+
   test("keeps the dimensions the client sent", async () => {
     expect(
       await stored(
@@ -327,6 +369,52 @@ describe.skipIf(!DATABASE_URL)(
         effort: "high",
         included_in_parent: false,
       });
+    });
+
+    test("stores what the counts cover and the turn's detail, and the defaults when left out", async () => {
+      await send([
+        turnRow({
+          id: "detail",
+          agent_id: "opencode",
+          usage_scope: "turn",
+          usage_source: "engine_log",
+          model_exact: "omniroute/omini-unlimited",
+          model_calls: 3,
+          first_output_ms: 150,
+          permission_wait_ms: 2500,
+          permission_requests: 1,
+        }),
+        turnRow({ id: "plain", agent_id: "agy" }),
+      ]);
+      const { rows } = await db.query(
+        `SELECT id, usage_scope, usage_source, thought_in_output, model_exact, model_calls,
+                first_output_ms, permission_wait_ms, permission_requests
+           FROM observability_events WHERE id IN ('detail', 'plain') ORDER BY id`,
+      );
+      expect(rows).toEqual([
+        {
+          id: "detail",
+          usage_scope: "turn",
+          usage_source: "engine_log",
+          thought_in_output: false,
+          model_exact: "omniroute/omini-unlimited",
+          model_calls: 3,
+          first_output_ms: 150,
+          permission_wait_ms: 2500,
+          permission_requests: 1,
+        },
+        {
+          id: "plain",
+          usage_scope: "turn",
+          usage_source: null,
+          thought_in_output: true,
+          model_exact: null,
+          model_calls: null,
+          first_output_ms: null,
+          permission_wait_ms: null,
+          permission_requests: null,
+        },
+      ]);
     });
 
     test("cost keeps its precision", async () => {

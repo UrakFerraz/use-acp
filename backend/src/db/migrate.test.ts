@@ -32,6 +32,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
       "009_newio_agent_model.sql",
       "010_newio_agent_subagents.sql",
       "011_newio_agent_permission_mode.sql",
+      "012_observability_usage_scope.sql",
     ]);
 
     const columns = await db.query(
@@ -128,6 +129,7 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         "009_newio_agent_model.sql",
         "010_newio_agent_subagents.sql",
         "011_newio_agent_permission_mode.sql",
+        "012_observability_usage_scope.sql",
       ]);
       const { rows } = await legacy.db.query(
         `SELECT id, kind, context_id, context_parent_id, context_kind, context_label, harness,
@@ -247,10 +249,78 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         "009_newio_agent_model.sql",
         "010_newio_agent_subagents.sql",
         "011_newio_agent_permission_mode.sql",
+        "012_observability_usage_scope.sql",
       ]);
       expect(await prompt()).toEqual([
         { id: "cl", prompt: 80 },
         { id: "cx", prompt: 49_615 },
+      ]);
+    } finally {
+      await legacy.drop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("012 marks what stored counts cover, and leaves the counts as they were", async () => {
+    const legacy = await createTestSchema();
+    const dir = await mkdtemp(path.join(tmpdir(), "migrations-"));
+    try {
+      for (const name of [
+        "001_observability_events.sql",
+        "002_factory.sql",
+        "003_factory_v2.sql",
+        "004_observability_contexts.sql",
+        "005_context_cost_deltas.sql",
+        "006_cache_prompt_tokens.sql",
+      ]) {
+        await copyFile(path.join(MIGRATIONS_DIR, name), path.join(dir, name));
+      }
+      await migrate(legacy.db, dir);
+      const row = (
+        id: string,
+        kind: string,
+        agent: string,
+        harness: string,
+        total: number | null,
+      ) =>
+        legacy.db.query(
+          `INSERT INTO observability_events (id, kind, occurred_at, agent_id, session_id, context_id,
+                                             context_kind, harness, input_tokens, output_tokens,
+                                             total_tokens, context_used, context_size, attributes)
+           VALUES ($1, $2, now(), $3, 's', 's', 'session', $4, $5, $5, $5, $6, $6, '{}')`,
+          [id, kind, agent, harness, total, kind === "context" ? 1 : null],
+        );
+      await row("agy-turn", "turn", "agy", "newio", 500);
+      await row("agy-factory", "agent_turn", "agy", "software-factory", 500);
+      // A team member's context id is made up, so its conversations cannot be told apart
+      await row("agy-team", "agent_turn", "agy", "teams", 500);
+      await row("agy-silent", "turn", "agy", "direct", null);
+      await row("codex-turn", "turn", "codex", "direct", 500);
+      await row("opencode-turn", "turn", "opencode", "newio", 500);
+      await row("claude-turn", "turn", "claude", "direct", 500);
+      await row("custom-turn", "turn", "custom", "custom", 500);
+      await row("codex-window", "context", "codex", "direct", null);
+
+      await migrate(legacy.db);
+      const { rows } = await legacy.db.query(
+        `SELECT id, usage_scope, thought_in_output, total_tokens::int AS total
+           FROM observability_events ORDER BY id`,
+      );
+      expect(rows).toEqual([
+        {
+          id: "agy-factory",
+          usage_scope: "session_cumulative",
+          thought_in_output: true,
+          total: 500,
+        },
+        { id: "agy-silent", usage_scope: "turn", thought_in_output: true, total: null },
+        { id: "agy-team", usage_scope: "turn", thought_in_output: true, total: 500 },
+        { id: "agy-turn", usage_scope: "session_cumulative", thought_in_output: true, total: 500 },
+        { id: "claude-turn", usage_scope: "turn", thought_in_output: true, total: 500 },
+        { id: "codex-turn", usage_scope: "last_call", thought_in_output: true, total: 500 },
+        { id: "codex-window", usage_scope: "turn", thought_in_output: null, total: null },
+        { id: "custom-turn", usage_scope: "turn", thought_in_output: null, total: 500 },
+        { id: "opencode-turn", usage_scope: "last_call", thought_in_output: false, total: 500 },
       ]);
     } finally {
       await legacy.drop();

@@ -1,7 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { Queryable } from "../db.ts";
-import { harnessOf, splitEffort, vendorOf } from "../dimensions.ts";
+import {
+  harnessOf,
+  splitEffort,
+  thoughtInOutputOf,
+  usageScopeOf,
+  vendorOf,
+} from "../dimensions.ts";
 
 const MAX_EVENTS_PER_REQUEST = 500;
 const INT32_MAX = 2_147_483_647;
@@ -37,6 +43,11 @@ const shared = {
   cached_read_tokens: count,
   cached_write_tokens: count,
   total_tokens: count,
+  usage_scope: z.enum(["turn", "last_call", "session_cumulative"]).nullish(),
+  usage_source: optionalText(50),
+  thought_in_output: z.boolean().nullish(),
+  model_exact: optionalText(200),
+  model_calls: int32.nullish(),
 
   context_used: count,
   context_size: count,
@@ -48,6 +59,9 @@ const shared = {
   ended_at: timestamp.nullish(),
   duration_ms: int32.nullish(),
   first_chunk_ms: int32.nullish(),
+  first_output_ms: int32.nullish(),
+  permission_wait_ms: int32.nullish(),
+  permission_requests: int32.nullish(),
   tool_calls: int32.nullish(),
   stop_reason: optionalText(100),
   error: optionalText(10_000),
@@ -123,6 +137,10 @@ export function normalizeEvent(event: Event) {
     context_kind: row.context_kind ?? "session",
     harness: row.harness ?? harnessOf(row.agent_id),
     vendor: row.vendor ?? vendorOf(split.model, row.agent_id),
+    // A snapshot has no tokens for a scope to describe
+    usage_scope: row.usage_scope ?? (row.kind === "context" ? "turn" : usageScopeOf(row.agent_id)),
+    thought_in_output:
+      row.thought_in_output ?? (row.kind === "context" ? null : thoughtInOutputOf(row.agent_id)),
   };
 }
 
@@ -152,6 +170,11 @@ const COLUMNS = [
   "cached_read_tokens",
   "cached_write_tokens",
   "total_tokens",
+  "usage_scope",
+  "usage_source",
+  "thought_in_output",
+  "model_exact",
+  "model_calls",
   "context_used",
   "context_size",
   "cost_amount",
@@ -160,6 +183,9 @@ const COLUMNS = [
   "ended_at",
   "duration_ms",
   "first_chunk_ms",
+  "first_output_ms",
+  "permission_wait_ms",
+  "permission_requests",
   "tool_calls",
   "stop_reason",
   "error",

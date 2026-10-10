@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MIGRATIONS_DIR, migrate } from "./db/migrate.ts";
 import { createTestSchema, DATABASE_URL } from "./db/test-db.ts";
 import type { Db } from "./db.ts";
-import { harnessOf, splitEffort, vendorOf } from "./dimensions.ts";
+import { harnessOf, splitEffort, thoughtInOutputOf, usageScopeOf, vendorOf } from "./dimensions.ts";
 
 // [agent_id, model] pairs, fed to both the TS rules and migration 004's backfill
 const FIXTURES: Array<[string, string | null]> = [
@@ -53,6 +53,29 @@ describe("vendorOf", () => {
     expect(vendorOf(null, "codex")).toBe("openai");
     expect(vendorOf(undefined, "agy")).toBe("google");
     expect(vendorOf("opencode/big-pickle", "opencode")).toBeNull();
+  });
+});
+
+describe("usageScopeOf", () => {
+  test("codex and opencode report only a turn's last model call", () => {
+    expect(usageScopeOf("codex")).toBe("last_call");
+    expect(usageScopeOf("opencode")).toBe("last_call");
+  });
+
+  test("everything else is taken to report the turn", () => {
+    for (const agent of ["claude", "agy", "teams", "custom", "anything"]) {
+      expect(usageScopeOf(agent)).toBe("turn");
+    }
+  });
+});
+
+describe("thoughtInOutputOf", () => {
+  test("says where each agent counts its thinking, and null when that isn't known", () => {
+    expect(thoughtInOutputOf("claude")).toBe(true);
+    expect(thoughtInOutputOf("codex")).toBe(true);
+    expect(thoughtInOutputOf("agy")).toBe(true);
+    expect(thoughtInOutputOf("opencode")).toBe(false);
+    expect(thoughtInOutputOf("custom")).toBeNull();
   });
 });
 

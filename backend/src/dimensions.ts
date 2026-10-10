@@ -37,6 +37,30 @@ export function vendorOf(model: string | null | undefined, agentId: string): Ven
   return AGENT_VENDORS[agentId] ?? null;
 }
 
+/** What a row's token counts cover: see migration 012 */
+export type UsageScope = "turn" | "last_call" | "session_cumulative";
+
+// codex-acp and OpenCode put only the turn's last model call on the prompt response
+const LAST_CALL_AGENTS = new Set<string>(["codex", "opencode"]);
+
+/** What an agent's reported usage covers when its sender does not say. */
+export function usageScopeOf(agentId: string): UsageScope {
+  return LAST_CALL_AGENTS.has(agentId) ? "last_call" : "turn";
+}
+
+const THOUGHT_IN_OUTPUT: Record<string, boolean> = {
+  claude: true,
+  codex: true,
+  agy: true,
+  teams: true,
+  opencode: false,
+};
+
+/** Whether an agent counts thinking inside its output tokens; null when that is not known. */
+export function thoughtInOutputOf(agentId: string): boolean | null {
+  return THOUGHT_IN_OUTPUT[agentId] ?? null;
+}
+
 /** Splits an effort folded into the model id ("gemini-3.1-pro-high"). */
 export function splitEffort(model: string | null | undefined): {
   model: string | null;
