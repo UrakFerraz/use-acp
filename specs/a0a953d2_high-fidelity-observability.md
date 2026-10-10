@@ -123,6 +123,9 @@ Row kinds become:
 This lives in the view only; the client never re-derives it. Mark the OpenAI branch with a
 comment saying it is an assumption about codex-acp's mapping and is covered by one test.
 
+> Superseded. The OpenAI branch was wrong and migration 006 removed it: input excludes the cache
+> for every agent. See "6. Exact usage" at the end of this document.
+
 ---
 
 ## 3. Implementation stages
@@ -466,3 +469,69 @@ prop becomes unused (then remove it at the call site too).
   in 004 cover the new access paths. No retention policy is added here.
 - Optional, only if time remains: embed `<ContextExplorer variant="compact">` in
   `demo/components/factory-run-page.tsx` filtered by the run's `acp_session_id`.
+
+---
+
+## 6. Exact usage (migrations 012 and 013)
+
+A later review checked the stored rows against each agent's own records (Claude Code's
+transcripts, Codex's rollout files, OpenCode's session database, the Antigravity CLI's step
+events). The model above was sound; what the agents put in `usage` was not what it assumed.
+
+### What each agent reports
+
+| Agent | `usage` on the prompt response | Thought tokens | Reports a cost |
+|---|---|---|---|
+| Claude Code | the whole turn, for its main model | not reported (inside output) | yes, a running total |
+| Codex | the turn's last model call only | inside output | no |
+| OpenCode | the turn's last model step only | beside output | yes; `0` behind an unpriced gateway |
+| Antigravity (agy) | the CLI gives the conversation's running total; the bridge now gives each turn's own, from its model steps | inside output | no |
+
+Every agent reports input apart from its cache. What they call `totalTokens` differs (Claude
+counts cache reads and writes in it, Codex and OpenCode only reads, agy neither), so it is
+kept as reported and never summed.
+
+### Columns added
+
+`usage_scope` (`turn`, `last_call`, `session_cumulative`), `usage_source` (`acp`,
+`engine_log`), `thought_in_output`, `model_exact`, `model_calls`, `first_output_ms`,
+`permission_wait_ms`, `permission_requests`. A sender that says nothing gets the scope its agent
+is known for (`backend/src/dimensions.ts`).
+
+### Rules, continuing the three above
+
+4. A `session_cumulative` row holds its context's running total; what its turn used is the
+   difference from the context's previous such row, and a total that fell counts whole. Stored
+   values are never rewritten.
+5. `total_tokens` in the views is input + output + cache reads + cache writes, plus thought
+   tokens only where the agent counts them beside its output. The agent's own figure is
+   `reported_total_tokens`.
+6. A `last_call` row is `partial`: a lower bound for its turn. The Newio connector reads the
+   whole turn from the agent's own record (`demo/newio-connector/engine-usage.ts`) and stores it
+   as `turn` with `usage_source = 'engine_log'`; the reported figure is kept in
+   `attributes.reportedUsage`.
+7. `model_ms` is a turn's duration without its wait on the owner's permission answers; latency
+   percentiles are also given over it. `output_tokens_per_second` is output over that time from
+   the first output, and includes the agent running its tools.
+8. Cost is only what an agent reported. A turn's cost is the sum of the cost deltas of the
+   snapshots taken during it (`observability_turn_costs`; a snapshot that names no turn belongs
+   to the context's latest turn to have started by then). `cost_state` is `paid`, `zero` or
+   `unreported`, and token sums are given per state.
+
+`observability_usage` has one row per turn with its own counts under these rules;
+`observability_spend` is the same counted at the leaf (rule 1).
+
+A Claude Code turn's `_meta.quota.model_usage` names every model that spent tokens during it. The
+turn's usage is the main model's alone, so each other model gets an `agent_turn` row of its own
+(`context_kind = 'subagent'`, not included in its parent).
+
+### Limits
+
+- The browser path cannot read an agent's files, so its Codex and OpenCode rows stay `last_call`.
+- A context's first `session_cumulative` row counts whole: what came before it was never stored.
+- Agents Teams member rows from before member session ids were recorded are left as stored.
+- A cost reset is recognised only when the running total falls. Claude Code's total was seen to
+  carry on across a resumed session, so reopening a session is not taken as a reset.
+- The agents' record formats are their own and can change; the readers then return nothing and
+  the reported figure stands.
+

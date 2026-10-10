@@ -291,6 +291,18 @@ pnpm dev              # then open the demo and pick "Newio" in the sidebar
   and every change of a session's context window and cost to the Observability view, under
   the **Newio** harness. Each session is listed as `@username · route key`. Set
   `NEWIO_OBSERVABILITY_URL` to send the rows to another backend.
+  - A turn also records the model and effort it started on, the model that actually answered
+    when the agent names it, how many model calls it took, the time to its first output and to
+    the first chunk of its answer, and how long it waited on its owner's permission answers
+    (latency is shown without that wait).
+  - Agents do not mean the same thing by a turn's usage. Claude Code reports the whole turn;
+    Codex and OpenCode report only the last model call, so the connector reads the whole turn
+    from their own records (Codex's rollout file, OpenCode's session database) and falls back
+    to the reported figure, shown as "at least", when it cannot; the Antigravity CLI reports
+    the conversation's running total, which its bridge turns into each turn's own.
+  - Totals are worked out from the parts (input, output, cache reads and writes), the same way
+    for every agent. Cost is only ever what an agent reported: tokens are counted as paid,
+    zero-cost, or with no cost reported, never estimated.
 
 ## LangChain memory examples
 
