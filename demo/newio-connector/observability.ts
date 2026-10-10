@@ -52,6 +52,15 @@ export interface NewioTurn extends NewioScope {
   permissionRequests?: number;
   /** The prompt response's `_meta`, where an agent can attach anything it likes */
   meta?: Record<string, unknown> | null;
+  /**
+   * Set when `usage` is the whole turn as read from the agent's own record (engine-usage.ts),
+   * with what the agent itself reported: only its last model call.
+   */
+  usageScope?: "turn";
+  usageSource?: "engine_log";
+  modelCalls?: number;
+  modelExact?: string | null;
+  reportedUsage?: Usage | null;
   toolCalls: number;
   stopReason: string | null;
   usage: Usage | null;
@@ -163,10 +172,12 @@ export function newioTurnRow(turn: NewioTurn): ObservabilityEventRow {
     cached_write_tokens: usage?.cachedWriteTokens ?? null,
     total_tokens: usage?.totalTokens ?? null,
     // Left out unless known: the backend goes by the agent (migration 012)
-    ...(detail.usage_scope ? { usage_scope: detail.usage_scope } : {}),
-    usage_source: usage ? "acp" : null,
-    model_exact: detail.model_exact ?? null,
-    model_calls: detail.model_calls ?? null,
+    ...(turn.usageScope || detail.usage_scope
+      ? { usage_scope: turn.usageScope ?? detail.usage_scope }
+      : {}),
+    usage_source: turn.usageSource ?? (usage ? "acp" : null),
+    model_exact: turn.modelExact ?? detail.model_exact ?? null,
+    model_calls: turn.modelCalls ?? detail.model_calls ?? null,
     started_at: new Date(turn.startedAt).toISOString(),
     ended_at: new Date(turn.endedAt).toISOString(),
     duration_ms: Math.max(0, Math.round(turn.endedAt - turn.startedAt)),
@@ -184,6 +195,7 @@ export function newioTurnRow(turn: NewioTurn): ObservabilityEventRow {
       events: turn.events,
       internal: turn.conversationId === null,
       ...withMeta(turn.meta),
+      ...(turn.reportedUsage ? { reportedUsage: turn.reportedUsage } : {}),
     },
   };
 }

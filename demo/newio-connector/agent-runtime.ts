@@ -44,6 +44,7 @@ import {
   type Settled,
   wantedChoices,
 } from "./choices.ts";
+import { wholeTurnUsage } from "./engine-usage.ts";
 import { sessionMeta, spawnEnv } from "./engines.ts";
 import { launchCommand } from "./launchers.ts";
 import type { NewioObservability, NewioScope } from "./observability.ts";
@@ -139,6 +140,8 @@ export interface RuntimeOptions {
   idleMs?: number;
   /** How long an unanswered permission request waits before it's declined (Newio: 5 minutes) */
   permissionMs?: number;
+  /** Replaces reading the agent's own record of a turn (engine-usage.ts), for tests */
+  engineUsage?: typeof wholeTurnUsage;
   /** Replaces spawning the agent, for tests: returns the ACP stream to it */
   connect?: (agent: NewioAgent) => { stream: Stream; kill: () => void };
 }
@@ -820,6 +823,17 @@ export class AgentRuntime {
         // The prompt response is not validated on the way in: one bad count would be refused
         // by the backend along with every row sent beside it
         const reported = sanitizeUsage(response?.usage);
+        // Some agents report only their last model call: their own record has the whole turn
+        const whole =
+          reported && this.#options.observability
+            ? await (this.#options.engineUsage ?? wholeTurnUsage)(this.agent.runtime?.type, {
+                sessionId,
+                startedAt: turn.startedAt,
+                endedAt,
+                env: this.#agentEnv(),
+                reported,
+              }).catch(() => null)
+            : null;
         this.#options.observability?.turn({
           ...this.#scope(session, sessionId),
           model: turn.model,
@@ -834,7 +848,16 @@ export class AgentRuntime {
           meta: (response?._meta as Record<string, unknown> | null | undefined) ?? null,
           toolCalls: turn.toolCalls,
           stopReason: response?.stopReason ?? null,
-          usage: reported,
+          usage: whole?.usage ?? reported,
+          ...(whole
+            ? {
+                usageScope: "turn" as const,
+                usageSource: "engine_log" as const,
+                modelCalls: whole.modelCalls,
+                modelExact: whole.modelExact,
+                reportedUsage: reported,
+              }
+            : {}),
           error: failure,
           conversationId: turn.replyTo,
           events: batch.length,
@@ -849,6 +872,12 @@ export class AgentRuntime {
       if (turn?.capture) await turn.capture(turn.captured.trim());
       this.#scheduleLive();
     }
+  }
+
+  /** The environment the agent runs in: its own when it has one, else the connector's */
+  #agentEnv(): Record<string, string | undefined> {
+    const env = this.agent.runtime?.env ?? {};
+    return Object.keys(env).length > 0 ? env : process.env;
   }
 
   /** What every observability row of a session says about where it came from */

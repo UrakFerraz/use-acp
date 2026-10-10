@@ -13,7 +13,7 @@ import type {
   NewioMessage,
   NewioRuntime,
 } from "../../backend/src/newio/contract.ts";
-import { AgentRuntime } from "./agent-runtime.ts";
+import { AgentRuntime, type RuntimeOptions } from "./agent-runtime.ts";
 import type { BackendClient } from "./backend-client.ts";
 import type { NewioObservability, NewioSnapshot, NewioTurn } from "./observability.ts";
 
@@ -392,6 +392,8 @@ function start(
     load?: boolean;
     modes?: boolean;
     usage?: unknown;
+    /** Stands in for reading the agent's own record of a turn */
+    engineUsage?: RuntimeOptions["engineUsage"];
   } = {},
 ) {
   const backend = fakeApi(options);
@@ -411,6 +413,7 @@ function start(
     observability,
     permissionMs: options.permissionMs,
     idleMs: options.idleMs,
+    engineUsage: options.engineUsage,
     connect: () => ({ stream: agent.stream, kill: vi.fn() }),
   });
   runtimes.push(runtime);
@@ -1023,6 +1026,74 @@ describe("AgentRuntime", () => {
       const late = snapshots.find((s) => s.usage.used === 77_777);
       expect(turns).toHaveLength(2);
       expect(late?.turnId).toBe(turns[1]?.id);
+    });
+  });
+
+  describe("an agent that reports only its last model call", () => {
+    const whole = {
+      usage: {
+        inputTokens: 126_463,
+        outputTokens: 1646,
+        cachedReadTokens: 24_570,
+        totalTokens: 152_679,
+      },
+      modelCalls: 5,
+      modelExact: "omniroute/omini-unlimited",
+    };
+
+    test("is counted for the whole turn, from its own record, with what it reported kept", async () => {
+      const windows: Array<{ type: unknown; reported: unknown; env: unknown }> = [];
+      const { runtime, turns } = start({
+        runtime: { type: "opencode", env: { HOME: "/home/agent" } },
+        engineUsage: async (type, window) => {
+          windows.push({ type, reported: window.reported, env: window.env });
+          return whole;
+        },
+      });
+      await runtime.start();
+      await until(() => turns.length === 1);
+      const turn = turns[0] as NewioTurn;
+      expect(turn).toMatchObject({
+        usage: whole.usage,
+        usageScope: "turn",
+        usageSource: "engine_log",
+        modelCalls: 5,
+        modelExact: "omniroute/omini-unlimited",
+        reportedUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      });
+      // Asked for its type, with what it reported and the environment it runs in
+      expect(windows).toEqual([
+        {
+          type: "opencode",
+          reported: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+          env: { HOME: "/home/agent" },
+        },
+      ]);
+    });
+
+    test("keeps what it reported, unmarked, when its record cannot be read", async () => {
+      const { runtime, turns } = start({
+        runtime: { type: "codex" },
+        engineUsage: async () => null,
+      });
+      await runtime.start();
+      await until(() => turns.length === 1);
+      const turn = turns[0] as NewioTurn;
+      expect(turn.usage).toEqual({ inputTokens: 10, outputTokens: 5, totalTokens: 15 });
+      expect(turn).not.toHaveProperty("usageScope");
+      expect(turn).not.toHaveProperty("usageSource");
+    });
+
+    test("a reader that throws costs the turn nothing but the correction", async () => {
+      const { runtime, turns } = start({
+        runtime: { type: "codex" },
+        engineUsage: async () => {
+          throw new Error("the rollout file changed shape");
+        },
+      });
+      await runtime.start();
+      await until(() => turns.length === 1);
+      expect(turns[0]?.usage).toEqual({ inputTokens: 10, outputTokens: 5, totalTokens: 15 });
     });
   });
 });

@@ -274,4 +274,26 @@ describe("what a turn's row keeps beyond its tokens", () => {
     expect(row).toMatchObject({ model: "sonnet", model_exact: "claude-opus-5-5" });
     expect(row.attributes).toMatchObject({ turnId: "turn-1", meta });
   });
+
+  test("a turn read whole from the agent's own record says so, and keeps what it reported", () => {
+    const reportedUsage = { inputTokens: 13_812, outputTokens: 646, totalTokens: 14_458 };
+    const row = newioTurnRow({
+      ...turn,
+      usage: { inputTokens: 126_463, outputTokens: 1646, totalTokens: 152_679 },
+      usageScope: "turn",
+      usageSource: "engine_log",
+      modelCalls: 5,
+      modelExact: "omniroute/omini-unlimited",
+      reportedUsage,
+    });
+    expect(row).toMatchObject({
+      input_tokens: 126_463,
+      total_tokens: 152_679,
+      usage_scope: "turn",
+      usage_source: "engine_log",
+      model_calls: 5,
+      model_exact: "omniroute/omini-unlimited",
+    });
+    expect(row.attributes).toMatchObject({ reportedUsage });
+  });
 });
