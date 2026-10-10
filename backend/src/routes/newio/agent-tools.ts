@@ -19,17 +19,17 @@ export function agentToolsRouter({ db, bus, live, mediaDir }: NewioContext): Rou
     const agent = await accountById(db, agentId);
     if (!agent) throw notFound("No such agent");
     const { rows } = await db.query(
-      "SELECT session_mode FROM newio_agent_runtimes WHERE agent_id = $1",
+      "SELECT session_mode, coordinator FROM newio_agent_runtimes WHERE agent_id = $1",
       [agentId],
     );
-    const mode = ((rows[0] as { session_mode?: string } | undefined)?.session_mode ??
-      "chat-shared") as ToolContext["mode"];
-    return { db, bus, live, agent, mode, routeKey };
+    const runtime = rows[0] as { session_mode?: string; coordinator?: boolean } | undefined;
+    const mode = (runtime?.session_mode ?? "chat-shared") as ToolContext["mode"];
+    return { db, bus, live, agent, mode, coordinator: runtime?.coordinator === true, routeKey };
   };
 
   router.get("/tools", async (_req, res) => {
     const ctx = await contextFor(res);
-    res.json({ tools: listTools(ctx.mode, ctx.routeKey) });
+    res.json({ tools: listTools(ctx.mode, ctx.routeKey, ctx.coordinator) });
   });
 
   router.post("/tools/:name", async (req, res) => {

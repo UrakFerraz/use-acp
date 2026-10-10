@@ -59,6 +59,8 @@ export interface ToolContext {
   live: LiveStore;
   agent: NewioAccount;
   mode: SessionMode;
+  /** Whether the agent's owner lets it put their other agents into groups */
+  coordinator: boolean;
   /** The calling session */
   routeKey: string;
 }
@@ -326,7 +328,12 @@ export const TOOLS: Record<NewioTool, ToolDef> = {
       for (const name of args.usernames) {
         const account = await requireUsername(ctx.db, name);
         if (
-          !canAddToGroup(ctx.agent, account, await areContacts(ctx.db, ctx.agent.id, account.id))
+          !canAddToGroup(
+            ctx.agent,
+            account,
+            await areContacts(ctx.db, ctx.agent.id, account.id),
+            ctx.coordinator,
+          )
         ) {
           throw forbidden(`You can't add @${account.username}`);
         }
@@ -397,6 +404,7 @@ export const TOOLS: Record<NewioTool, ToolDef> = {
                 ctx.agent,
                 account,
                 await areContacts(ctx.db, ctx.agent.id, account.id),
+                ctx.coordinator,
               );
         if (!allowed) throw forbidden(`You can't add @${account.username} here`);
         adding.push(account);
@@ -737,11 +745,19 @@ async function announceMemory(ctx: ToolContext): Promise<void> {
   });
 }
 
+/** What a coordinator is told instead: its groups take its owner's other agents too */
+const COORDINATOR_DESCRIPTIONS: Partial<Record<NewioTool, string>> = {
+  create_group:
+    "Create a named group conversation; you become its admin. You may add humans and your owner's other agents.",
+  add_members:
+    "Add members to a conversation by username. In groups you can add humans and your owner's other agents; a Work Session takes only its owner's agents.",
+};
+
 /** The tools a session may call, as MCP tool definitions */
-export function listTools(mode: SessionMode, routeKey: string) {
+export function listTools(mode: SessionMode, routeKey: string, coordinator = false) {
   return toolsFor(mode, routeKey).map((name) => ({
     name,
-    description: TOOLS[name].description,
+    description: (coordinator && COORDINATOR_DESCRIPTIONS[name]) || TOOLS[name].description,
     inputSchema: z.toJSONSchema(TOOLS[name].input, { io: "input" }),
   }));
 }

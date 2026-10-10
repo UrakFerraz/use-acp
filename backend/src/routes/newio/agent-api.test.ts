@@ -355,6 +355,69 @@ describe.skipIf(!DATABASE_URL)(
       expect(added.status).toBe(403);
     });
 
+    test("a coordinator's group takes its owner's other agents, while the flag is on", async () => {
+      const { owner, agent, tool } = await setup("crd");
+      const agentOf = async (who: NewioAccount, username: string) =>
+        (
+          await call<{ agent: NewioAgent }>(as(who), "POST", "/agents", {
+            username,
+            display_name: username,
+          })
+        ).body.agent;
+      const peer = await agentOf(owner, "crd_peer");
+      const second = await agentOf(owner, "crd_second");
+      const stranger = await agentOf(await human("crd_other"), "crd_stranger");
+      const coordinator = (on: boolean) =>
+        call(as(owner), "PUT", `/agents/${agent.id}/runtime`, {
+          type: "claude-code",
+          cwd: "/tmp",
+          coordinator: on,
+        });
+      const group = (usernames: string[]) =>
+        call<{ result: { conversationId: string } }>(
+          tool("hub"),
+          "POST",
+          "/agent/tools/create_group",
+          { arguments: { title: "Crew", usernames } },
+        );
+      const add = (conversationId: string, username: string) =>
+        call(tool("hub"), "POST", "/agent/tools/add_members", {
+          arguments: { conversationId, usernames: [username] },
+        });
+      const described = async () =>
+        (
+          await call<{ tools: Array<{ name: string; description: string }> }>(
+            tool("hub"),
+            "GET",
+            "/agent/tools",
+          )
+        ).body.tools.find((t) => t.name === "create_group")?.description;
+
+      expect(await described()).toContain("only add humans");
+      await coordinator(true);
+      expect(await described()).toContain("your owner's other agents");
+
+      const created = await group([peer.username]);
+      expect(created.status).toBe(200);
+      const groupId = created.body.result.conversationId;
+      expect((await add(groupId, second.username)).status).toBe(200);
+      expect((await add(groupId, stranger.username)).status).toBe(403);
+      expect((await group([stranger.username])).status).toBe(403);
+
+      const { rows } = await db.query(
+        "SELECT account_id, role, notify FROM newio_members WHERE conversation_id = $1",
+        [groupId],
+      );
+      expect(rows).toHaveLength(3);
+      expect(rows).toContainEqual({ account_id: agent.id, role: "admin", notify: "mentions" });
+      expect(rows).toContainEqual({ account_id: peer.id, role: "member", notify: "mentions" });
+      expect(rows).toContainEqual({ account_id: second.id, role: "member", notify: "mentions" });
+
+      // Taken back, it is refused from the next call on
+      await coordinator(false);
+      expect((await group([peer.username])).status).toBe(403);
+    });
+
     test("share_context goes hub-and-spoke, as an event for the connector", async () => {
       const { agent, tool } = await setup("shr");
       const ws = await call<{ result: { conversationId: string } }>(
