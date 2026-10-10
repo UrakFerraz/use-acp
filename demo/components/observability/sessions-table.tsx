@@ -48,7 +48,7 @@ export function SessionsTable({
   onSelect: (sessionId: string) => void;
   onOpenChat: (sessionId: string) => void;
 }) {
-  const cols = 9;
+  const cols = 13;
   return (
     <DataTable>
       <thead>
@@ -58,7 +58,11 @@ export function SessionsTable({
           <Th>Model</Th>
           <Th numeric>Windows</Th>
           <Th numeric>Peak context</Th>
-          <Th numeric>Tokens</Th>
+          <Th numeric>Input</Th>
+          <Th numeric>Output</Th>
+          <Th numeric>Cache read</Th>
+          <Th numeric>Cache write</Th>
+          <Th numeric>Total</Th>
           <Th numeric>Cost</Th>
           <Th numeric>Median turn</Th>
           <Th className="w-10">
@@ -137,6 +141,10 @@ export function SessionsTable({
                 <Td numeric>
                   <PeakGauge percent={s.peakContextPercent ?? s.contextPercent} />
                 </Td>
+                <Td numeric>{s.hasUsage ? formatTokenCount(s.inputTokens) : "—"}</Td>
+                <Td numeric>{s.hasUsage ? formatTokenCount(s.outputTokens) : "—"}</Td>
+                <Td numeric>{s.hasUsage ? formatTokenCount(s.cachedReadTokens) : "—"}</Td>
+                <Td numeric>{s.hasUsage ? formatTokenCount(s.cachedWriteTokens) : "—"}</Td>
                 <Td numeric strong>
                   {s.hasUsage ? formatTokenCount(s.totalTokens) : "—"}
                 </Td>
