@@ -224,6 +224,29 @@ const agent: Agent = {
       } catch (error) {
         await say(`I couldn't save that: ${(error as Error).message}`);
       }
+    } else if (/\bgroup with\b/i.test(body) && session?.mcp) {
+      // Convenes the people and agents named after "group with"; a coordinator may add agents
+      const usernames = [...body.replace(/^.*?\bgroup with\b/i, "").matchAll(/@(\w+)/g)].map(
+        (match) => match[1],
+      );
+      const names = usernames.map((name) => `@${name}`);
+      try {
+        const created = JSON.parse(
+          await session.mcp.tool("create_group", {
+            title: `Group with ${names.join(", ")}`,
+            usernames,
+          }),
+        ) as { conversationId: string };
+        await session.mcp
+          .tool("send_message", {
+            conversationId: created.conversationId,
+            text: `${names.join(" ")} welcome — I set this group up.`,
+          })
+          .catch(() => {});
+        await say(`Started a group with ${names.join(", ")}.`);
+      } catch (error) {
+        await say(`I couldn't start it: ${(error as Error).message}`);
+      }
     } else if (/work session/i.test(body) && session?.mcp) {
       // Turns a discussion into execution: a Work Session, briefed with share_context
       const title = body.replace(/^.*?work session(?:\s+for)?\s*/i, "").trim() || "New work";

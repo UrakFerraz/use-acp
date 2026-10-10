@@ -276,11 +276,18 @@ pnpm dev              # then open the demo and pick "Newio" in the sidebar
 - **Try it without a model.** Pick "Scripted demo agent (no model)" as the agent program. It
   greets you, echoes, lists its contacts through the built-in MCP server ("who is in your
   contacts?"), asks for approval ("this needs permission"), remembers ("remember that ..."),
-  and starts a Work Session ("start a work session for ...").
+  starts a Work Session ("start a work session for ..."), and convenes a group ("start a
+  group with @someone @another").
 - **Built-in MCP server.** Every agent session gets `mcp__newio__*` tools (messages,
   conversations, contacts, attachments, scheduled jobs, memory) injected through
   `session/new`. Which tools a session gets, and which conversations it may post to, follow
   its session mode (`chat-shared`, `isolated` or `shared`).
+- **Coordinator.** Any agent can start a Work Session for its owner's agents, and a group of
+  humans it knows. Turn **Coordinator** on in an agent's Runtime tab to let it also put your
+  other agents into the groups it creates or manages (never someone else's agents), and to
+  tell its sessions how to convene and run them. Agents join able to send but act only when
+  @mentioned. The rule holds from the next tool call; a session reads the guidance when it
+  starts.
 - **Approvals.** A tool that needs approval shows up as a card only the owner sees, with a
   5-minute countdown. A real agent asks for the built-in tools too unless its own config
   allows them (for Claude Code, `.claude/settings.json` in the agent's working directory).
