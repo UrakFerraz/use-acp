@@ -3,7 +3,13 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { modelEffortLabel } from "@/lib/observability-dimensions";
 import type { TurnRow } from "@/lib/observability-merge";
-import { formatCost, formatDuration, formatTimestamp, formatTokenCount } from "@/lib/usage";
+import {
+  formatCost,
+  formatCosts,
+  formatDuration,
+  formatTimestamp,
+  formatTokenCount,
+} from "@/lib/usage";
 import { DataTable, EmptyRow, HeadRow, Td, Th } from "./table-parts";
 
 const tokens = (value: number | null | undefined) =>
@@ -27,6 +33,31 @@ function Outcome({ turn }: { turn: TurnRow }) {
     <Badge variant="outline" className="text-[10px]">
       {label}
     </Badge>
+  ) : null;
+}
+
+/** What the database worked out about a saved turn: its cost, its model, where its time went. */
+function Detail({ turn }: { turn: TurnRow }) {
+  const detail = turn.detail;
+  if (!detail) return null;
+  const cost =
+    detail.costState === "zero"
+      ? "zero cost"
+      : detail.costState === "paid"
+        ? formatCosts(detail.costs)
+        : null;
+  const parts = [
+    cost,
+    detail.modelExact,
+    detail.modelCalls
+      ? `${detail.modelCalls} model ${detail.modelCalls === 1 ? "call" : "calls"}`
+      : null,
+    detail.permissionWaitMs ? `waited ${formatDuration(detail.permissionWaitMs)}` : null,
+    detail.outputTokensPerSecond ? `${Math.round(detail.outputTokensPerSecond)} tok/s` : null,
+    detail.partial ? "last call only" : null,
+  ].filter((part): part is string => !!part);
+  return parts.length > 0 ? (
+    <span className="ml-1.5 text-[10px] text-muted-foreground">{parts.join(" · ")}</span>
   ) : null;
 }
 
@@ -65,11 +96,14 @@ function TurnInspectorRow({
         </Td>
         {!dense && <Td numeric>{usage ? formatTokenCount(usage.cachedWriteTokens ?? 0) : "—"}</Td>}
         <Td dense={dense} numeric strong>
+          {/* Only its last model call was reported: the turn used at least this much */}
+          {turn.detail?.partial && usage ? "≥ " : ""}
           {tokens(usage?.totalTokens)}
         </Td>
         {!dense && <Td numeric>{turn.toolCalls || "—"}</Td>}
         <Td dense={dense}>
           <Outcome turn={turn} />
+          {!dense && <Detail turn={turn} />}
         </Td>
       </tr>
       {turn.children.map((child) => (

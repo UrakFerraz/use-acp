@@ -3,6 +3,7 @@ import type {
   FiltersResponse,
   GroupBy,
   SessionRollup,
+  SessionTotals,
   SummaryResponse,
 } from "../../backend/src/contract.ts";
 import { useEventCallback } from "../../src/hooks/use-event-callback.js";
@@ -21,6 +22,8 @@ export interface ObservabilityHistory {
   status: HistoryStatus;
   /** null unless `status` is "ok": offline, the caller falls back to what its tab holds */
   sessions: SessionRollup[] | null;
+  /** Every session the filters match, added up by the database: the list is cut off at a limit */
+  totals: SessionTotals | null;
   summary: SummaryResponse | null;
   options: FiltersResponse | null;
   /** When the last successful fetch finished, kept while offline so the UI can say how stale */
@@ -46,6 +49,7 @@ export interface UseObservabilityHistoryOptions {
 interface State {
   status: HistoryStatus;
   sessions: SessionRollup[] | null;
+  totals: SessionTotals | null;
   summary: SummaryResponse | null;
   options: FiltersResponse | null;
   lastUpdatedAt: number | null;
@@ -54,6 +58,7 @@ interface State {
 const INITIAL: State = {
   status: "loading",
   sessions: null,
+  totals: null,
   summary: null,
   options: null,
   lastUpdatedAt: null,
@@ -103,6 +108,7 @@ export function useObservabilityHistory(
       setState({
         status: "ok",
         sessions: sessions.sessions,
+        totals: sessions.totals ?? null,
         summary,
         options: filterOptions,
         lastUpdatedAt: Date.now(),

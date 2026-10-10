@@ -91,7 +91,10 @@ export function ObservabilityPage({
     titleOf,
   ]);
 
-  const metrics = useMemo(() => globalMetrics(sessionStats), [sessionStats]);
+  const metrics = useMemo(
+    () => globalMetrics(sessionStats, undefined, online ? history.totals : null),
+    [sessionStats, online, history.totals],
+  );
   const selected = sessionStats.find((s) => s.sessionId === selectedSessionId) ?? null;
 
   const options = useMemo((): FilterOptions => {

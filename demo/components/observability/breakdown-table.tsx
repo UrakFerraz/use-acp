@@ -67,7 +67,7 @@ export function BreakdownTable({
   dense?: boolean;
 }) {
   const total = groups.reduce((sum, g) => sum + g.totalTokens, 0);
-  const cols = 9;
+  const cols = 10;
   return (
     <DataTable>
       <thead>
@@ -87,6 +87,9 @@ export function BreakdownTable({
           </Th>
           <Th dense={dense} numeric>
             Cost
+          </Th>
+          <Th dense={dense} numeric>
+            Zero-cost
           </Th>
           <Th dense={dense} numeric>
             Median
@@ -118,7 +121,9 @@ export function BreakdownTable({
                   {g.turns}
                 </Td>
                 <Td dense={dense} numeric strong>
-                  {reports ? formatTokenCount(g.totalTokens) : "—"}
+                  {reports
+                    ? `${(g.partialTurns ?? 0) > 0 ? "≥ " : ""}${formatTokenCount(g.totalTokens)}`
+                    : "—"}
                 </Td>
                 <Td dense={dense} numeric>
                   {reports && total > 0 ? <ShareBar share={g.totalTokens / total} /> : "—"}
@@ -130,10 +135,13 @@ export function BreakdownTable({
                   {formatCosts(g.costsByCurrency) ?? "—"}
                 </Td>
                 <Td dense={dense} numeric>
-                  {formatDuration(g.medianMs) ?? "—"}
+                  {(g.zeroCostTokens ?? 0) > 0 ? formatTokenCount(g.zeroCostTokens ?? 0) : "—"}
                 </Td>
                 <Td dense={dense} numeric>
-                  {formatDuration(g.p95Ms) ?? "—"}
+                  {formatDuration(g.medianModelMs ?? g.medianMs) ?? "—"}
+                </Td>
+                <Td dense={dense} numeric>
+                  {formatDuration(g.p95ModelMs ?? g.p95Ms) ?? "—"}
                 </Td>
                 <Td dense={dense} numeric>
                   {g.errors > 0 ? (

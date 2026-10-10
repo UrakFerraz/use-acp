@@ -48,12 +48,15 @@ export function KpiStrip({ metrics }: { metrics: GlobalMetrics }) {
       <Tile
         label="Spend"
         icon={<Sparkles className={iconClass} />}
-        value={formatTokenCount(metrics.totalTokens)}
+        // Some agents report only a turn's last model call: with those, this is a lower bound
+        value={`${metrics.partialTurns > 0 ? "≥ " : ""}${formatTokenCount(metrics.totalTokens)}`}
         detail={
           <>
             In {formatTokenCount(metrics.inputTokens)} · Out{" "}
             {formatTokenCount(metrics.outputTokens)}
             {metrics.thoughtTokens > 0 && ` · Thought ${formatTokenCount(metrics.thoughtTokens)}`}
+            {metrics.partialTurns > 0 &&
+              ` · ${metrics.partialTurns} ${metrics.partialTurns === 1 ? "turn" : "turns"} counted by the last call only`}
           </>
         }
       />
@@ -61,7 +64,15 @@ export function KpiStrip({ metrics }: { metrics: GlobalMetrics }) {
         label="Cost"
         icon={<Coins className={iconClass} />}
         value={formatCost(metrics.totalCost) ?? (currencies > 1 ? "Mixed" : "—")}
-        detail={currencies > 1 ? formatCosts(metrics.costsByCurrency) : "What the agents reported"}
+        detail={
+          <>
+            {currencies > 1 ? formatCosts(metrics.costsByCurrency) : "What the agents reported"}
+            {metrics.zeroCostTokens > 0 &&
+              ` · ${formatTokenCount(metrics.zeroCostTokens)} tokens at zero cost`}
+            {metrics.unreportedCostTokens > 0 &&
+              ` · ${formatTokenCount(metrics.unreportedCostTokens)} with no cost reported`}
+          </>
+        }
       />
       <Tile
         label="Cache hit rate"
@@ -89,9 +100,14 @@ export function KpiStrip({ metrics }: { metrics: GlobalMetrics }) {
       <Tile
         label="Median turn"
         icon={<Timer className={iconClass} />}
-        value={formatDuration(metrics.medianLatencyMs) ?? "—"}
+        // The agent's own time where the database has it: a wait on the owner is not latency
+        value={formatDuration(metrics.medianModelMs ?? metrics.medianLatencyMs) ?? "—"}
         detail={
           <>
+            {metrics.medianModelMs !== null &&
+              metrics.medianLatencyMs !== null &&
+              metrics.medianModelMs !== metrics.medianLatencyMs &&
+              `${formatDuration(metrics.medianLatencyMs)} with waits · `}
             {metrics.toolCalls} tool calls
             {metrics.errors > 0 && ` · ${metrics.errors} failed`}
           </>

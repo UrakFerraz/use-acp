@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import {
   childrenByTurn,
+  detailsByTurn,
   type LiveSession,
   mergeSessionView,
   type TurnRow,
@@ -29,7 +30,13 @@ export function useSessionTurns(sessionId: string | null, live: LiveSession): Se
     [saved, sessionUsage, turnUsages, turnTimings],
   );
   const rows = useMemo(
-    () => turnRows(view.turnUsages, view.turnTimings, childrenByTurn(saved?.turns ?? [])),
+    () =>
+      turnRows(
+        view.turnUsages,
+        view.turnTimings,
+        childrenByTurn(saved?.turns ?? []),
+        detailsByTurn(saved?.turns ?? []),
+      ),
     [view, saved],
   );
   return { rows, view, history };
