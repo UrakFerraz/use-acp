@@ -4,6 +4,7 @@ import { MEMBERS, type MemberSpec } from "../teams-acp/teams.ts";
 import { USAGE_META_KEY } from "../teams-acp/turn-usage.ts";
 import { AGENT_CONFIGS } from "./agents.js";
 import { parseModelId } from "./model-effort.js";
+import { usageDetail } from "./observability-meta.ts";
 
 export type ContextKind = "session" | "teammate" | "factory_agent" | "subagent";
 
@@ -40,6 +41,19 @@ export interface ObservabilityEventRow {
   cached_read_tokens: number | null;
   cached_write_tokens: number | null;
   total_tokens: number | null;
+  /**
+   * What the token counts cover: the turn, only its last model call, or the context's running
+   * total. Left out, the backend goes by the agent (see backend/migrations/012).
+   */
+  usage_scope?: "turn" | "last_call" | "session_cumulative" | null;
+  /** Where the counts came from: the agent's prompt response (`acp`) or its own log */
+  usage_source?: string | null;
+  /** Whether thought tokens are already inside output tokens */
+  thought_in_output?: boolean | null;
+  /** The model that answered, where `model` is the one picked */
+  model_exact?: string | null;
+  /** Model calls the turn took */
+  model_calls?: number | null;
   context_used: number | null;
   context_size: number | null;
   cost_amount: number | null;
@@ -48,6 +62,11 @@ export interface ObservabilityEventRow {
   ended_at: string | null;
   duration_ms: number | null;
   first_chunk_ms: number | null;
+  /** Time to the first output of any kind, thinking included */
+  first_output_ms?: number | null;
+  /** How long the turn waited on its owner's answers, and how many it asked for */
+  permission_wait_ms?: number | null;
+  permission_requests?: number | null;
   tool_calls: number | null;
   stop_reason: string | null;
   error: string | null;
@@ -201,10 +220,16 @@ export function toObservabilityEvents(
   if (Object.keys(restMeta).length > 0) attributes.meta = restMeta;
   if (isRecord(supervisor)) attributes.supervisor = supervisor;
 
+  const detail = usageDetail(record.meta);
   const turn: ObservabilityEventRow = {
     ...base,
     kind: "turn",
     ...tokenColumns(record.usage),
+    // Left out unless the agent says: the backend goes by the agent (backend/migrations/012)
+    ...(detail.usage_scope ? { usage_scope: detail.usage_scope } : {}),
+    usage_source: record.usage ? "acp" : null,
+    model_exact: detail.model_exact ?? null,
+    model_calls: detail.model_calls ?? null,
     started_at: iso(timing.startedAt),
     ended_at: timing.endedAt === undefined ? null : iso(timing.endedAt),
     duration_ms: timing.durationMs === undefined ? null : Math.round(timing.durationMs),
