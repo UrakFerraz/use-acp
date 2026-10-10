@@ -13,6 +13,7 @@ import {
   formatDuration,
   formatTokenCount,
   sessionAggregates,
+  sumUsages,
   usageReporting,
 } from "@/lib/usage";
 import { cn } from "@/lib/utils";
@@ -22,6 +23,7 @@ import { useSessionContexts } from "../../hooks/use-session-contexts.js";
 import { useSessionTurns } from "../../hooks/use-session-turns.js";
 import { ContextExplorer } from "./context-explorer";
 import { LEVEL_FILL } from "./context-gauge";
+import { TokenSplit } from "./token-detail";
 import { TurnInspector } from "./turn-inspector";
 
 function Figure({ label, children }: { label: string; children: React.ReactNode }) {
@@ -84,6 +86,7 @@ export function SheetBody({
   const [selectedContextId, setSelectedContextId] = useState<string | null>(null);
 
   const figures = useMemo(() => sessionFigures(contexts.contexts), [contexts.contexts]);
+  const tokens = useMemo(() => sumUsages(contexts.contexts), [contexts.contexts]);
   const stats = latencyStats(view.turnTimings);
   const percent = figures.root ? contextState(figures.root).percent : null;
   const reporting = usageReporting(hasActivity, {
@@ -122,6 +125,13 @@ export function SheetBody({
         <Figure label="Cost">{cost ?? "—"}</Figure>
         <Figure label="Median turn">{formatDuration(stats.medianMs) ?? "—"}</Figure>
       </div>
+
+      {figures.totalTokens > 0 && (
+        <section aria-label="Tokens by type" className="space-y-1">
+          <h3 className="px-1 text-xs font-semibold">Tokens by type</h3>
+          <TokenSplit dense usage={tokens} />
+        </section>
+      )}
 
       {stats.errors > 0 && (
         <p className="text-xs text-destructive">
