@@ -166,7 +166,8 @@ export async function loadConversations(
   if (conversations.length === 0) return [];
 
   const { rows: memberRows } = await db.query(
-    `SELECT m.conversation_id, m.role, m.can_send, m.notify, m.show_thoughts, m.show_tool_calls,
+    `SELECT m.conversation_id, m.role AS member_role, m.can_send, m.notify, m.show_thoughts,
+            m.show_tool_calls,
             ${accountColumns("a")}
        FROM newio_members m JOIN newio_accounts a ON a.id = m.account_id
       WHERE m.conversation_id = ANY($1)

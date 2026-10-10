@@ -45,10 +45,11 @@ export function profileOf(account: NewioAccount): NewioProfile {
   return { id, kind, username, display_name, bio, role, avatar_url, owner_id, created_at };
 }
 
+/** A member row: the account's columns, with the membership's role as `member_role` */
 export function toMember(row: Row): NewioMember {
   return {
     ...toProfile(row),
-    role: row.role as NewioMember["role"],
+    role: row.member_role as NewioMember["role"],
     can_send: Boolean(row.can_send),
     notify: row.notify as NewioMember["notify"],
     show_thoughts: Boolean(row.show_thoughts),
