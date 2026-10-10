@@ -668,6 +668,12 @@ describe.skipIf(!DATABASE_URL)("context scopes (needs OBSERVABILITY_DATABASE_URL
     expect(byModel["model-b"]?.totalTokens).toBe(300);
     expect(byModel["model-c"]?.totalTokens).toBe(200);
     expect(byModel["model-a"]).toMatchObject({ inputTokens: 300, outputTokens: 200 });
+    // One prompt in the root session, and the two member turns inside it
+    expect((await groups("groupBy=session&sessionId=team")).team).toMatchObject({
+      turns: 3,
+      rootTurns: 1,
+      agentTurns: 2,
+    });
 
     expect(await session("team")).toMatchObject({
       totalTokens: 1000,
@@ -804,5 +810,276 @@ describe.skipIf(!DATABASE_URL)("context scopes (needs OBSERVABILITY_DATABASE_URL
       cursor = page.nextCursor;
     } while (cursor);
     expect(seen).toEqual(all.points.map((p) => p.at));
+  });
+});
+
+// One session per way an agent reports usage, each with the answer the stored rows would give if
+// they were simply added up, so a rule that is not applied shows as a wrong number.
+const AGY = { agent_id: "agy", agent_name: "Antigravity" };
+const EXACT = [
+  // cum: an agent that reports its conversation's running total (migration 012)
+  turn("a1", "cum", "10:00:00", {
+    ...AGY,
+    usage_scope: "session_cumulative",
+    input_tokens: 100,
+    output_tokens: 10,
+    thought_tokens: 4,
+    cached_read_tokens: 50,
+    total_tokens: 110,
+  }),
+  turn("a2", "cum", "10:01:00", {
+    ...AGY,
+    usage_scope: "session_cumulative",
+    input_tokens: 250,
+    output_tokens: 30,
+    thought_tokens: 9,
+    cached_read_tokens: 50,
+    total_tokens: 280,
+  }),
+  // A turn that failed and reported nothing is no step in the running total
+  turn("a3", "cum", "10:02:00", { ...AGY, usage_scope: "session_cumulative", error: "busy" }),
+  // The total fell: the conversation started over, so this turn counts whole
+  turn("a4", "cum", "10:03:00", {
+    ...AGY,
+    usage_scope: "session_cumulative",
+    input_tokens: 40,
+    output_tokens: 5,
+    cached_read_tokens: 0,
+    total_tokens: 45,
+  }),
+
+  // oc: only the last model call is reported, thought is beside output, cost is always zero
+  turn("o1", "oc", "10:00:00", {
+    ...OPENCODE,
+    input_tokens: 1000,
+    output_tokens: 10,
+    thought_tokens: 30,
+    cached_read_tokens: 200,
+    total_tokens: 1240,
+    duration_ms: 60_000,
+    first_output_ms: 500,
+    permission_wait_ms: 50_000,
+    permission_requests: 1,
+  }),
+  context("oc-c1", "oc", "10:00:00", {
+    ...OPENCODE,
+    context_used: 10,
+    context_size: 100,
+    cost_amount: 0,
+    cost_currency: "USD",
+    attributes: { turnId: "o1" },
+  }),
+  turn("o2", "oc", "10:05:00", {
+    ...OPENCODE,
+    input_tokens: 2000,
+    output_tokens: 20,
+    total_tokens: 2020,
+    duration_ms: 1000,
+  }),
+  // No turn id on the snapshot: it belongs to the latest turn to have started by then
+  context("oc-c2", "oc", "10:05:01", {
+    ...OPENCODE,
+    context_used: 20,
+    context_size: 100,
+    cost_amount: 0,
+    cost_currency: "USD",
+  }),
+
+  // cl: whole-turn usage, a cost that arrives while the turn runs, and a turn with no cost at all
+  turn("c1", "cl", "10:00:10", {
+    ...CLAUDE,
+    model: "sonnet",
+    model_exact: "claude-sonnet-5-5",
+    model_calls: 3,
+    started_at: at("10:00:00"),
+    input_tokens: 5,
+    output_tokens: 300,
+    cached_read_tokens: 1000,
+    cached_write_tokens: 200,
+    total_tokens: 1505,
+    duration_ms: 10_000,
+    first_output_ms: 2000,
+  }),
+  context("cl-w1", "cl", "10:00:05", { ...CLAUDE, context_used: 900, context_size: 1000 }),
+  context("cl-s1", "cl", "10:00:09", {
+    ...CLAUDE,
+    context_used: 900,
+    context_size: 1000,
+    cost_amount: 0.25,
+    cost_currency: "USD",
+  }),
+  turn("c2", "cl", "10:10:05", {
+    ...CLAUDE,
+    model: "sonnet",
+    started_at: at("10:10:00"),
+    input_tokens: 5,
+    output_tokens: 100,
+    total_tokens: 105,
+    duration_ms: 5000,
+  }),
+  context("cl-w2", "cl", "10:10:04", { ...CLAUDE, context_used: 100, context_size: 1000 }),
+];
+
+describe.skipIf(!DATABASE_URL)("exact usage (needs OBSERVABILITY_DATABASE_URL)", () => {
+  let db: Db;
+  let drop: () => Promise<void>;
+
+  beforeAll(async () => {
+    ({ db, drop } = await createTestSchema());
+    await migrate(db);
+    const res = await request(db, "/api/observability/events", post({ events: EXACT }));
+    expect(res.body).toEqual({ received: EXACT.length, inserted: EXACT.length });
+  });
+  afterAll(async () => {
+    await drop();
+  });
+
+  const get = async <T>(path: string) => (await request(db, path)).body as unknown as T;
+  const byAgent = async () =>
+    Object.fromEntries(
+      (await get<SummaryResponse>("/api/observability/summary?groupBy=agent")).groups.map((g) => [
+        g.key,
+        g,
+      ]),
+    );
+  const turnsOf = async (session: string) =>
+    Object.fromEntries(
+      (await get<TurnsResponse>(`/api/observability/turns?sessionId=${session}`)).turns.map((t) => [
+        t.id,
+        t,
+      ]),
+    );
+
+  test("a running total counts as what it grew by, and what was stored stays as it was", async () => {
+    // Added up as stored: input 390, output 45. The turns themselves: 100 + 150 + 40, 10 + 20 + 5
+    expect((await byAgent()).agy).toMatchObject({
+      turns: 4,
+      reportingTurns: 3,
+      inputTokens: 290,
+      outputTokens: 35,
+      thoughtTokens: 9,
+      cachedReadTokens: 50,
+      reportedTotalTokens: 325,
+    });
+    const turns = await turnsOf("cum");
+    expect(turns.a2).toMatchObject({
+      inputTokens: 150,
+      outputTokens: 20,
+      thoughtTokens: 5,
+      cachedReadTokens: 0,
+      usageScope: "session_cumulative",
+    });
+    expect(turns.a4).toMatchObject({ inputTokens: 40, outputTokens: 5 });
+    expect(turns.a3).toMatchObject({ inputTokens: null, totalTokens: null });
+    const stored = await db.query(
+      "SELECT input_tokens::int AS input, total_tokens::int AS total FROM observability_events WHERE id = 'a2'",
+    );
+    expect(stored.rows).toEqual([{ input: 250, total: 280 }]);
+  });
+
+  test("the total is worked out from the parts, the same way for every agent", async () => {
+    const groups = await byAgent();
+    // agy's own total leaves its cache reads out: 110 + 170 + 45. Counted: 160 + 170 + 45
+    expect(groups.agy).toMatchObject({ totalTokens: 375, reportedTotalTokens: 325 });
+    // Thought is beside output only where the agent says so: 1000 + 10 + 200 + 30, and 2020
+    expect(groups.opencode).toMatchObject({ totalTokens: 3260, thoughtTokens: 30 });
+    // Inside output everywhere else, so it is not added again: 5 + 300 + 1000 + 200, and 105
+    expect(groups.claude).toMatchObject({ totalTokens: 1610 });
+    expect((await turnsOf("cl")).c1).toMatchObject({
+      totalTokens: 1505,
+      reportedTotalTokens: 1505,
+      modelExact: "claude-sonnet-5-5",
+      modelCalls: 3,
+    });
+  });
+
+  test("an agent that reports only its last model call is counted as a lower bound", async () => {
+    const groups = await byAgent();
+    expect(groups.opencode).toMatchObject({ partialTurns: 2 });
+    expect(groups.claude).toMatchObject({ partialTurns: 0 });
+    const turns = await turnsOf("oc");
+    expect(turns.o1).toMatchObject({ partial: true, usageScope: "last_call" });
+    // One call's tokens over the whole turn's time would be no speed at all
+    expect(turns.o1?.outputTokensPerSecond).toBeNull();
+  });
+
+  test("latency is also given without the time a turn waited on its owner", async () => {
+    const { opencode } = await byAgent();
+    // 60 s and 1 s on the clock; 10 s and 1 s of the agent's own time
+    expect(opencode).toMatchObject({
+      medianMs: 30_500,
+      medianModelMs: 5500,
+      permissionWaitMs: 50_000,
+    });
+    expect((await turnsOf("oc")).o1).toMatchObject({
+      durationMs: 60_000,
+      modelMs: 10_000,
+      permissionWaitMs: 50_000,
+      permissionRequests: 1,
+      firstOutputMs: 500,
+    });
+    const [session] = (await get<SessionsResponse>("/api/observability/sessions?sessionId=oc"))
+      .sessions;
+    expect(session?.latency).toMatchObject({
+      medianMs: 30_500,
+      medianModelMs: 5500,
+      permissionWaitMs: 50_000,
+      permissionRequests: 1,
+    });
+  });
+
+  test("output per second is over a turn's own time, from its first output", async () => {
+    const turns = await turnsOf("cl");
+    // 300 tokens in the 8 s after the first output; 100 in 5 s with no first output recorded
+    expect(turns.c1?.outputTokensPerSecond).toBe(37.5);
+    expect(turns.c2?.outputTokensPerSecond).toBe(20);
+    expect((await byAgent()).claude?.medianOutputTokensPerSecond).toBe(28.75);
+  });
+
+  test("a turn's cost is what its snapshots added, whether or not they name the turn", async () => {
+    const claude = await turnsOf("cl");
+    expect(claude.c1).toMatchObject({ costState: "paid", costs: { USD: 0.25 } });
+    expect(claude.c2).toMatchObject({ costState: "unreported", costs: {} });
+    const opencode = await turnsOf("oc");
+    expect(opencode.o1).toMatchObject({ costState: "zero", costs: { USD: 0 } });
+    expect(opencode.o2).toMatchObject({ costState: "zero", costs: { USD: 0 } });
+    expect((await turnsOf("cum")).a1).toMatchObject({ costState: "unreported" });
+  });
+
+  test("tokens are counted by what they cost: something, nothing, or not reported", async () => {
+    const groups = await byAgent();
+    expect(groups.opencode).toMatchObject({
+      zeroCostTokens: 3260,
+      paidTokens: 0,
+      unreportedCostTokens: 0,
+    });
+    expect(groups.claude).toMatchObject({
+      paidTokens: 1505,
+      zeroCostTokens: 0,
+      unreportedCostTokens: 105,
+    });
+    expect(groups.agy).toMatchObject({ zeroCostTokens: 0, unreportedCostTokens: 375 });
+  });
+
+  test("totals cover every session, not only the ones the list has room for", async () => {
+    const { sessions, totals } = await get<SessionsResponse>("/api/observability/sessions?limit=1");
+    expect(sessions).toHaveLength(1);
+    expect(totals).toMatchObject({
+      sessions: 3,
+      turns: 8,
+      totalTokens: 375 + 3260 + 1610,
+      zeroCostTokens: 3260,
+      paidTokens: 1505,
+      unreportedCostTokens: 375 + 105,
+      partialTurns: 2,
+      errors: 1,
+      costsByCurrency: { USD: 0.25 },
+    });
+  });
+
+  test("a session's peak is the fullest any window has been, not only how full it is now", async () => {
+    const [session] = (await get<SessionsResponse>("/api/observability/sessions?sessionId=cl"))
+      .sessions;
+    expect(session).toMatchObject({ peakContextPercent: 10, peakEverContextPercent: 90 });
   });
 });

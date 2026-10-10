@@ -37,6 +37,8 @@ interface StatsRow extends TokenSumRow {
   key: string | null;
   label: string | null;
   turns: number;
+  root_turns: number;
+  agent_turns: number;
   reporting_turns: number;
   tool_calls: number;
   errors: number;
@@ -44,6 +46,10 @@ interface StatsRow extends TokenSumRow {
   p95_ms: number | null;
   slowest_ms: number | null;
   median_first_chunk_ms: number | null;
+  median_model_ms: number | null;
+  p95_model_ms: number | null;
+  permission_wait_ms: number;
+  median_tps: number | null;
   first_at: Date;
   last_at: Date;
 }
@@ -82,6 +88,8 @@ export async function summarize(
     `SELECT ${column} AS key,
             max(${LABEL_COLUMN[groupBy]}) AS label,
             count(*)::int AS turns,
+            count(*) FILTER (WHERE kind = 'turn')::int AS root_turns,
+            count(*) FILTER (WHERE kind = 'agent_turn')::int AS agent_turns,
             count(total_tokens)::int AS reporting_turns,
             ${TOKEN_SUMS},
             coalesce(sum(tool_calls), 0)::int AS tool_calls,
@@ -93,6 +101,14 @@ export async function summarize(
             max(duration_ms) FILTER (WHERE kind = 'turn') AS slowest_ms,
             percentile_cont(0.5) WITHIN GROUP (ORDER BY first_chunk_ms)
               FILTER (WHERE kind = 'turn') AS median_first_chunk_ms,
+            percentile_cont(0.5) WITHIN GROUP (ORDER BY model_ms)
+              FILTER (WHERE kind = 'turn') AS median_model_ms,
+            percentile_cont(0.95) WITHIN GROUP (ORDER BY model_ms)
+              FILTER (WHERE kind = 'turn') AS p95_model_ms,
+            coalesce(sum(permission_wait_ms) FILTER (WHERE kind = 'turn'), 0)::int
+              AS permission_wait_ms,
+            percentile_cont(0.5) WITHIN GROUP (ORDER BY output_tokens_per_second)
+              FILTER (WHERE kind = 'turn') AS median_tps,
             min(occurred_at) AS first_at,
             max(occurred_at) AS last_at
        FROM observability_spend
@@ -132,6 +148,12 @@ export async function summarize(
     firstAt: row.first_at.toISOString(),
     lastAt: row.last_at.toISOString(),
     costsByCurrency: costsByGroup.get(keyOf(row.key)) ?? {},
+    rootTurns: row.root_turns,
+    agentTurns: row.agent_turns,
+    medianModelMs: roundedOrNull(row.median_model_ms),
+    p95ModelMs: roundedOrNull(row.p95_model_ms),
+    permissionWaitMs: row.permission_wait_ms,
+    medianOutputTokensPerSecond: num(row.median_tps),
   }));
 
   // A group can have cost and no spend (a session with snapshots and no turns yet)

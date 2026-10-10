@@ -22,6 +22,20 @@ export interface TokenTotals {
    * input includes its cache.
    */
   promptTokens: number;
+  /**
+   * `totalTokens` is worked out from the parts, the same way for every agent (migration 013).
+   * This is what the agents themselves called their totals, which do not count the same things.
+   */
+  reportedTotalTokens?: number;
+  /** `totalTokens` split by what its turns cost: something, nothing, or no cost was reported */
+  paidTokens?: number;
+  zeroCostTokens?: number;
+  unreportedCostTokens?: number;
+  /**
+   * Turns whose counts are only their last model call (codex, opencode without their logs), so
+   * the totals above are a lower bound when this is not zero.
+   */
+  partialTurns?: number;
 }
 
 /** Per-row tokens: null when the agent reported none, which is not the same as zero. */
@@ -34,6 +48,12 @@ export interface TokenColumns {
   totalTokens: number | null;
 }
 
+/** What a row's token counts cover: see backend/migrations/012 */
+export type UsageScope = "turn" | "last_call" | "session_cumulative";
+
+/** What a turn cost: something, nothing, or its agent reported no cost for it */
+export type CostState = "paid" | "zero" | "unreported";
+
 export interface LatencyRollup {
   /** Turns that finished with a duration */
   turns: number;
@@ -42,6 +62,13 @@ export interface LatencyRollup {
   medianFirstChunkMs: number | null;
   toolCalls: number;
   errors: number;
+  /** As `medianMs`, without the time turns waited on their owner's answers */
+  medianModelMs?: number | null;
+  /** That waiting time, added up, and how many answers were asked for */
+  permissionWaitMs?: number;
+  permissionRequests?: number;
+  /** Output tokens per second of model time, at the median turn; null when none can say */
+  medianOutputTokensPerSecond?: number | null;
 }
 
 export interface Cost {
@@ -73,6 +100,15 @@ export interface SummaryGroup extends TokenTotals {
   lastAt: string;
   /** Cost incurred, summed per currency: USD and EUR are never added together */
   costsByCurrency: Record<string, number>;
+  /** `turns` apart: the prompts a root session took, and the child turns inside them */
+  rootTurns?: number;
+  agentTurns?: number;
+  /** As `medianMs` and `p95Ms`, without the time turns waited on their owner's answers */
+  medianModelMs?: number | null;
+  p95ModelMs?: number | null;
+  permissionWaitMs?: number;
+  /** Output tokens per second of model time, at the median root turn */
+  medianOutputTokensPerSecond?: number | null;
 }
 
 export interface SummaryResponse {
@@ -106,6 +142,8 @@ export interface SessionRollup extends TokenTotals {
   contexts: number;
   /** The fullest context, by each one's latest snapshot; null when none reported a window */
   peakContextPercent: number | null;
+  /** The fullest any of its contexts has ever been, over every snapshot in the range */
+  peakEverContextPercent?: number | null;
   /** The single-currency case of costsByCurrency; null when there is none or more than one */
   cost: Cost | null;
   costsByCurrency: Record<string, number>;
@@ -113,12 +151,40 @@ export interface SessionRollup extends TokenTotals {
   latency: LatencyRollup;
 }
 
+/** Every session matching the filters, added up: not cut off by the list's limit */
+export interface SessionTotals extends TokenTotals {
+  sessions: number;
+  /** Root turns */
+  turns: number;
+  toolCalls: number;
+  errors: number;
+  costsByCurrency: Record<string, number>;
+}
+
 export interface SessionsResponse {
   sessions: SessionRollup[];
+  totals?: SessionTotals;
+}
+
+/** What a turn's counts are and where they came from, for the turn list and its children. */
+export interface TurnDetail {
+  /** What the agent itself called the total; `totalTokens` is worked out from the parts */
+  reportedTotalTokens?: number | null;
+  usageScope?: UsageScope;
+  /** `acp` (the prompt response) or `engine_log` (the agent's own record); null on older rows */
+  usageSource?: string | null;
+  /** The counts are only the turn's last model call */
+  partial?: boolean;
+  /** The model that answered, where `model` is the one picked */
+  modelExact?: string | null;
+  modelCalls?: number | null;
+  costState?: CostState;
+  /** What the turn cost, per currency: the cost deltas of the snapshots taken during it */
+  costs?: Record<string, number>;
 }
 
 /** A child context's turn inside a root turn (an Agents Teams member's share). */
-export interface ChildTurnView extends TokenColumns {
+export interface ChildTurnView extends TokenColumns, TurnDetail {
   id: string;
   agentId: string;
   agentName: string | null;
@@ -132,7 +198,7 @@ export interface ChildTurnView extends TokenColumns {
   attributes: Record<string, unknown>;
 }
 
-export interface TurnView extends TokenColumns {
+export interface TurnView extends TokenColumns, TurnDetail {
   id: string;
   sessionId: string;
   agentId: string;
@@ -150,6 +216,17 @@ export interface TurnView extends TokenColumns {
   attributes: Record<string, unknown>;
   /** An Agents Teams turn's members. Already counted in this turn's own tokens. */
   children: ChildTurnView[];
+  effort?: string | null;
+  vendor?: string | null;
+  /** Time to the first output of any kind, thinking included */
+  firstOutputMs?: number | null;
+  /** How long the turn waited on its owner's answers, and how many it asked for */
+  permissionWaitMs?: number | null;
+  permissionRequests?: number | null;
+  /** `durationMs` without that wait */
+  modelMs?: number | null;
+  /** Output tokens over model time; null for a partial turn */
+  outputTokensPerSecond?: number | null;
 }
 
 export interface TurnsResponse {

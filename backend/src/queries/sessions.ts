@@ -1,4 +1,4 @@
-import type { Cost, SessionRollup, SessionsResponse } from "../contract.ts";
+import type { Cost, SessionRollup, SessionsResponse, SessionTotals } from "../contract.ts";
 import type { Queryable } from "../db.ts";
 import {
   buildWhere,
@@ -29,6 +29,10 @@ interface SpendRow extends TokenSumRow {
   median_ms: number | null;
   slowest_ms: number | null;
   median_first_chunk_ms: number | null;
+  median_model_ms: number | null;
+  permission_wait_ms: number;
+  permission_requests: number;
+  median_tps: number | null;
   first_at: Date;
   last_at: Date;
 }
@@ -92,6 +96,14 @@ export async function sessionRollups(
             max(duration_ms) FILTER (WHERE kind = 'turn') AS slowest_ms,
             percentile_cont(0.5) WITHIN GROUP (ORDER BY first_chunk_ms)
               FILTER (WHERE kind = 'turn') AS median_first_chunk_ms,
+            percentile_cont(0.5) WITHIN GROUP (ORDER BY model_ms)
+              FILTER (WHERE kind = 'turn') AS median_model_ms,
+            coalesce(sum(permission_wait_ms) FILTER (WHERE kind = 'turn'), 0)::int
+              AS permission_wait_ms,
+            coalesce(sum(permission_requests) FILTER (WHERE kind = 'turn'), 0)::int
+              AS permission_requests,
+            percentile_cont(0.5) WITHIN GROUP (ORDER BY output_tokens_per_second)
+              FILTER (WHERE kind = 'turn') AS median_tps,
             min(occurred_at) AS first_at,
             max(occurred_at) AS last_at
        FROM observability_spend
@@ -119,6 +131,16 @@ export async function sessionRollups(
             min(occurred_at) AS first_at,
             max(occurred_at) AS last_at
        FROM latest
+      GROUP BY session_id`,
+    contextWhere.params,
+  );
+  // The fullest any window has been, over every snapshot and not only each window's latest
+  const peaks = await db.query(
+    `SELECT session_id,
+            (max(100.0 * context_used / context_size) FILTER (WHERE context_size > 0))::float8
+              AS peak_ever
+       FROM observability_events
+       ${contextWhere.sql}
       GROUP BY session_id`,
     contextWhere.params,
   );
@@ -150,6 +172,12 @@ export async function sessionRollups(
   );
   const costBySession = costsByKey(
     costs.rows as Array<{ key: string; currency: string; amount: number }>,
+  );
+  const peakBySession = new Map(
+    (peaks.rows as Array<{ session_id: string; peak_ever: number | null }>).map((r) => [
+      r.session_id,
+      r.peak_ever,
+    ]),
   );
 
   const ids = new Set([...spendBySession.keys(), ...contextBySession.keys()]);
@@ -193,6 +221,7 @@ export async function sessionRollups(
       contextSize: num(context?.context_size),
       contexts: windowsBySession.get(sessionId) ?? 1,
       peakContextPercent: num(context?.peak_percent),
+      peakEverContextPercent: num(peakBySession.get(sessionId)),
       cost,
       costsByCurrency,
       hasUsage: (turn?.reporting_turns ?? 0) > 0 || contextUsed !== null,
@@ -203,10 +232,60 @@ export async function sessionRollups(
         medianFirstChunkMs: roundedOrNull(turn?.median_first_chunk_ms),
         toolCalls: turn?.tool_calls ?? 0,
         errors: turn?.errors ?? 0,
+        medianModelMs: roundedOrNull(turn?.median_model_ms),
+        permissionWaitMs: turn?.permission_wait_ms ?? 0,
+        permissionRequests: turn?.permission_requests ?? 0,
+        medianOutputTokensPerSecond: num(turn?.median_tps),
       },
     };
   });
 
   sessions.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
-  return { sessions: sessions.slice(0, limit) };
+  return { sessions: sessions.slice(0, limit), totals: await sessionTotals(db, filters) };
+}
+
+/**
+ * Everything matching the filters, added up in the database. The list above is cut off at its
+ * limit, so totals summed from it would quietly leave the older sessions out.
+ */
+async function sessionTotals(db: Queryable, filters: Filters): Promise<SessionTotals> {
+  const spendWhere = buildWhere(["turn", "agent_turn"], filters);
+  const spend = await db.query(
+    `SELECT count(*) FILTER (WHERE kind = 'turn')::int AS turns,
+            coalesce(sum(tool_calls) FILTER (WHERE kind = 'turn'), 0)::int AS tool_calls,
+            count(error) FILTER (WHERE kind = 'turn')::int AS errors,
+            ${TOKEN_SUMS}
+       FROM observability_spend
+       ${spendWhere.sql}`,
+    spendWhere.params,
+  );
+  const allWhere = buildWhere(["turn", "agent_turn", "context"], filters);
+  const sessions = await db.query(
+    `SELECT count(DISTINCT session_id)::int AS sessions FROM observability_events ${allWhere.sql}`,
+    allWhere.params,
+  );
+  const costWhere = buildWhere(["context"], filters);
+  const costs = await db.query(
+    `SELECT cost_currency AS currency, sum(cost_delta)::float8 AS amount
+       FROM observability_cost_deltas
+       ${costWhere.sql}
+      GROUP BY cost_currency`,
+    costWhere.params,
+  );
+  const row = spend.rows[0] as
+    | (TokenSumRow & { turns: number; tool_calls: number; errors: number })
+    | undefined;
+  return {
+    sessions: (sessions.rows[0] as { sessions: number } | undefined)?.sessions ?? 0,
+    turns: row?.turns ?? 0,
+    toolCalls: row?.tool_calls ?? 0,
+    errors: row?.errors ?? 0,
+    ...tokenTotals(row),
+    costsByCurrency: Object.fromEntries(
+      (costs.rows as Array<{ currency: string; amount: number }>).map((r) => [
+        r.currency,
+        Number(r.amount),
+      ]),
+    ),
+  };
 }
