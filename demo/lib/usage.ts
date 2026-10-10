@@ -125,9 +125,12 @@ const EMPTY_USAGE: AggregatedUsage = {
 };
 
 /**
- * Sums a session's turns. Both agents that report usage today reset their tally per turn —
- * claude-agent-acp clears `accumulatedUsage` on turn activation, agy reports per result — so
- * adding them up is right, even though the SDK's own field docs say "across all turns".
+ * Sums a session's turns as this tab received them. That is right for an agent whose usage is
+ * the turn's own: claude-agent-acp clears `accumulatedUsage` on turn activation, and the agy
+ * bridge reports what each turn's model steps used (the agy CLI itself reports the conversation's
+ * running total). It undercounts codex and opencode, whose usage is only a turn's last model
+ * call. The database knows which is which and corrects for it (backend/migrations/012 and 013);
+ * these sums are what the tab shows until a turn is saved.
  */
 export function aggregateTurnUsages(turns: TurnUsage[]): AggregatedUsage {
   return turns.reduce<AggregatedUsage>(
@@ -160,8 +163,16 @@ export interface SessionAggregates extends AggregatedUsage {
   cost?: Cost | null;
   /** True once the session has produced any usage at all */
   hasUsage: boolean;
-  /** Client-side timing, which every agent has whether or not it reports tokens */
-  latency: LatencyStats;
+  /**
+   * Client-side timing, which every agent has whether or not it reports tokens. The database adds
+   * what a turn's time was spent on: the agent's own, and waiting on its owner's answers.
+   */
+  latency: LatencyStats & {
+    medianModelMs?: number | null;
+    permissionWaitMs?: number;
+    permissionRequests?: number;
+    medianOutputTokensPerSecond?: number | null;
+  };
   /**
    * From the server: the cache hit rate's denominator (see observability_spend). Absent when the
    * numbers come from this tab alone, which works it out from the same rule.
@@ -176,6 +187,16 @@ export interface SessionAggregates extends AggregatedUsage {
   /** The model and effort of the session's most recent root record */
   model?: string | null;
   effort?: string | null;
+  /**
+   * From the server (migration 013). `totalTokens` split by what its turns cost: something,
+   * nothing, or no cost was reported; what the agents themselves called their totals; and how
+   * many turns are only their last model call, which makes the totals a lower bound.
+   */
+  paidTokens?: number;
+  zeroCostTokens?: number;
+  unreportedCostTokens?: number;
+  reportedTotalTokens?: number;
+  partialTurns?: number;
 }
 
 /**
@@ -235,8 +256,29 @@ export interface GlobalMetrics extends AggregatedUsage {
   activeSessionsCount: number;
   /** Median turn latency across every session that has finished one */
   medianLatencyMs: number | null;
+  /** The same without the time turns waited on their owner; null when the database has not said */
+  medianModelMs: number | null;
   toolCalls: number;
   errors: number;
+  /** Tokens of turns that cost nothing, something, or had no cost reported */
+  zeroCostTokens: number;
+  paidTokens: number;
+  unreportedCostTokens: number;
+  /** Turns counted only by their last model call: the token totals are at least this much */
+  partialTurns: number;
+}
+
+/** The database's own totals over every session the filters match, when it sent them. */
+export interface ServerTotals extends AggregatedUsage {
+  sessions: number;
+  promptTokens: number;
+  toolCalls: number;
+  errors: number;
+  costsByCurrency: Record<string, number>;
+  paidTokens?: number;
+  zeroCostTokens?: number;
+  unreportedCostTokens?: number;
+  partialTurns?: number;
 }
 
 /**
@@ -246,13 +288,18 @@ export interface GlobalMetrics extends AggregatedUsage {
 export function globalMetrics(
   stats: SessionAggregates[],
   contexts?: Array<{ percent: number | null }>,
+  server?: ServerTotals | null,
 ): GlobalMetrics {
   const totals = { ...EMPTY_USAGE };
-  const costsByCurrency: Record<string, number> = {};
+  let costsByCurrency: Record<string, number> = {};
   let activeSessionsCount = 0;
   let sessionWindows = 0;
   let sessionsNearLimit = 0;
   let promptTokens = 0;
+  let zeroCostTokens = 0;
+  let paidTokens = 0;
+  let unreportedCostTokens = 0;
+  let partialTurns = 0;
 
   for (const s of stats) {
     totals.inputTokens += s.inputTokens;
@@ -263,6 +310,10 @@ export function globalMetrics(
     totals.totalTokens += s.totalTokens;
 
     promptTokens += s.promptTokens ?? s.inputTokens + s.cachedReadTokens + s.cachedWriteTokens;
+    zeroCostTokens += s.zeroCostTokens ?? 0;
+    paidTokens += s.paidTokens ?? 0;
+    unreportedCostTokens += s.unreportedCostTokens ?? 0;
+    partialTurns += s.partialTurns ?? 0;
 
     if (s.cost && Number.isFinite(s.cost.amount)) {
       const currency = s.cost.currency || "USD";
@@ -286,6 +337,36 @@ export function globalMetrics(
       ? null
       : (sessionMedians[Math.floor((sessionMedians.length - 1) / 2)] as number);
 
+  const medians = (pick: (s: SessionAggregates) => number | null | undefined) => {
+    const values = stats.flatMap((s) => {
+      const value = pick(s);
+      return value === null || value === undefined ? [] : [value];
+    });
+    values.sort((a, b) => a - b);
+    return values.length === 0 ? null : (values[Math.floor((values.length - 1) / 2)] as number);
+  };
+  let toolCalls = stats.reduce((sum, s) => sum + s.latency.toolCalls, 0);
+  let errors = stats.reduce((sum, s) => sum + s.latency.errors, 0);
+
+  // The list is cut off at a limit: past it, sums over the list would leave the older sessions
+  // out, so the database's own totals over everything the filters match are used instead
+  if (server && server.sessions > stats.length) {
+    totals.inputTokens = server.inputTokens;
+    totals.outputTokens = server.outputTokens;
+    totals.thoughtTokens = server.thoughtTokens;
+    totals.cachedReadTokens = server.cachedReadTokens;
+    totals.cachedWriteTokens = server.cachedWriteTokens;
+    totals.totalTokens = server.totalTokens;
+    promptTokens = server.promptTokens;
+    costsByCurrency = { ...server.costsByCurrency };
+    zeroCostTokens = server.zeroCostTokens ?? 0;
+    paidTokens = server.paidTokens ?? 0;
+    unreportedCostTokens = server.unreportedCostTokens ?? 0;
+    partialTurns = server.partialTurns ?? 0;
+    toolCalls = server.toolCalls;
+    errors = server.errors;
+  }
+
   const currencies = Object.keys(costsByCurrency);
   const soleCurrency = currencies.length === 1 ? currencies[0] : undefined;
 
@@ -305,8 +386,13 @@ export function globalMetrics(
       promptTokens > 0 ? Math.round((totals.cachedReadTokens / promptTokens) * 100) : null,
     activeSessionsCount,
     medianLatencyMs,
-    toolCalls: stats.reduce((sum, s) => sum + s.latency.toolCalls, 0),
-    errors: stats.reduce((sum, s) => sum + s.latency.errors, 0),
+    medianModelMs: medians((s) => s.latency.medianModelMs),
+    toolCalls,
+    errors,
+    zeroCostTokens,
+    paidTokens,
+    unreportedCostTokens,
+    partialTurns,
   };
 }
 

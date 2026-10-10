@@ -58,6 +58,11 @@ export function aggregateFromRollup(
     hasUsage: rollup.hasUsage,
     latency: { ...rollup.latency },
     promptTokens: rollup.promptTokens,
+    reportedTotalTokens: rollup.reportedTotalTokens,
+    paidTokens: rollup.paidTokens,
+    zeroCostTokens: rollup.zeroCostTokens,
+    unreportedCostTokens: rollup.unreportedCostTokens,
+    partialTurns: rollup.partialTurns,
     contexts: rollup.contexts,
     peakContextPercent: rollup.peakContextPercent,
     harness: rollup.harness ?? undefined,
@@ -77,6 +82,58 @@ export function promptTokensOf(row: {
   cachedWrite: number;
 }): number {
   return row.input + row.cachedRead + row.cachedWrite;
+}
+
+/**
+ * Whether an agent counts thinking inside its output tokens, the rule of the backend's
+ * `thoughtInOutputOf` (backend/src/dimensions.ts): only OpenCode keeps them beside it.
+ */
+export function thoughtInOutputOf(agentId: string): boolean {
+  return agentId !== "opencode";
+}
+
+/**
+ * A row's total, by the rule of `observability_total_tokens` (migration 013): worked out from
+ * the parts, the same way for every agent, because agents disagree on what their own total
+ * counts. A row with a total and no parts keeps that total; null when nothing was reported.
+ */
+export function totalTokensOf(row: {
+  input: number | null;
+  output: number | null;
+  thought: number | null;
+  cachedRead: number | null;
+  cachedWrite: number | null;
+  thoughtInOutput: boolean;
+  reported: number | null;
+}): number | null {
+  if (
+    row.input === null &&
+    row.output === null &&
+    row.cachedRead === null &&
+    row.cachedWrite === null
+  ) {
+    return row.reported;
+  }
+  return (
+    (row.input ?? 0) +
+    (row.output ?? 0) +
+    (row.cachedRead ?? 0) +
+    (row.cachedWrite ?? 0) +
+    (row.thoughtInOutput ? 0 : (row.thought ?? 0))
+  );
+}
+
+/** `totalTokensOf` for a row on its way to the backend. */
+export function rowTotalTokens(row: ObservabilityEventRow): number | null {
+  return totalTokensOf({
+    input: row.input_tokens,
+    output: row.output_tokens,
+    thought: row.thought_tokens,
+    cachedRead: row.cached_read_tokens,
+    cachedWrite: row.cached_write_tokens,
+    thoughtInOutput: row.thought_in_output ?? thoughtInOutputOf(row.agent_id),
+    reported: row.total_tokens,
+  });
 }
 
 function emptyAggregate(
@@ -158,15 +215,20 @@ export function overlayPending(
     bySession.set(row.session_id, agg);
 
     if (row.kind === "turn" || row.kind === "agent_turn") {
-      agg.inputTokens += row.input_tokens ?? 0;
-      agg.outputTokens += row.output_tokens ?? 0;
-      agg.thoughtTokens += row.thought_tokens ?? 0;
-      agg.cachedReadTokens += row.cached_read_tokens ?? 0;
-      agg.cachedWriteTokens += row.cached_write_tokens ?? 0;
-      agg.totalTokens += row.total_tokens ?? 0;
+      // A running total says what the turn used only next to the one before it, which the
+      // database has and this tab does not: its tokens are counted once the row is saved
+      const counted = row.usage_scope !== "session_cumulative";
+      if (counted) {
+        agg.inputTokens += row.input_tokens ?? 0;
+        agg.outputTokens += row.output_tokens ?? 0;
+        agg.thoughtTokens += row.thought_tokens ?? 0;
+        agg.cachedReadTokens += row.cached_read_tokens ?? 0;
+        agg.cachedWriteTokens += row.cached_write_tokens ?? 0;
+        agg.totalTokens += rowTotalTokens(row) ?? 0;
+      }
       if (row.total_tokens !== null) agg.hasUsage = true;
       // A session the server has never seen has no server figure to add to; the tab works it out
-      if (agg.promptTokens !== undefined) {
+      if (counted && agg.promptTokens !== undefined) {
         agg.promptTokens += promptTokensOf({
           input: row.input_tokens ?? 0,
           cachedRead: row.cached_read_tokens ?? 0,
@@ -327,6 +389,44 @@ export interface TurnRow {
   interrupted: boolean;
   /** An Agents Teams turn's members. Their tokens are inside `usage`, not extra. */
   children: ChildTurnView[];
+  /** What the database knows about the turn beyond its tokens; absent until it is saved */
+  detail?: TurnRowDetail;
+}
+
+/** A saved turn's cost, what its counts cover, and how its time was spent. */
+export type TurnRowDetail = Pick<
+  TurnView,
+  | "partial"
+  | "usageScope"
+  | "usageSource"
+  | "modelExact"
+  | "modelCalls"
+  | "costState"
+  | "costs"
+  | "modelMs"
+  | "permissionWaitMs"
+  | "permissionRequests"
+  | "outputTokensPerSecond"
+>;
+
+export function detailsByTurn(turns: TurnView[]): Record<string, TurnRowDetail> {
+  const byTurn: Record<string, TurnRowDetail> = {};
+  for (const turn of turns) {
+    byTurn[turn.id] = {
+      partial: turn.partial,
+      usageScope: turn.usageScope,
+      usageSource: turn.usageSource,
+      modelExact: turn.modelExact,
+      modelCalls: turn.modelCalls,
+      costState: turn.costState,
+      costs: turn.costs,
+      modelMs: turn.modelMs,
+      permissionWaitMs: turn.permissionWaitMs,
+      permissionRequests: turn.permissionRequests,
+      outputTokensPerSecond: turn.outputTokensPerSecond,
+    };
+  }
+  return byTurn;
 }
 
 /**
@@ -338,6 +438,7 @@ export function turnRows(
   turnUsages: TurnUsage[],
   turnTimings: TurnTiming[],
   children: Record<string, ChildTurnView[]> = {},
+  details: Record<string, TurnRowDetail> = {},
 ): TurnRow[] {
   const usageById = new Map(turnUsages.map((u) => [u.id, u]));
   const seen = new Set<string>();
@@ -356,6 +457,7 @@ export function turnRows(
       error: timing.error ?? null,
       interrupted: timing.interrupted ?? false,
       children: children[timing.id] ?? [],
+      detail: details[timing.id],
     });
   }
   // Usage with no timing to pair it with (an id that was never a turn): still worth showing
@@ -371,6 +473,7 @@ export function turnRows(
       error: null,
       interrupted: false,
       children: children[usage.id] ?? [],
+      detail: details[usage.id],
     });
   }
   return rows.sort((a, b) => a.timestamp - b.timestamp);

@@ -1,6 +1,6 @@
 import type { ContextPoint, ContextScopeView } from "../../backend/src/contract.ts";
 import type { ObservabilityEventRow } from "./observability-events.js";
-import { promptTokensOf } from "./observability-merge.js";
+import { promptTokensOf, rowTotalTokens } from "./observability-merge.js";
 import { type ContextLevel, contextLevel, type SessionAggregates } from "./usage.js";
 
 /**
@@ -241,7 +241,7 @@ function addSpend(view: ContextScopeView, row: ObservabilityEventRow, sign: 1 | 
   view.thoughtTokens += sign * (row.thought_tokens ?? 0);
   view.cachedReadTokens += sign * cachedRead;
   view.cachedWriteTokens += sign * cachedWrite;
-  view.totalTokens += sign * (row.total_tokens ?? 0);
+  view.totalTokens += sign * (rowTotalTokens(row) ?? 0);
   view.promptTokens += sign * promptTokensOf({ input, cachedRead, cachedWrite });
 }
 

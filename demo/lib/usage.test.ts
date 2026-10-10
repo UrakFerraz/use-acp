@@ -12,6 +12,7 @@ import {
   formatDuration,
   formatTokenCount,
   globalMetrics,
+  type ServerTotals,
   type SessionAggregates,
   sessionAggregates,
   usageReporting,
@@ -266,6 +267,91 @@ describe("globalMetrics", () => {
     expect(globalMetrics([]).cacheHitRate).toBeNull();
     expect(globalMetrics([]).totalCost).toBeNull();
     expect(globalMetrics([]).activeSessionsCount).toBe(0);
+  });
+});
+
+describe("globalMetrics over what the database worked out", () => {
+  const saved = (id: string, extra: Partial<SessionAggregates>): SessionAggregates => ({
+    ...(sessionAggregates(
+      [session(id)],
+      {},
+      {
+        [sid(id)]: [turn({ inputTokens: 100, totalTokens: 100 })],
+      },
+    )[0] as SessionAggregates),
+    ...extra,
+  });
+
+  it("adds up tokens by what they cost, and the turns counted only by their last call", () => {
+    const m = globalMetrics([
+      saved("s1", {
+        paidTokens: 60,
+        zeroCostTokens: 30,
+        unreportedCostTokens: 10,
+        partialTurns: 2,
+      }),
+      saved("s2", { zeroCostTokens: 100 }),
+      // A session this tab alone knows about has none of these yet
+      saved("s3", {}),
+    ]);
+    expect(m).toMatchObject({
+      paidTokens: 60,
+      zeroCostTokens: 130,
+      unreportedCostTokens: 10,
+      partialTurns: 2,
+    });
+  });
+
+  it("takes the median turn from the agents' own time when the database gives it", () => {
+    const withModelTime = (id: string, medianMs: number, medianModelMs: number) => {
+      const base = saved(id, {});
+      return { ...base, latency: { ...base.latency, turns: 1, medianMs, medianModelMs } };
+    };
+    const m = globalMetrics([withModelTime("s1", 60_000, 10_000), withModelTime("s2", 4000, 4000)]);
+    expect(m.medianLatencyMs).toBe(4000);
+    expect(m.medianModelMs).toBe(4000);
+    expect(globalMetrics([saved("s1", {})]).medianModelMs).toBeNull();
+  });
+
+  const server: ServerTotals = {
+    sessions: 500,
+    inputTokens: 9000,
+    outputTokens: 900,
+    thoughtTokens: 90,
+    cachedReadTokens: 9,
+    cachedWriteTokens: 1,
+    totalTokens: 9910,
+    promptTokens: 9010,
+    toolCalls: 77,
+    errors: 7,
+    costsByCurrency: { USD: 12.5 },
+    paidTokens: 9000,
+    zeroCostTokens: 900,
+    unreportedCostTokens: 10,
+    partialTurns: 3,
+  };
+
+  it("uses the database's own totals when the list was cut off before all the sessions", () => {
+    const m = globalMetrics([saved("s1", {}), saved("s2", {})], undefined, server);
+    expect(m).toMatchObject({
+      totalTokens: 9910,
+      inputTokens: 9000,
+      promptTokens: 9010,
+      zeroCostTokens: 900,
+      partialTurns: 3,
+      toolCalls: 77,
+      errors: 7,
+      totalCost: { amount: 12.5, currency: "USD" },
+    });
+  });
+
+  it("keeps summing the list when it holds every session, pending rows and all", () => {
+    const m = globalMetrics([saved("s1", {}), saved("s2", {})], undefined, {
+      ...server,
+      sessions: 2,
+    });
+    expect(m.totalTokens).toBe(200);
+    expect(m.zeroCostTokens).toBe(0);
   });
 });
 

@@ -5,8 +5,11 @@ import type { Session } from "./agents.js";
 import type { ObservabilityEventRow } from "./observability-events.js";
 import {
   aggregateFromRollup,
+  detailsByTurn,
   mergeSessionView,
   overlayPending,
+  rowTotalTokens,
+  totalTokensOf,
   turnRows,
   withKnownSessions,
 } from "./observability-merge.js";
@@ -258,7 +261,13 @@ describe("overlayPending", () => {
 
   test("a factory agent's turn adds its tokens to the session, but is not a root turn", () => {
     const [agg] = overlayPending(base(), [
-      row({ kind: "agent_turn", context_id: "s1:planner", input_tokens: 7, total_tokens: 10 }),
+      row({
+        kind: "agent_turn",
+        context_id: "s1:planner",
+        input_tokens: 7,
+        output_tokens: 3,
+        total_tokens: 10,
+      }),
     ]);
     expect(agg?.totalTokens).toBe(50);
     expect(agg?.inputTokens).toBe(22);
@@ -637,5 +646,129 @@ describe("turnRows", () => {
   test("orders rows by time", () => {
     const rows = turnRows([], [timing("late", 9), timing("early", 1)]);
     expect(rows.map((r) => r.id)).toEqual(["early", "late"]);
+  });
+});
+
+describe("a row's total, worked out from its parts (migration 013)", () => {
+  const parts = {
+    input: 100,
+    output: 20,
+    thought: 8,
+    cachedRead: 300,
+    cachedWrite: 40,
+    thoughtInOutput: true,
+    reported: 120,
+  };
+
+  test("is input, output and both sides of the cache, whatever the agent called its total", () => {
+    // agy's own total would be 120: it leaves the cache out
+    expect(totalTokensOf(parts)).toBe(460);
+  });
+
+  test("adds thought tokens only for an agent that counts them beside its output", () => {
+    expect(totalTokensOf({ ...parts, thoughtInOutput: false })).toBe(468);
+    expect(
+      rowTotalTokens(row({ agent_id: "opencode", output_tokens: 20, thought_tokens: 8 })),
+    ).toBe(28);
+    expect(rowTotalTokens(row({ agent_id: "claude", output_tokens: 20, thought_tokens: 8 }))).toBe(
+      20,
+    );
+    // What the row says about itself wins over the agent's usual way
+    expect(
+      rowTotalTokens(
+        row({ agent_id: "claude", output_tokens: 20, thought_tokens: 8, thought_in_output: false }),
+      ),
+    ).toBe(28);
+  });
+
+  test("keeps a total that came with no parts, and is null when nothing was reported", () => {
+    const none = { input: null, output: null, cachedRead: null, cachedWrite: null };
+    expect(totalTokensOf({ ...parts, ...none })).toBe(120);
+    expect(totalTokensOf({ ...parts, ...none, reported: null })).toBeNull();
+    expect(rowTotalTokens(row({}))).toBeNull();
+  });
+});
+
+describe("pending rows and what their counts cover", () => {
+  const base = () => [aggregateFromRollup(rollup())];
+
+  test("a pending turn is added by its parts, not by its agent's own total", () => {
+    const [agg] = overlayPending(base(), [
+      row({
+        agent_id: "agy",
+        input_tokens: 10,
+        output_tokens: 5,
+        cached_read_tokens: 100,
+        total_tokens: 15,
+      }),
+    ]);
+    expect(agg?.totalTokens).toBe(40 + 115);
+  });
+
+  test("a running total waits for the database: only it can tell what the turn used", () => {
+    const [agg] = overlayPending(base(), [
+      row({
+        usage_scope: "session_cumulative",
+        input_tokens: 830_204,
+        output_tokens: 13_801,
+        total_tokens: 844_005,
+        duration_ms: 7000,
+      }),
+    ]);
+    expect(agg).toMatchObject({ totalTokens: 40, inputTokens: 15, turnsCount: 3 });
+  });
+
+  test("a saved session carries its tokens by what they cost, and how many turns are partial", () => {
+    const [agg] = [
+      aggregateFromRollup(
+        rollup({
+          paidTokens: 30,
+          zeroCostTokens: 8,
+          unreportedCostTokens: 2,
+          partialTurns: 1,
+          reportedTotalTokens: 37,
+        }),
+      ),
+    ];
+    expect(agg).toMatchObject({
+      paidTokens: 30,
+      zeroCostTokens: 8,
+      unreportedCostTokens: 2,
+      partialTurns: 1,
+      reportedTotalTokens: 37,
+    });
+  });
+});
+
+describe("what the database knows about a saved turn", () => {
+  const saved = {
+    id: "t1",
+    partial: true,
+    usageScope: "last_call",
+    usageSource: "acp",
+    modelExact: "gpt-5.5",
+    modelCalls: 5,
+    costState: "zero",
+    costs: { USD: 0 },
+    modelMs: 10_000,
+    permissionWaitMs: 50_000,
+    permissionRequests: 1,
+    outputTokensPerSecond: null,
+  } as unknown as TurnView;
+
+  test("rides on the turn's row, and is absent for a turn not saved yet", () => {
+    const timing = (id: string): TurnTiming => ({ id, startedAt: 1, toolCalls: 0 });
+    const rows = turnRows([], [timing("t1"), timing("t2")], {}, detailsByTurn([saved]));
+    expect(rows.find((r) => r.id === "t1")?.detail).toMatchObject({
+      partial: true,
+      usageScope: "last_call",
+      modelExact: "gpt-5.5",
+      modelCalls: 5,
+      costState: "zero",
+      costs: { USD: 0 },
+      modelMs: 10_000,
+      permissionWaitMs: 50_000,
+    });
+    expect(rows.find((r) => r.id === "t2")?.detail).toBeUndefined();
   });
 });
