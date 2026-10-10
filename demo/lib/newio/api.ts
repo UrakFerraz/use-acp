@@ -229,6 +229,7 @@ export function createNewioClient(accountId: string, options: NewioClientOptions
         | "team_model"
         | "team_effort"
         | "permission_mode"
+        | "coordinator"
       >,
     ) =>
       call<{ agent: NewioAgent }>(`/agents/${enc(id)}/runtime`, { method: "PUT", json: runtime }),

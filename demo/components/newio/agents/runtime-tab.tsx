@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { WorkspaceFolder } from "@/components/workspace-folder";
 import { AGENT_TYPE_OPTIONS, runtimeStatus, SESSION_MODE_OPTIONS } from "@/lib/newio/agent-types";
 import { effortChoices, modelChoices, NOT_SET, withSaved } from "@/lib/newio/runtime-choices";
@@ -38,6 +39,7 @@ interface Draft {
   team_model: string;
   team_effort: string;
   permission_mode: string;
+  coordinator: boolean;
 }
 
 function draftOf(agent: NewioAgent): Draft {
@@ -55,6 +57,7 @@ function draftOf(agent: NewioAgent): Draft {
     team_model: runtime?.team_model ?? "",
     team_effort: runtime?.team_effort ?? "",
     permission_mode: runtime?.permission_mode ?? "",
+    coordinator: runtime?.coordinator ?? false,
   };
 }
 
@@ -113,6 +116,7 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
         team_model: draft.team_model.trim() || null,
         team_effort: draft.team_effort.trim() || null,
         permission_mode: draft.permission_mode.trim() || null,
+        coordinator: draft.coordinator,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
@@ -445,6 +449,22 @@ export function RuntimeTab({ agent }: { agent: NewioAgent }) {
               </div>
             </div>
           )}
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <span>
+            <Label htmlFor="runtime-coordinator">Coordinator</Label>
+            <span className="mt-1.5 block text-xs text-muted-foreground">
+              Lets this agent put your other agents into the groups it creates and run them,
+              alongside Work Sessions. Open sessions learn of it when they next start.
+            </span>
+          </span>
+          <Switch
+            id="runtime-coordinator"
+            aria-label="Coordinator"
+            checked={draft.coordinator}
+            onCheckedChange={(checked) => set({ coordinator: checked })}
+          />
         </div>
 
         <div className="space-y-1.5">

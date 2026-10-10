@@ -15,6 +15,16 @@ import { RuntimeTab } from "./runtime-tab";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// The switch measures itself, which the test DOM can't
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
 // The folder picker talks to the filesystem API; the runtime form only needs its value
 vi.mock("@/components/workspace-folder", () => ({ WorkspaceFolder: () => null }));
 
@@ -115,6 +125,7 @@ describe("the Runtime tab's model and effort", () => {
       team_model: null,
       team_effort: null,
       permission_mode: null,
+      coordinator: false,
     });
   });
 
@@ -210,6 +221,32 @@ describe("the Runtime tab's model and effort", () => {
   test("list no sessions for an agent that isn't running", async () => {
     await render(agentWith({}));
     expect(container.querySelector('[aria-label="Sessions"]')).toBeNull();
+  });
+});
+
+describe("the Runtime tab's coordinator switch", () => {
+  const checked = () => field("Coordinator")?.getAttribute("aria-checked");
+
+  test("is off unless saved otherwise, and saved with the rest", async () => {
+    const saveRuntime = await render(agentWith({}));
+    expect(checked()).toBe("false");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ coordinator: false });
+  });
+
+  test("is saved on once switched", async () => {
+    const saveRuntime = await render(agentWith({}));
+    await act(async () => field("Coordinator")?.click());
+    expect(checked()).toBe("true");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ coordinator: true });
+  });
+
+  test("shows a saved coordinator, and saves it as it was", async () => {
+    const saveRuntime = await render(agentWith({ coordinator: true }));
+    expect(checked()).toBe("true");
+    await submit();
+    expect(saveRuntime.mock.calls[0]?.[1]).toMatchObject({ coordinator: true });
   });
 });
 
