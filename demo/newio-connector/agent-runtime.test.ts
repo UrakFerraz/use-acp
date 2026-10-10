@@ -180,7 +180,15 @@ const MODES = [
 ];
 
 /** A scripted ACP agent on in-memory streams */
-function fakeAgent(options: { effort?: boolean; load?: boolean; modes?: boolean } = {}) {
+function fakeAgent(
+  options: {
+    effort?: boolean;
+    load?: boolean;
+    modes?: boolean;
+    /** What the prompt response carries as its usage, to send something malformed */
+    usage?: unknown;
+  } = {},
+) {
   const prompts: string[] = [];
   const cancelled: string[] = [];
   const closed: string[] = [];
@@ -311,9 +319,25 @@ function fakeAgent(options: { effort?: boolean; load?: boolean; modes?: boolean 
           },
         });
       }
+      if (text.includes("late usage")) {
+        // An update the client only gets to after the prompt has returned
+        setTimeout(() => {
+          void connection?.sessionUpdate({
+            sessionId,
+            update: { sessionUpdate: "usage_update", used: 77_777, size: 200_000 },
+          });
+        }, 40);
+      }
       return {
         stopReason: "end_turn",
-        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        usage: (options.usage ?? {
+          inputTokens: 10,
+          outputTokens: 5,
+          totalTokens: 15,
+        }) as { inputTokens: number; outputTokens: number; totalTokens: number },
+        ...(text.includes("with notes")
+          ? { _meta: { quota: { model_usage: [{ model: "claude-opus-5-5" }] } } }
+          : {}),
       };
     },
   };
@@ -367,6 +391,7 @@ function start(
     effort?: boolean;
     load?: boolean;
     modes?: boolean;
+    usage?: unknown;
   } = {},
 ) {
   const backend = fakeApi(options);
@@ -913,6 +938,91 @@ describe("AgentRuntime", () => {
       expect(logs.filter((line) => line.includes('no permission mode like "yolo"'))).toHaveLength(
         1,
       );
+    });
+  });
+
+  describe("what a turn records", () => {
+    const answer = (runtime: AgentRuntime, posted: Array<{ kind: string; id: string }>) => {
+      const request = posted.find((p) => p.kind === "permission_request");
+      runtime.onMessageUpdated({
+        id: request?.id ?? "",
+        sender_id: agentAccount.id,
+        kind: "permission_request",
+        meta: { status: "answered", answer: "allow" },
+      } as unknown as NewioMessage);
+    };
+
+    test("the time it waited on its owner, apart from how long it took", async () => {
+      const { runtime, posted, turns } = start();
+      await runtime.start();
+      await until(() => turns.length === 1);
+      expect(turns[0]).toMatchObject({ permissionWaitMs: 0, permissionRequests: 0 });
+
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "please use a tool" });
+      await until(() => posted.some((p) => p.kind === "permission_request"));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      answer(runtime, posted);
+      await until(() => turns.length === 2);
+      const turn = turns[1] as NewioTurn;
+      expect(turn.permissionRequests).toBe(1);
+      expect(turn.permissionWaitMs).toBeGreaterThanOrEqual(80);
+      expect(turn.permissionWaitMs).toBeLessThanOrEqual(turn.endedAt - turn.startedAt);
+    });
+
+    test("its first output and the first chunk of its answer", async () => {
+      const { runtime, turns } = start();
+      await runtime.start();
+      await until(() => turns.length === 1);
+      const turn = turns[0] as NewioTurn;
+      expect(turn.firstOutputAt).not.toBeNull();
+      expect(turn.firstChunkAt).toBe(turn.firstOutputAt);
+    });
+
+    test("the model it started on, even when the owner switches during it", async () => {
+      const { runtime, posted, turns } = start();
+      await runtime.start();
+      await until(() => turns.length === 1);
+      runtime.deliver({ routeKey: "hub", replyTo: "dm-owner", text: "please use a tool" });
+      await until(() => posted.some((p) => p.kind === "permission_request"));
+      await runtime.control({ action: "set_model", conversation_id: "dm-owner", value: "sonnet" });
+      answer(runtime, posted);
+      await until(() => turns.length === 2);
+      expect(turns[1]).toMatchObject({ model: "opus" });
+      expect(runtime.liveState().sessions[0]?.model).toMatchObject({ current: "sonnet" });
+    });
+
+    test("who the agent said it was, and the notes on its response", async () => {
+      const { runtime, posted, turns, snapshots } = start();
+      await runtime.start();
+      await until(() => turns.length === 1);
+      expect(turns[0]?.agentInfo).toMatchObject({ name: "fake-agent", version: "1.2.3" });
+      expect(turns[0]?.meta).toBeNull();
+      expect(snapshots[0]?.agentInfo).toMatchObject({ name: "fake-agent" });
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "with notes" });
+      await until(() => posted.length === 2);
+      await until(() => turns.length === 2);
+      expect(turns[1]?.meta).toEqual({ quota: { model_usage: [{ model: "claude-opus-5-5" }] } });
+    });
+
+    test("no usage at all when the agent's is malformed, instead of a row the backend refuses", async () => {
+      const { runtime, turns } = start({
+        usage: { inputTokens: 10, outputTokens: -5, totalTokens: Number.NaN },
+      });
+      await runtime.start();
+      await until(() => turns.length === 1);
+      expect(turns[0]?.usage).toBeNull();
+    });
+
+    test("a window update handled after its turn returned still belongs to that turn", async () => {
+      const { runtime, posted, turns, snapshots } = start();
+      await runtime.start();
+      await until(() => turns.length === 1);
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "late usage" });
+      await until(() => posted.length === 2);
+      await until(() => snapshots.some((s) => s.usage.used === 77_777));
+      const late = snapshots.find((s) => s.usage.used === 77_777);
+      expect(turns).toHaveLength(2);
+      expect(late?.turnId).toBe(turns[1]?.id);
     });
   });
 });

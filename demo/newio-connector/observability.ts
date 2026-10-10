@@ -1,8 +1,9 @@
-import type { Usage, UsageUpdate } from "@agentclientprotocol/sdk";
+import type { Implementation, Usage, UsageUpdate } from "@agentclientprotocol/sdk";
 import type { AgentType, NewioAgent } from "../../backend/src/newio/contract.ts";
 import { sessionKind } from "../../backend/src/newio/routing.ts";
 import { agentTypeLabel } from "../lib/newio/agent-types.ts";
 import type { ObservabilityEventRow } from "../lib/observability-events.ts";
+import { snapshotModel, usageDetail } from "../lib/observability-meta.ts";
 import {
   createObservabilityReporter,
   type ObservabilityReporter,
@@ -33,6 +34,8 @@ export interface NewioScope {
   routeKey: string;
   model: string | null;
   effort: string | null;
+  /** Who the agent said it was in `initialize`, so rows can be told apart by adapter version */
+  agentInfo?: Implementation | null;
 }
 
 /** One finished prompt turn, as agent-runtime.ts saw it. */
@@ -40,8 +43,15 @@ export interface NewioTurn extends NewioScope {
   id: string;
   startedAt: number;
   endedAt: number;
-  /** When the agent's first message or thought chunk arrived; null when it sent none */
+  /** When the first chunk of the agent's answer arrived; null when it sent none */
   firstChunkAt: number | null;
+  /** When its first output of any kind arrived, thinking included */
+  firstOutputAt?: number | null;
+  /** How long the turn waited on its owner's answers, and how many it asked for */
+  permissionWaitMs?: number;
+  permissionRequests?: number;
+  /** The prompt response's `_meta`, where an agent can attach anything it likes */
+  meta?: Record<string, unknown> | null;
   toolCalls: number;
   stopReason: string | null;
   usage: Usage | null;
@@ -56,8 +66,10 @@ export interface NewioSnapshot extends NewioScope {
   id: string;
   at: number;
   usage: UsageUpdate;
-  /** The turn in flight when the update arrived, if any */
+  /** The turn in flight when the update arrived, else the last one finished; null before any */
   turnId: string | null;
+  /** The update's `_meta` */
+  meta?: Record<string, unknown> | null;
 }
 
 export const EVENTS_PATH = "/api/observability/events";
@@ -125,12 +137,20 @@ function scopeAttributes(scope: NewioScope): Record<string, unknown> {
     displayName: scope.agent.display_name,
     routeKey: scope.routeKey,
     sessionKind: sessionKind(scope.routeKey),
+    ...(scope.agentInfo ? { agentInfo: scope.agentInfo } : {}),
   };
 }
+
+const elapsed = (from: number, to: number | null | undefined) =>
+  to === null || to === undefined ? null : Math.max(0, Math.round(to - from));
+
+const withMeta = (meta: Record<string, unknown> | null | undefined) =>
+  meta && Object.keys(meta).length > 0 ? { meta } : {};
 
 /** The `turn` row for one prompt a Newio session took. */
 export function newioTurnRow(turn: NewioTurn): ObservabilityEventRow {
   const usage = turn.usage;
+  const detail = usageDetail(turn.meta);
   return {
     ...scopeColumns(turn),
     id: turn.id,
@@ -142,13 +162,18 @@ export function newioTurnRow(turn: NewioTurn): ObservabilityEventRow {
     cached_read_tokens: usage?.cachedReadTokens ?? null,
     cached_write_tokens: usage?.cachedWriteTokens ?? null,
     total_tokens: usage?.totalTokens ?? null,
+    // Left out unless known: the backend goes by the agent (migration 012)
+    ...(detail.usage_scope ? { usage_scope: detail.usage_scope } : {}),
+    usage_source: usage ? "acp" : null,
+    model_exact: detail.model_exact ?? null,
+    model_calls: detail.model_calls ?? null,
     started_at: new Date(turn.startedAt).toISOString(),
     ended_at: new Date(turn.endedAt).toISOString(),
     duration_ms: Math.max(0, Math.round(turn.endedAt - turn.startedAt)),
-    first_chunk_ms:
-      turn.firstChunkAt === null
-        ? null
-        : Math.max(0, Math.round(turn.firstChunkAt - turn.startedAt)),
+    first_chunk_ms: elapsed(turn.startedAt, turn.firstChunkAt),
+    first_output_ms: elapsed(turn.startedAt, turn.firstOutputAt),
+    permission_wait_ms: turn.permissionWaitMs ?? null,
+    permission_requests: turn.permissionRequests ?? null,
     tool_calls: turn.toolCalls,
     stop_reason: turn.stopReason,
     error: turn.error,
@@ -158,6 +183,7 @@ export function newioTurnRow(turn: NewioTurn): ObservabilityEventRow {
       conversationId: turn.conversationId,
       events: turn.events,
       internal: turn.conversationId === null,
+      ...withMeta(turn.meta),
     },
   };
 }
@@ -177,9 +203,11 @@ export function newioContextRow(snapshot: NewioSnapshot): ObservabilityEventRow 
     context_size: snapshot.usage.size,
     cost_amount: cost?.amount ?? null,
     cost_currency: cost?.currency ?? null,
+    model_exact: snapshotModel(snapshot.meta),
     attributes: {
       ...scopeAttributes(snapshot),
       ...(snapshot.turnId ? { turnId: snapshot.turnId } : {}),
+      ...withMeta(snapshot.meta),
     },
   };
 }

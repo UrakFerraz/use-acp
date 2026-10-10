@@ -30,6 +30,7 @@ import type {
 } from "../../backend/src/newio/contract.ts";
 import { routeKey as routeKeyFor, sessionKind } from "../../backend/src/newio/routing.ts";
 import { contextKey } from "../../src/observability.ts";
+import { sanitizeUsage } from "../../src/state/usage.ts";
 import { spawnAgent } from "../hub/spawn.ts";
 import { findConfigOption } from "../teams-acp/session-config.ts";
 import type { BackendClient } from "./backend-client.ts";
@@ -71,8 +72,16 @@ interface Turn {
   /** The turn's row in the observability, which its context snapshots point back to */
   id: string;
   startedAt: number;
-  /** When the agent's first message or thought chunk arrived */
+  /** When the first chunk of the agent's answer arrived */
   firstChunkAt: number | null;
+  /** When its first output of any kind arrived, thinking included */
+  firstOutputAt: number | null;
+  /** The model and effort the turn started on: a switch mid-turn does not relabel it */
+  model: string | null;
+  effort: string | null;
+  /** How long the turn has waited on its owner's answers, and how many it asked for */
+  permissionWaitMs: number;
+  permissionRequests: number;
   toolCalls: number;
   replyTo: string | null;
   text: string;
@@ -113,6 +122,8 @@ interface Session {
   applying: Promise<void>;
   handoff: string | null;
   turn: Turn | null;
+  /** The last turn to finish, which a late `usage_update` still belongs to */
+  lastTurnId: string | null;
   idle: ReturnType<typeof setTimeout> | null;
   lastActivity: number;
 }
@@ -493,6 +504,7 @@ export class AgentRuntime {
         applying: Promise.resolve(),
         handoff: this.#persisted.get(key)?.handoff_note ?? null,
         turn: null,
+        lastTurnId: null,
         idle: null,
         lastActivity: Date.now(),
       };
@@ -746,6 +758,11 @@ export class AgentRuntime {
       id: randomUUID(),
       startedAt: Date.now(),
       firstChunkAt: null,
+      firstOutputAt: null,
+      model: session.model,
+      effort: effortOption(session.configOptions)?.currentValue ?? null,
+      permissionWaitMs: 0,
+      permissionRequests: 0,
       toolCalls: 0,
       replyTo: first.replyTo,
       text: "",
@@ -798,15 +815,26 @@ export class AgentRuntime {
       const turn = session.turn;
       session.turn = null;
       if (turn) {
+        session.lastTurnId = turn.id;
+        const endedAt = Date.now();
+        // The prompt response is not validated on the way in: one bad count would be refused
+        // by the backend along with every row sent beside it
+        const reported = sanitizeUsage(response?.usage);
         this.#options.observability?.turn({
           ...this.#scope(session, sessionId),
+          model: turn.model,
+          effort: turn.effort,
           id: turn.id,
           startedAt: turn.startedAt,
-          endedAt: Date.now(),
+          endedAt,
           firstChunkAt: turn.firstChunkAt,
+          firstOutputAt: turn.firstOutputAt,
+          permissionWaitMs: turn.permissionWaitMs,
+          permissionRequests: turn.permissionRequests,
+          meta: (response?._meta as Record<string, unknown> | null | undefined) ?? null,
           toolCalls: turn.toolCalls,
           stopReason: response?.stopReason ?? null,
-          usage: response?.usage ?? null,
+          usage: reported,
           error: failure,
           conversationId: turn.replyTo,
           events: batch.length,
@@ -832,6 +860,7 @@ export class AgentRuntime {
       routeKey: session.key,
       model: session.model,
       effort: (effort?.currentValue as string | undefined) ?? null,
+      agentInfo: this.#init?.agentInfo ?? null,
     };
   }
 
@@ -923,11 +952,12 @@ export class AgentRuntime {
     const turn = session.turn;
     switch (update.sessionUpdate) {
       case "agent_message_chunk":
+        if (turn) turn.firstOutputAt ??= Date.now();
         if (turn) turn.firstChunkAt ??= Date.now();
         if (turn && update.content.type === "text") turn.text += update.content.text;
         return;
       case "agent_thought_chunk":
-        if (turn) turn.firstChunkAt ??= Date.now();
+        if (turn) turn.firstOutputAt ??= Date.now();
         if (turn && update.content.type === "text") turn.thought += update.content.text;
         return;
       case "tool_call": {
@@ -977,7 +1007,9 @@ export class AgentRuntime {
             id: randomUUID(),
             at: Date.now(),
             usage: update,
-            turnId: turn?.id ?? null,
+            // An update can be handled after its turn has returned: it is still that turn's
+            turnId: turn?.id ?? session.lastTurnId,
+            meta: (update._meta as Record<string, unknown> | null | undefined) ?? null,
           });
         }
         return;
@@ -1007,6 +1039,7 @@ export class AgentRuntime {
    * time declines.
    */
   async #onPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
+    const asked = Date.now();
     const session = this.#byAcpId.get(params.sessionId);
     const ownerId = this.agent.owner_id;
     if (!session || !ownerId) return { outcome: { outcome: "cancelled" } };
@@ -1058,6 +1091,11 @@ export class AgentRuntime {
       });
     });
     this.#permissions.delete(message.id);
+    // The turn stood still from the moment it asked: that is the owner's time, not the model's
+    if (session.turn) {
+      session.turn.permissionWaitMs += Math.max(0, Date.now() - asked);
+      session.turn.permissionRequests += 1;
+    }
     if (session.status === "waiting_permission") session.status = "working";
     this.#scheduleLive();
     this.#note(session, "permission", message.body, {

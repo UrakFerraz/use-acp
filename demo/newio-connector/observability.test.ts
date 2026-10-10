@@ -207,3 +207,71 @@ describe("createNewioObservability", () => {
     error.mockRestore();
   });
 });
+
+describe("what a turn's row keeps beyond its tokens", () => {
+  const at = (ms: number) => turn.startedAt + ms;
+
+  test("the wait on the owner, and both of its first outputs", () => {
+    const row = newioTurnRow({
+      ...turn,
+      firstOutputAt: at(150),
+      firstChunkAt: at(900),
+      permissionWaitMs: 1200,
+      permissionRequests: 2,
+    });
+    expect(row).toMatchObject({
+      duration_ms: 2500,
+      // The first thing it produced (thinking), and the first chunk of its answer
+      first_output_ms: 150,
+      first_chunk_ms: 900,
+      permission_wait_ms: 1200,
+      permission_requests: 2,
+    });
+    expect(newioTurnRow(turn)).toMatchObject({
+      first_output_ms: null,
+      permission_wait_ms: null,
+      permission_requests: null,
+    });
+  });
+
+  test("where the counts came from, and nothing about their scope unless the agent says", () => {
+    expect(newioTurnRow(turn)).toMatchObject({ usage_source: "acp" });
+    expect(newioTurnRow(turn)).not.toHaveProperty("usage_scope");
+    expect(newioTurnRow({ ...turn, usage: null })).toMatchObject({ usage_source: null });
+  });
+
+  test("the model that answered, the adapter that ran it, and the response's own notes", () => {
+    const meta = { quota: { model_usage: [{ model: "claude-sonnet-5-5", token_count: {} }] } };
+    const agentInfo = { name: "@agentclientprotocol/claude-agent-acp", version: "0.86.0" };
+    const row = newioTurnRow({ ...turn, meta, agentInfo });
+    expect(row).toMatchObject({ model: "sonnet", model_exact: "claude-sonnet-5-5" });
+    expect(row.attributes).toMatchObject({ meta, agentInfo });
+    expect(newioTurnRow(turn).attributes).not.toHaveProperty("meta");
+  });
+
+  test("the agy bridge's model calls, and its warning that the usage is a running total", () => {
+    expect(
+      newioTurnRow({ ...turn, meta: { "use-acp/agy": { runs: 1, modelTurns: 3 } } }),
+    ).toMatchObject({ model_calls: 3 });
+    expect(
+      newioTurnRow({
+        ...turn,
+        meta: { "use-acp/agy": { runs: 1, modelTurns: 0, usageScope: "session_cumulative" } },
+      }),
+    ).toMatchObject({ usage_scope: "session_cumulative", model_calls: null });
+  });
+
+  test("a snapshot keeps the model its update names, and the update's notes", () => {
+    const meta = { "_claude/model": "claude-opus-5-5" };
+    const row = newioContextRow({
+      ...scope,
+      id: "ctx-9",
+      at: at(100),
+      usage: { used: 10, size: 100 },
+      turnId: "turn-1",
+      meta,
+    });
+    expect(row).toMatchObject({ model: "sonnet", model_exact: "claude-opus-5-5" });
+    expect(row.attributes).toMatchObject({ turnId: "turn-1", meta });
+  });
+});
