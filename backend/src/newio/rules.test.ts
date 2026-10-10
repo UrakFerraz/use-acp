@@ -104,6 +104,12 @@ describe("rules", () => {
     expect(canAddToGroup(alex, leo, true)).toBe(false);
   });
 
+  test("a coordinator adds its owner's other agents to a group, and nobody else's", () => {
+    expect(canAddToGroup(alex, leo, false, true)).toBe(true);
+    expect(canAddToGroup(alex, nova, true, true)).toBe(false);
+    expect(canAddToGroup(alex, daniel, false, true)).toBe(false);
+  });
+
   test("member limits per conversation kind", () => {
     expect(memberLimit("dm")).toBe(2);
     expect(memberLimit("group")).toBe(200);

@@ -55,13 +55,17 @@ export function canJoinWorkSession(owner: RuleAccount, account: RuleAccount): bo
 
 /**
  * Who `adder` may put into a group: their contacts and their own agents. An agent adding to a
- * group may only add humans (Newio's `add_members` rule).
+ * group may only add humans (Newio's `add_members` rule), unless its owner made it a
+ * coordinator: then it may add that owner's other agents too.
  */
 export function canAddToGroup(
   adder: RuleAccount,
   account: RuleAccount,
   areContacts: boolean,
+  coordinator = false,
 ): boolean {
-  if (adder.kind === "agent" && account.kind === "agent") return false;
+  if (adder.kind === "agent" && account.kind === "agent") {
+    return coordinator && arePeers(adder, account);
+  }
   return areContacts || isOwnedBy(account, adder) || arePeers(adder, account);
 }
