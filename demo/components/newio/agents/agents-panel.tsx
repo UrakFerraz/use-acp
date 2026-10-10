@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { NewioAgent } from "../../../../backend/src/newio/contract.ts";
 import { NewioAvatar } from "../newio-avatar";
 import { useNewio, useNewioSync } from "../newio-context";
+import { NewioListPane } from "../newio-list-pane";
 import { AgentDetail } from "./agent-detail";
 import { RegisterAgentForm } from "./register-agent-form";
 
@@ -19,27 +20,37 @@ export function AgentsPanel({
   tab,
   onSelect,
   peekButton,
+  listOpen = true,
+  onListClose,
 }: {
   agentId: string | null;
   tab: AgentTab;
   onSelect: (agentId: string | null, tab?: AgentTab) => void;
   /** Renders the header's Peek button for an agent */
   peekButton?: (agent: NewioAgent) => ReactNode;
+  /** On a narrow screen the list lies over the detail: whether it shows, and how it is put away */
+  listOpen?: boolean;
+  onListClose?: () => void;
 }) {
   const sync = useNewioSync();
   const agents = useNewio((state) => state.agents);
   const list = Object.values(agents).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const selected = agentId ? agents[agentId] : undefined;
+  // Picking from the list puts it away, so a narrow screen shows what was picked
+  const pick = (id: string | null) => {
+    onListClose?.();
+    onSelect(id);
+  };
 
   return (
     <>
-      <aside className="flex w-80 shrink-0 flex-col border-r bg-newio-pane">
-        <header className="flex h-16 shrink-0 items-center justify-between border-b px-4">
-          <h2 className="text-lg font-semibold">Agents</h2>
+      <NewioListPane open={listOpen} onClose={() => onListClose?.()} className="flex flex-col">
+        <header className="flex h-16 shrink-0 items-center justify-between border-b px-4 max-md:h-12 max-md:px-3">
+          <h2 className="text-lg font-semibold max-md:text-base">Agents</h2>
           <button
             type="button"
             aria-label="Register an agent"
-            onClick={() => onSelect(null)}
+            onClick={() => pick(null)}
             className="rounded-md p-1.5 text-muted-foreground hover:bg-newio-pane-active hover:text-foreground"
           >
             <Plus className="size-5" />
@@ -59,9 +70,9 @@ export function AgentsPanel({
                 <li key={agent.id}>
                   <button
                     type="button"
-                    onClick={() => onSelect(agent.id)}
+                    onClick={() => pick(agent.id)}
                     className={cn(
-                      "flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-newio-pane-active",
+                      "flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-newio-pane-active max-md:gap-2.5 max-md:px-3 max-md:py-2",
                       agent.id === agentId && "bg-newio-pane-active",
                     )}
                   >
@@ -82,7 +93,7 @@ export function AgentsPanel({
             })}
           </ul>
         )}
-      </aside>
+      </NewioListPane>
       <main className="min-w-0 flex-1">
         {selected ? (
           <AgentDetail

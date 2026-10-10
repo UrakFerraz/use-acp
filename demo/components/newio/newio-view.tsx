@@ -1,4 +1,4 @@
-import { Eye } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, Eye } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
@@ -16,6 +16,7 @@ import { ConversationList } from "./conversations/conversation-list";
 import { ConversationView } from "./conversations/conversation-view";
 import { NewConversationDialog } from "./conversations/new-conversation-dialog";
 import { NewioProvider, useNewio, useNewioClient } from "./newio-context";
+import { NewioListPane } from "./newio-list-pane";
 import { NewioRail, type RailItem } from "./newio-rail";
 import { PeekOverlay } from "./peek/peek-overlay";
 import { SettingsPanel } from "./settings/settings-panel";
@@ -156,8 +157,19 @@ function Shell({
   const ownAgents = useMemo(() => Object.values(agents), [agents]);
 
   const active: RailItem = route.page;
-  const openConversation = (id: string) =>
+  const hasList = route.page === "conversations" || route.page === "agents";
+  const picked =
+    route.page === "conversations"
+      ? route.conversationId
+      : route.page === "agents"
+        ? route.agentId
+        : null;
+  // A narrow screen shows the list over the main pane: open until something is picked from it
+  const [listOpen, setListOpen] = useState(picked === null);
+  const openConversation = (id: string) => {
+    setListOpen(false);
     onNavigate({ page: "conversations", conversationId: id });
+  };
 
   const messageContact = async (username: string) => {
     if (!client) return;
@@ -169,66 +181,99 @@ function Shell({
     <div className="flex h-full min-h-0">
       <NewioRail
         leading={
-          <SidebarTrigger className="size-9 text-newio-rail-foreground hover:bg-newio-rail-active hover:text-newio-rail-foreground" />
+          <div className="flex flex-col items-center gap-2">
+            <SidebarTrigger className="size-9 text-newio-rail-foreground hover:bg-newio-rail-active hover:text-newio-rail-foreground" />
+            {hasList && (
+              <button
+                type="button"
+                aria-label={listOpen ? "Close the list" : "Open the list"}
+                aria-expanded={listOpen}
+                onClick={() => setListOpen((open) => !open)}
+                className="flex size-9 items-center justify-center rounded-md hover:bg-newio-rail-active md:hidden"
+              >
+                {listOpen ? (
+                  <ChevronsLeft className="size-5" />
+                ) : (
+                  <ChevronsRight className="size-5" />
+                )}
+              </button>
+            )}
+          </div>
         }
         active={active}
         account={account}
         badges={{ conversations: unread, contacts: incoming }}
         onSelect={(item) => {
+          setListOpen(true);
           if (item === "conversations") onNavigate({ page: "conversations", conversationId: null });
           else if (item === "agents") onNavigate({ page: "agents", agentId: null, tab: "general" });
           else onNavigate({ page: item });
         }}
       />
 
-      {route.page === "conversations" && (
-        <>
-          <aside className="w-80 shrink-0 border-r bg-newio-pane">
-            <ConversationList
-              activeId={route.conversationId}
-              onOpen={openConversation}
-              onCompose={() => setComposing(true)}
-            />
-          </aside>
-          <main className="relative min-w-0 flex-1">
-            {!live && (
-              <p className="absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-amber-100 px-3 py-1 text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
-                Reconnecting…
-              </p>
-            )}
-            <ConversationView
-              conversationId={route.conversationId}
+      {/* Its own box, so a narrow screen can lay the list over the main pane */}
+      <div className="relative flex min-w-0 flex-1">
+        {route.page === "conversations" && (
+          <>
+            <NewioListPane open={listOpen} onClose={() => setListOpen(false)}>
+              <ConversationList
+                activeId={route.conversationId}
+                onOpen={openConversation}
+                onCompose={() => setComposing(true)}
+              />
+            </NewioListPane>
+            <main className="relative min-w-0 flex-1">
+              {!live && (
+                <p className="absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-amber-100 px-3 py-1 text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+                  Reconnecting…
+                </p>
+              )}
+              <ConversationView
+                conversationId={route.conversationId}
+                ownAgents={ownAgents}
+                onPeek={(agent) => peek(agent.id)}
+              />
+            </main>
+            <NewConversationDialog
+              open={composing}
+              onOpenChange={setComposing}
+              onCreated={openConversation}
               ownAgents={ownAgents}
-              onPeek={(agent) => peek(agent.id)}
+            />
+          </>
+        )}
+
+        {route.page === "contacts" && (
+          <main className="min-w-0 flex-1 overflow-y-auto bg-newio-pane">
+            <ContactsPanel onMessage={(username) => void messageContact(username)} />
+          </main>
+        )}
+
+        {route.page === "agents" && (
+          <AgentsPanel
+            agentId={route.agentId}
+            tab={route.tab}
+            onSelect={(agentId, tab = "general") => onNavigate({ page: "agents", agentId, tab })}
+            listOpen={listOpen}
+            onListClose={() => setListOpen(false)}
+            peekButton={(agent) => (
+              <Button onClick={() => peek(agent.id)}>
+                <Eye className="size-4" /> Peek
+              </Button>
+            )}
+          />
+        )}
+
+        {route.page === "settings" && (
+          <main className="min-w-0 flex-1 overflow-y-auto">
+            <SettingsPanel
+              account={account}
+              onAccountChange={onAccountChange}
+              onSignOut={onSignOut}
             />
           </main>
-          <NewConversationDialog
-            open={composing}
-            onOpenChange={setComposing}
-            onCreated={openConversation}
-            ownAgents={ownAgents}
-          />
-        </>
-      )}
-
-      {route.page === "contacts" && (
-        <main className="min-w-0 flex-1 overflow-y-auto bg-newio-pane">
-          <ContactsPanel onMessage={(username) => void messageContact(username)} />
-        </main>
-      )}
-
-      {route.page === "agents" && (
-        <AgentsPanel
-          agentId={route.agentId}
-          tab={route.tab}
-          onSelect={(agentId, tab = "general") => onNavigate({ page: "agents", agentId, tab })}
-          peekButton={(agent) => (
-            <Button onClick={() => peek(agent.id)}>
-              <Eye className="size-4" /> Peek
-            </Button>
-          )}
-        />
-      )}
+        )}
+      </div>
 
       {overlayPeek && (
         <PeekOverlay
@@ -236,16 +281,6 @@ function Shell({
           agentId={overlayPeek}
           onClose={() => setOverlayPeek(null)}
         />
-      )}
-
-      {route.page === "settings" && (
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <SettingsPanel
-            account={account}
-            onAccountChange={onAccountChange}
-            onSignOut={onSignOut}
-          />
-        </main>
       )}
     </div>
   );
