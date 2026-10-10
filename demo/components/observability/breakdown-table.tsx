@@ -7,7 +7,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { GROUP_BY_LABELS, groupColor, groupLabel } from "@/lib/observability-dimensions";
-import { formatCosts, formatDuration, formatTokenCount } from "@/lib/usage";
+import {
+  costPerMillion,
+  formatCost,
+  formatCosts,
+  formatDuration,
+  formatTokenCount,
+  soleCost,
+} from "@/lib/usage";
 import type { GroupBy, SummaryGroup } from "../../../backend/src/contract.ts";
 import { DataTable, EmptyRow, HeadRow, Swatch, Td, Th } from "./table-parts";
 
@@ -67,7 +74,7 @@ export function BreakdownTable({
   dense?: boolean;
 }) {
   const total = groups.reduce((sum, g) => sum + g.totalTokens, 0);
-  const cols = 10;
+  const cols = 15;
   return (
     <DataTable>
       <thead>
@@ -77,7 +84,19 @@ export function BreakdownTable({
             Turns
           </Th>
           <Th dense={dense} numeric>
-            Tokens
+            Input
+          </Th>
+          <Th dense={dense} numeric>
+            Output
+          </Th>
+          <Th dense={dense} numeric>
+            Cache read
+          </Th>
+          <Th dense={dense} numeric>
+            Cache write
+          </Th>
+          <Th dense={dense} numeric>
+            Total
           </Th>
           <Th dense={dense} numeric>
             Share
@@ -87,6 +106,9 @@ export function BreakdownTable({
           </Th>
           <Th dense={dense} numeric>
             Cost
+          </Th>
+          <Th dense={dense} numeric>
+            Cost / 1M
           </Th>
           <Th dense={dense} numeric>
             Zero-cost
@@ -120,6 +142,18 @@ export function BreakdownTable({
                 <Td dense={dense} numeric>
                   {g.turns}
                 </Td>
+                <Td dense={dense} numeric>
+                  {reports ? formatTokenCount(g.inputTokens) : "—"}
+                </Td>
+                <Td dense={dense} numeric>
+                  {reports ? formatTokenCount(g.outputTokens) : "—"}
+                </Td>
+                <Td dense={dense} numeric>
+                  {reports ? formatTokenCount(g.cachedReadTokens) : "—"}
+                </Td>
+                <Td dense={dense} numeric>
+                  {reports ? formatTokenCount(g.cachedWriteTokens) : "—"}
+                </Td>
                 <Td dense={dense} numeric strong>
                   {reports
                     ? `${(g.partialTurns ?? 0) > 0 ? "≥ " : ""}${formatTokenCount(g.totalTokens)}`
@@ -133,6 +167,10 @@ export function BreakdownTable({
                 </Td>
                 <Td dense={dense} numeric>
                   {formatCosts(g.costsByCurrency) ?? "—"}
+                </Td>
+                <Td dense={dense} numeric>
+                  {/* Over the tokens of paid turns: a free turn's rate is not zero */}
+                  {formatCost(costPerMillion(soleCost(g.costsByCurrency), g.paidTokens)) ?? "—"}
                 </Td>
                 <Td dense={dense} numeric>
                   {(g.zeroCostTokens ?? 0) > 0 ? formatTokenCount(g.zeroCostTokens ?? 0) : "—"}
