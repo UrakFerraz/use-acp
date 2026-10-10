@@ -131,6 +131,58 @@ describe("createObservabilityReporter", () => {
     reporter.dispose();
   });
 
+  // The backend takes a batch whole or not at all: it answers 400 to any request holding "poison"
+  const refusingPoison = () =>
+    vi.fn<typeof fetch>(async (_url, init) => {
+      const ids = (
+        JSON.parse((init as RequestInit).body as string).events as ObservabilityEventRow[]
+      ).map((event) => event.id);
+      return ids.includes("poison") ? new Response("bad row", { status: 400 }) : ok();
+    });
+
+  test("one row the backend refuses does not cost the rows sent beside it", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = refusingPoison();
+    const reporter = createObservabilityReporter({ fetchImpl: fetchMock });
+    const saved = vi.fn();
+    reporter.subscribe(saved);
+    reporter.push([row("a"), row("poison"), row("b")]);
+    await reporter.flush();
+
+    // The batch, refused whole; then each row by itself
+    expect(fetchMock.mock.calls.map((_, call) => bodyIds(fetchMock, call))).toEqual([
+      ["a", "poison", "b"],
+      ["a"],
+      ["poison"],
+      ["b"],
+    ]);
+    expect(reporter.pending()).toEqual([]);
+    expect(saved).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]?.[0])).toContain("poison");
+    reporter.dispose();
+  });
+
+  test("rows not yet resent stay queued when the backend goes away halfway through", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("bad row", { status: 400 }))
+      .mockResolvedValueOnce(ok())
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockImplementation(async () => ok());
+    const reporter = createObservabilityReporter({ fetchImpl: fetchMock });
+    reporter.push([row("a"), row("b"), row("c")]);
+    await reporter.flush();
+    expect(reporter.pending().map((r) => r.id)).toEqual(["b", "c"]);
+
+    // The retry sends what is left as a batch again
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(bodyIds(fetchMock, 3)).toEqual(["b", "c"]);
+    expect(reporter.pending()).toEqual([]);
+    reporter.dispose();
+  });
+
   test("caps the queue, dropping the oldest rows", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const reporter = createObservabilityReporter({

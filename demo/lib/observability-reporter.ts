@@ -60,6 +60,8 @@ export function createObservabilityReporter(
   let failures = 0;
   let running: Promise<void> | null = null;
   let disposed = false;
+  // What the backend last said when it refused rows, for the log
+  let refusal = "";
   const listeners = new Set<() => void>();
   const pendingListeners = new Set<() => void>();
 
@@ -77,44 +79,61 @@ export function createObservabilityReporter(
     }, delay);
   }
 
+  /** One request: saved, refused for good (a 4xx), or to be tried again later. */
+  async function post(rows: ObservabilityEventRow[]): Promise<"saved" | "refused" | "retry"> {
+    let response: Response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ events: rows }),
+      });
+    } catch {
+      // Unreachable
+      return "retry";
+    }
+    if (response.ok) return "saved";
+    if (response.status >= 400 && response.status < 500) {
+      refusal = `${response.status} ${await response.text().catch(() => "")}`.trim();
+      return "refused";
+    }
+    // 5xx: the backend is up but unwell
+    return "retry";
+  }
+
+  function settle(rows: ObservabilityEventRow[], saved: boolean) {
+    const done = new Set(rows.map((row) => row.id));
+    queue = queue.filter((row) => !done.has(row.id));
+    commit();
+    failures = 0;
+    if (saved) for (const listener of [...listeners]) listener();
+  }
+
+  function backOff() {
+    failures += 1;
+    schedule(Math.min(MAX_BACKOFF_MS, 1000 * 2 ** (failures - 1)));
+  }
+
   async function sendBatches() {
     while (queue.length > 0 && !disposed) {
       const batch = queue.slice(0, maxBatch);
-      let response: Response;
-      try {
-        response = await fetchImpl(endpoint, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ events: batch }),
-        });
-      } catch {
-        // Unreachable: keep the rows and back off
-        failures += 1;
-        schedule(Math.min(MAX_BACKOFF_MS, 1000 * 2 ** (failures - 1)));
-        return;
-      }
-
-      if (response.ok || (response.status >= 400 && response.status < 500)) {
-        // A 4xx is the backend refusing these rows for good. Retrying would block every row
-        // behind them forever, so they are dropped, loudly.
-        if (!response.ok) {
-          console.error(
-            `[observability] backend rejected ${batch.length} rows (${response.status}); dropping them`,
-            await response.text().catch(() => ""),
-          );
-        }
-        const sent = new Set(batch.map((row) => row.id));
-        queue = queue.filter((row) => !sent.has(row.id));
-        commit();
-        failures = 0;
-        if (response.ok) for (const listener of [...listeners]) listener();
+      const outcome = await post(batch);
+      if (outcome === "retry") return backOff();
+      if (outcome === "saved") {
+        settle(batch, true);
         continue;
       }
-
-      // 5xx: the backend is up but unwell
-      failures += 1;
-      schedule(Math.min(MAX_BACKOFF_MS, 1000 * 2 ** (failures - 1)));
-      return;
+      // The backend takes a batch whole or not at all, so one row it will never accept would
+      // take the rest with it. Sent one by one, only that row is lost. Retrying a refused row
+      // would block every row behind it forever, so it is dropped, loudly.
+      for (const row of batch) {
+        const single = batch.length === 1 ? "refused" : await post([row]);
+        if (single === "retry") return backOff();
+        if (single === "refused") {
+          console.error(`[observability] backend rejected row ${row.id} (${refusal}); dropping it`);
+        }
+        settle([row], single === "saved");
+      }
     }
   }
 
