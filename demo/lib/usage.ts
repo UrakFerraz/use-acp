@@ -146,6 +146,94 @@ export function aggregateTurnUsages(turns: TurnUsage[]): AggregatedUsage {
   );
 }
 
+/** Adds usages up kind by kind, e.g. a session's context windows into the session's own. */
+export function sumUsages(usages: AggregatedUsage[]): AggregatedUsage {
+  return usages.reduce<AggregatedUsage>(
+    (acc, usage) => ({
+      inputTokens: acc.inputTokens + finite(usage.inputTokens),
+      outputTokens: acc.outputTokens + finite(usage.outputTokens),
+      thoughtTokens: acc.thoughtTokens + finite(usage.thoughtTokens),
+      cachedReadTokens: acc.cachedReadTokens + finite(usage.cachedReadTokens),
+      cachedWriteTokens: acc.cachedWriteTokens + finite(usage.cachedWriteTokens),
+      totalTokens: acc.totalTokens + finite(usage.totalTokens),
+    }),
+    { ...EMPTY_USAGE },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tokens by kind
+// ---------------------------------------------------------------------------
+
+export type TokenKind = "input" | "cachedRead" | "cachedWrite" | "output" | "thought";
+
+export interface TokenPart {
+  kind: TokenKind;
+  label: string;
+  tokens: number;
+  /** Of the parts' sum, 0-1; null when there are no tokens at all */
+  share: number | null;
+}
+
+/**
+ * A usage apart by kind of token, in the order a prompt is billed: fresh input, the cache it read
+ * and wrote, then output. The parts never overlap, so they add up: input excludes the cache for
+ * every agent, and thinking is a part of its own only for what an agent counted beside its output
+ * (OpenCode). Thinking counted inside output stays inside it; `thoughtTokens` says how much.
+ */
+export function tokenParts(usage: AggregatedUsage): TokenPart[] {
+  const input = finite(usage.inputTokens);
+  const cachedRead = finite(usage.cachedReadTokens);
+  const cachedWrite = finite(usage.cachedWriteTokens);
+  const output = finite(usage.outputTokens);
+  const beside = Math.min(
+    finite(usage.thoughtTokens),
+    Math.max(0, finite(usage.totalTokens) - input - cachedRead - cachedWrite - output),
+  );
+  const sum = input + cachedRead + cachedWrite + output + beside;
+  const part = (kind: TokenKind, label: string, tokens: number): TokenPart => ({
+    kind,
+    label,
+    tokens,
+    share: sum > 0 ? tokens / sum : null,
+  });
+  return [
+    part("input", "Input", input),
+    part("cachedRead", "Cache read", cachedRead),
+    part("cachedWrite", "Cache write", cachedWrite),
+    part("output", "Output", output),
+    ...(beside > 0 ? [part("thought", "Thought", beside)] : []),
+  ];
+}
+
+/** "42%", and "<1%" for a share too small to round up: it is there, and 0% would say it is not. */
+export function formatShare(share: number | null): string {
+  if (share === null) return "—";
+  const percent = Math.round(share * 100);
+  return percent === 0 && share > 0 ? "<1%" : `${percent}%`;
+}
+
+/**
+ * What a million tokens cost, over the tokens of the turns that were paid for. Null when there is
+ * no single currency or nothing was paid: the rate of a free or unpriced turn is not zero.
+ */
+export function costPerMillion(
+  cost: Cost | null | undefined,
+  paidTokens: number | null | undefined,
+): Cost | null {
+  const tokens = finite(paidTokens);
+  if (!cost || !Number.isFinite(cost.amount) || tokens <= 0) return null;
+  return { amount: (cost.amount / tokens) * 1_000_000, currency: cost.currency };
+}
+
+/** The one cost of a per-currency sum; null when there is none or more than one currency. */
+export function soleCost(costs: Record<string, number> | null | undefined): Cost | null {
+  const entries = Object.entries(costs ?? {});
+  if (entries.length !== 1) return null;
+  const [currency, amount] = entries[0] as [string, number];
+  return { amount, currency };
+}
+
 // ---------------------------------------------------------------------------
 // Per-session and global rollups
 // ---------------------------------------------------------------------------
@@ -254,6 +342,8 @@ export interface GlobalMetrics extends AggregatedUsage {
   /** Cached reads as a share of prompt tokens, 0-100; null when nothing was prompted */
   cacheHitRate: number | null;
   activeSessionsCount: number;
+  /** Root turns: the prompts the sessions took */
+  turns: number;
   /** Median turn latency across every session that has finished one */
   medianLatencyMs: number | null;
   /** The same without the time turns waited on their owner; null when the database has not said */
@@ -271,6 +361,7 @@ export interface GlobalMetrics extends AggregatedUsage {
 /** The database's own totals over every session the filters match, when it sent them. */
 export interface ServerTotals extends AggregatedUsage {
   sessions: number;
+  turns?: number;
   promptTokens: number;
   toolCalls: number;
   errors: number;
@@ -300,8 +391,10 @@ export function globalMetrics(
   let paidTokens = 0;
   let unreportedCostTokens = 0;
   let partialTurns = 0;
+  let turns = 0;
 
   for (const s of stats) {
+    turns += finite(s.turnsCount);
     totals.inputTokens += s.inputTokens;
     totals.outputTokens += s.outputTokens;
     totals.thoughtTokens += s.thoughtTokens;
@@ -363,20 +456,15 @@ export function globalMetrics(
     paidTokens = server.paidTokens ?? 0;
     unreportedCostTokens = server.unreportedCostTokens ?? 0;
     partialTurns = server.partialTurns ?? 0;
+    turns = server.turns ?? turns;
     toolCalls = server.toolCalls;
     errors = server.errors;
   }
 
-  const currencies = Object.keys(costsByCurrency);
-  const soleCurrency = currencies.length === 1 ? currencies[0] : undefined;
-
   return {
     ...totals,
     costsByCurrency,
-    totalCost:
-      soleCurrency !== undefined
-        ? { amount: costsByCurrency[soleCurrency] as number, currency: soleCurrency }
-        : null,
+    totalCost: soleCost(costsByCurrency),
     contextsTotal: contexts ? contexts.length : sessionWindows,
     contextsNearLimit: contexts
       ? contexts.filter((c) => c.percent !== null && contextLevel(c.percent) === "critical").length
@@ -385,6 +473,7 @@ export function globalMetrics(
     cacheHitRate:
       promptTokens > 0 ? Math.round((totals.cachedReadTokens / promptTokens) * 100) : null,
     activeSessionsCount,
+    turns,
     medianLatencyMs,
     medianModelMs: medians((s) => s.latency.medianModelMs),
     toolCalls,

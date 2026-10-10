@@ -6,15 +6,20 @@ import {
   aggregateTurnUsages,
   contextLevel,
   contextPercent,
+  costPerMillion,
   formatAgo,
   formatCost,
   formatCosts,
   formatDuration,
+  formatShare,
   formatTokenCount,
   globalMetrics,
   type ServerTotals,
   type SessionAggregates,
   sessionAggregates,
+  soleCost,
+  sumUsages,
+  tokenParts,
   usageReporting,
 } from "./usage.js";
 
@@ -352,6 +357,122 @@ describe("globalMetrics over what the database worked out", () => {
     });
     expect(m.totalTokens).toBe(200);
     expect(m.zeroCostTokens).toBe(0);
+  });
+
+  it("counts the root turns of the list, or the database's when the list was cut off", () => {
+    const list = [saved("s1", {}), saved("s2", { turnsCount: 4 })];
+    expect(globalMetrics(list).turns).toBe(5);
+    expect(globalMetrics(list, undefined, { ...server, turns: 1200 }).turns).toBe(1200);
+    // A backend older than the client sends no turn count: the list's is all there is
+    expect(globalMetrics(list, undefined, server).turns).toBe(5);
+  });
+});
+
+describe("tokenParts", () => {
+  const usage = (parts: Partial<Parameters<typeof tokenParts>[0]>) => ({
+    inputTokens: 0,
+    outputTokens: 0,
+    thoughtTokens: 0,
+    cachedReadTokens: 0,
+    cachedWriteTokens: 0,
+    totalTokens: 0,
+    ...parts,
+  });
+
+  it("splits a usage into parts that add up, in the order a prompt is billed", () => {
+    const parts = tokenParts(
+      usage({
+        inputTokens: 100,
+        cachedReadTokens: 600,
+        cachedWriteTokens: 100,
+        outputTokens: 200,
+        // Inside output, as codex, agy and claude count it
+        thoughtTokens: 150,
+        totalTokens: 1000,
+      }),
+    );
+    expect(parts.map((p) => [p.kind, p.tokens, p.share])).toEqual([
+      ["input", 100, 0.1],
+      ["cachedRead", 600, 0.6],
+      ["cachedWrite", 100, 0.1],
+      ["output", 200, 0.2],
+    ]);
+  });
+
+  it("gives thinking a part of its own only where it was counted beside output", () => {
+    const parts = tokenParts(
+      usage({ inputTokens: 100, outputTokens: 50, thoughtTokens: 50, totalTokens: 200 }),
+    );
+    expect(parts.at(-1)).toMatchObject({ kind: "thought", tokens: 50, share: 0.25 });
+    expect(parts.reduce((sum, p) => sum + p.tokens, 0)).toBe(200);
+  });
+
+  it("never lets a total the agent made up invent thinking that was not reported", () => {
+    const parts = tokenParts(usage({ inputTokens: 100, thoughtTokens: 10, totalTokens: 5000 }));
+    expect(parts.at(-1)).toMatchObject({ kind: "thought", tokens: 10 });
+    expect(tokenParts(usage({ inputTokens: 100, totalTokens: 5000 }))).toHaveLength(4);
+  });
+
+  it("has no shares when there are no tokens, and survives a count that is not a number", () => {
+    expect(tokenParts(usage({})).every((p) => p.share === null)).toBe(true);
+    const parts = tokenParts(usage({ inputTokens: Number.NaN, outputTokens: 10, totalTokens: 10 }));
+    expect(parts.map((p) => p.tokens)).toEqual([0, 0, 0, 10]);
+  });
+});
+
+describe("formatShare", () => {
+  it("rounds to a percentage, without calling a small share nothing", () => {
+    expect(formatShare(0.424)).toBe("42%");
+    expect(formatShare(1)).toBe("100%");
+    expect(formatShare(0.001)).toBe("<1%");
+    expect(formatShare(0)).toBe("0%");
+    expect(formatShare(null)).toBe("—");
+  });
+});
+
+describe("costPerMillion", () => {
+  it("is the cost over the tokens that were paid for", () => {
+    expect(costPerMillion({ amount: 3, currency: "USD" }, 2_000_000)).toEqual({
+      amount: 1.5,
+      currency: "USD",
+    });
+  });
+
+  it("is unknown, not zero, when nothing was paid or no cost was reported", () => {
+    expect(costPerMillion({ amount: 3, currency: "USD" }, 0)).toBeNull();
+    expect(costPerMillion({ amount: 3, currency: "USD" }, undefined)).toBeNull();
+    expect(costPerMillion(null, 1000)).toBeNull();
+  });
+});
+
+describe("soleCost", () => {
+  it("is the cost when there is exactly one currency", () => {
+    expect(soleCost({ USD: 2 })).toEqual({ amount: 2, currency: "USD" });
+    expect(soleCost({})).toBeNull();
+    expect(soleCost(undefined)).toBeNull();
+    expect(soleCost({ USD: 2, EUR: 1 })).toBeNull();
+  });
+});
+
+describe("sumUsages", () => {
+  it("adds usages up kind by kind", () => {
+    const one = {
+      inputTokens: 1,
+      outputTokens: 2,
+      thoughtTokens: 3,
+      cachedReadTokens: 4,
+      cachedWriteTokens: 5,
+      totalTokens: 12,
+    };
+    expect(sumUsages([one, one])).toEqual({
+      inputTokens: 2,
+      outputTokens: 4,
+      thoughtTokens: 6,
+      cachedReadTokens: 8,
+      cachedWriteTokens: 10,
+      totalTokens: 24,
+    });
+    expect(sumUsages([]).totalTokens).toBe(0);
   });
 });
 
