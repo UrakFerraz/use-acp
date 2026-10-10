@@ -4,7 +4,7 @@ import { MEMBERS, type MemberSpec } from "../teams-acp/teams.ts";
 import { USAGE_META_KEY } from "../teams-acp/turn-usage.ts";
 import { AGENT_CONFIGS } from "./agents.js";
 import { parseModelId } from "./model-effort.js";
-import { usageDetail } from "./observability-meta.ts";
+import { extraModels, usageDetail } from "./observability-meta.ts";
 
 export type ContextKind = "session" | "teammate" | "factory_agent" | "subagent";
 
@@ -242,6 +242,31 @@ export function toObservabilityEvents(
   };
 
   const rows = [turn];
+  // Models that spent tokens beside the one the turn's usage is for: counted on top of it
+  for (const { model, usage } of extraModels(record.meta)) {
+    rows.push({
+      ...base,
+      id: `${record.id}:${model}`,
+      kind: "agent_turn",
+      parent_id: record.id,
+      model,
+      model_exact: model,
+      effort: null,
+      context_id: `${record.sessionId}:${model}`,
+      context_parent_id: record.sessionId,
+      context_kind: "subagent",
+      context_label: model,
+      input_tokens: usage.inputTokens,
+      output_tokens: usage.outputTokens,
+      thought_tokens: usage.thoughtTokens,
+      cached_read_tokens: usage.cachedReadTokens,
+      cached_write_tokens: usage.cachedWriteTokens,
+      total_tokens: usage.totalTokens,
+      usage_scope: "turn",
+      usage_source: "acp",
+      attributes: {},
+    });
+  }
   const spend = isRecord(breakdown) && isRecord(breakdown.members) ? breakdown.members : {};
   for (const [memberId, tally] of Object.entries(spend)) {
     if (!isRecord(tally)) continue;

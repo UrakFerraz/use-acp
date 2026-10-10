@@ -5,6 +5,7 @@ import {
   createNewioObservability,
   type NewioScope,
   newioContextRow,
+  newioModelRows,
   newioTurnRow,
   observabilityEndpoint,
 } from "./observability.ts";
@@ -295,5 +296,65 @@ describe("what a turn's row keeps beyond its tokens", () => {
       model_exact: "omniroute/omini-unlimited",
     });
     expect(row.attributes).toMatchObject({ reportedUsage });
+  });
+
+  test("a second model that worked during the turn gets a row of its own, on top of the turn's", () => {
+    const meta = {
+      quota: {
+        token_count: { totalTokens: 130 },
+        model_usage: [
+          { model: "claude-sonnet-5-5", token_count: { totalTokens: 130 } },
+          {
+            model: "claude-haiku-4-5",
+            token_count: { inputTokens: 935, outputTokens: 14, totalTokens: 949 },
+          },
+        ],
+      },
+    };
+    expect(newioTurnRow({ ...turn, meta })).toMatchObject({ model_exact: "claude-sonnet-5-5" });
+    expect(newioModelRows({ ...turn, meta })).toEqual([
+      expect.objectContaining({
+        id: "turn-1:claude-haiku-4-5",
+        kind: "agent_turn",
+        parent_id: "turn-1",
+        session_id: "acp-1",
+        context_id: "acp-1:claude-haiku-4-5",
+        context_parent_id: "acp-1",
+        context_kind: "subagent",
+        context_label: "claude-haiku-4-5",
+        harness: "newio",
+        agent_id: "claude",
+        model: "claude-haiku-4-5",
+        effort: null,
+        // The turn's own usage leaves these tokens out
+        included_in_parent: false,
+        input_tokens: 935,
+        output_tokens: 14,
+        total_tokens: 949,
+        usage_scope: "turn",
+      }),
+    ]);
+    expect(newioModelRows(turn)).toEqual([]);
+  });
+
+  test("the reporter gets the turn and its other models together", () => {
+    const { reporter, rows } = fakeReporter();
+    const observability = createNewioObservability({ reporter });
+    observability.turn({
+      ...turn,
+      meta: {
+        quota: {
+          token_count: { totalTokens: 130 },
+          model_usage: [
+            { model: "claude-sonnet-5-5", token_count: { totalTokens: 130 } },
+            { model: "claude-haiku-4-5", token_count: { totalTokens: 949 } },
+          ],
+        },
+      },
+    });
+    expect(rows.map((row) => [row.kind, row.id])).toEqual([
+      ["turn", "turn-1"],
+      ["agent_turn", "turn-1:claude-haiku-4-5"],
+    ]);
   });
 });

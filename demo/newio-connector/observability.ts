@@ -3,7 +3,7 @@ import type { AgentType, NewioAgent } from "../../backend/src/newio/contract.ts"
 import { sessionKind } from "../../backend/src/newio/routing.ts";
 import { agentTypeLabel } from "../lib/newio/agent-types.ts";
 import type { ObservabilityEventRow } from "../lib/observability-events.ts";
-import { snapshotModel, usageDetail } from "../lib/observability-meta.ts";
+import { extraModels, snapshotModel, usageDetail } from "../lib/observability-meta.ts";
 import {
   createObservabilityReporter,
   type ObservabilityReporter,
@@ -201,6 +201,37 @@ export function newioTurnRow(turn: NewioTurn): ObservabilityEventRow {
 }
 
 /**
+ * One `agent_turn` row per model that spent tokens during the turn besides the one its usage is
+ * for (Claude Code's small model, a sub-agent on another model). The turn's usage leaves them
+ * out, so they are counted on top of it, each under its own model.
+ */
+export function newioModelRows(turn: NewioTurn): ObservabilityEventRow[] {
+  return extraModels(turn.meta).map(({ model, usage }) => ({
+    ...scopeColumns(turn),
+    id: `${turn.id}:${model}`,
+    kind: "agent_turn",
+    parent_id: turn.id,
+    occurred_at: new Date(turn.endedAt).toISOString(),
+    model,
+    model_exact: model,
+    effort: null,
+    context_id: `${turn.sessionId}:${model}`,
+    context_parent_id: turn.sessionId,
+    context_kind: "subagent",
+    context_label: model,
+    input_tokens: usage.inputTokens,
+    output_tokens: usage.outputTokens,
+    thought_tokens: usage.thoughtTokens,
+    cached_read_tokens: usage.cachedReadTokens,
+    cached_write_tokens: usage.cachedWriteTokens,
+    total_tokens: usage.totalTokens,
+    usage_scope: "turn",
+    usage_source: "acp",
+    attributes: { ...scopeAttributes(turn), conversationId: turn.conversationId },
+  }));
+}
+
+/**
  * The `context` row for one `usage_update`. Its cost is the ACP session's running total; the
  * backend turns consecutive totals of one context into deltas.
  */
@@ -237,7 +268,7 @@ export function createNewioObservability(
   return {
     turn(turn) {
       try {
-        reporter.push([newioTurnRow(turn)]);
+        reporter.push([newioTurnRow(turn), ...newioModelRows(turn)]);
       } catch (error) {
         log("could not record a turn", error);
       }
