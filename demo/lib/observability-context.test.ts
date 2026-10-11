@@ -2,17 +2,20 @@ import { describe, expect, test } from "vitest";
 import type { ContextPoint, ContextScopeView } from "../../backend/src/contract.ts";
 import {
   buildContextTree,
+  contextDetail,
   contextState,
   detectCompactions,
   downsample,
   flattenTree,
   footprintSeries,
+  groupContexts,
   isCompaction,
   mergePoints,
   overlayPendingContexts,
   pendingPoints,
   rootContextFromAggregate,
   sessionFigures,
+  turnContextRows,
 } from "./observability-context.js";
 import type { ObservabilityEventRow } from "./observability-events.js";
 
@@ -485,5 +488,211 @@ describe("sessionFigures", () => {
     const figures = sessionFigures([child("s1:a", "s1", 1)]);
     expect(figures.root).toBeNull();
     expect(figures.extraWindows).toBe(1);
+  });
+});
+
+describe("turnContextRows", () => {
+  const turn = (seconds: number, id: string, extra: Partial<ContextPoint> = {}): ContextPoint => ({
+    ...snapshot(seconds, null, null),
+    kind: "turn",
+    turnId: id,
+    ...extra,
+  });
+  const during = (seconds: number, id: string | null, used: number): ContextPoint => ({
+    ...snapshot(seconds, used),
+    turnId: id,
+  });
+
+  test("gives each turn the window before and after it", () => {
+    const rows = turnContextRows([
+      during(1, "t1", 100),
+      during(2, "t1", 150),
+      turn(3, "t1", { inputTokens: 10, cachedReadTokens: 90, outputTokens: 5 }),
+      during(4, "t2", 400),
+      turn(5, "t2"),
+    ]);
+    expect(rows.map((r) => [r.index, r.before, r.after, r.delta])).toEqual([
+      [1, null, 150, null],
+      [2, 150, 400, 250],
+    ]);
+    expect(rows[0]).toMatchObject({ promptTokens: 100, outputTokens: 5, size: 1000 });
+    // Nothing reported is not a prompt of zero
+    expect(rows[1]?.promptTokens).toBeNull();
+  });
+
+  test("marks a turn that compacted, with the change it left", () => {
+    const rows = turnContextRows([
+      during(1, "t1", 900),
+      turn(2, "t1"),
+      during(3, "t2", 950),
+      during(4, "t2", 200),
+      during(5, "t2", 260),
+      turn(6, "t2"),
+    ]);
+    expect(rows[1]).toMatchObject({ before: 900, after: 260, delta: -640, compacted: true });
+    expect(rows[0]?.compacted).toBe(false);
+  });
+
+  test("a turn with no snapshot has no reading, and the next one starts from the last known", () => {
+    const rows = turnContextRows([
+      during(1, "t1", 100),
+      turn(2, "t1"),
+      turn(3, "t2"),
+      during(4, "t3", 300),
+      turn(5, "t3"),
+    ]);
+    expect(rows[1]).toMatchObject({ before: 100, after: null, delta: null });
+    expect(rows[2]).toMatchObject({ before: 100, after: 300, delta: 200 });
+  });
+
+  test("a snapshot that names no turn is the next turn's, and after the last one, that one's", () => {
+    const rows = turnContextRows([
+      during(1, null, 100),
+      turn(2, "t1"),
+      during(3, null, 180),
+      turn(4, "t2"),
+      during(5, null, 190),
+    ]);
+    expect(rows.map((r) => r.after)).toEqual([100, 190]);
+    expect(turnContextRows([during(1, null, 100)])).toEqual([]);
+  });
+});
+
+describe("contextDetail", () => {
+  const turn = (seconds: number, id: string): ContextPoint => ({
+    ...snapshot(seconds, null, null),
+    kind: "turn",
+    turnId: id,
+  });
+  const during = (seconds: number, id: string, used: number): ContextPoint => ({
+    ...snapshot(seconds, used),
+    turnId: id,
+  });
+  const growing = [
+    during(1, "t1", 100),
+    turn(2, "t1"),
+    during(3, "t2", 200),
+    turn(4, "t2"),
+    during(5, "t3", 400),
+    turn(6, "t3"),
+  ];
+
+  test("works out the room left, the peak and how many turns the window has at this rate", () => {
+    const detail = contextDetail(view("s1", { used: 400, size: 1000, peakUsed: 400 }), growing);
+    expect(detail).toMatchObject({
+      used: 400,
+      size: 1000,
+      free: 600,
+      peakUsed: 400,
+      peakPercent: 40,
+      compactions: 0,
+      lastSnapshotAt: at(5),
+      // t2 added 100 and t3 200; t1 had nothing before it to compare with
+      growthPerTurn: 150,
+      turnsLeft: 4,
+    });
+    expect(detail.state.percent).toBe(40);
+  });
+
+  test("measures growth only since the last compaction", () => {
+    const points = [
+      ...growing,
+      during(7, "t4", 50),
+      turn(8, "t4"),
+      during(9, "t5", 70),
+      turn(10, "t5"),
+      during(11, "t6", 110),
+      turn(12, "t6"),
+    ];
+    const detail = contextDetail(view("s1", { used: 110, size: 1000, peakUsed: 400 }), points);
+    expect(detail).toMatchObject({ compactions: 1, growthPerTurn: 30, turnsLeft: 29 });
+    expect(detail.peakPercent).toBe(40);
+  });
+
+  test("says nothing about growth with too few turns, or about room without a window", () => {
+    const few = contextDetail(view("s1", { used: 200, size: 1000 }), growing.slice(0, 4));
+    expect(few).toMatchObject({ growthPerTurn: null, turnsLeft: null, free: 800 });
+
+    // agy: tokens, and no window at all
+    const agy = contextDetail(view("s1", { agentId: "agy", totalTokens: 5000 }), [turn(1, "t1")]);
+    expect(agy).toMatchObject({
+      used: null,
+      size: null,
+      free: null,
+      peakUsed: null,
+      peakPercent: null,
+      lastSnapshotAt: null,
+      turnsLeft: null,
+    });
+    expect(agy.state.reporting).toBe("tokens-only");
+  });
+
+  test("a window that is not growing has no turns-left estimate", () => {
+    const flat = [
+      during(1, "t1", 300),
+      turn(2, "t1"),
+      during(3, "t2", 300),
+      turn(4, "t2"),
+      during(5, "t3", 290),
+      turn(6, "t3"),
+    ];
+    const detail = contextDetail(view("s1", { used: 290, size: 1000 }), flat);
+    expect(detail.growthPerTurn).toBe(-5);
+    expect(detail.turnsLeft).toBeNull();
+  });
+});
+
+describe("groupContexts", () => {
+  const contexts = [
+    view("a", { agentId: "claude", model: "sonnet", used: 500, size: 1000, lastAt: at(1) }),
+    view("b", {
+      agentId: "claude",
+      model: "opus",
+      sessionId: "s2",
+      used: 100_000,
+      size: 1_000_000,
+      compactions: 2,
+      lastAt: at(5),
+    }),
+    view("c", { agentId: "codex", agentName: "Codex", model: "gpt", used: 900, size: 1000 }),
+    view("d", { agentId: "agy", agentName: "Antigravity", model: null, totalTokens: 4000 }),
+  ];
+
+  test("gathers windows by engine, fullest first, with every window size it holds", () => {
+    const groups = groupContexts(contexts, "engine");
+    expect(groups.map((g) => g.key)).toEqual(["codex", "claude", "agy"]);
+    expect(groups[1]).toMatchObject({
+      label: "Claude Code",
+      reporting: 2,
+      fullestPercent: 50,
+      used: 100_500,
+      sizes: [1000, 1_000_000],
+      compactions: 2,
+      lastAt: at(5),
+    });
+    expect(groups[1]?.fullest?.contextId).toBe("a");
+  });
+
+  test("counts a window with no size without calling it empty", () => {
+    const agy = groupContexts(contexts, "engine").at(-1);
+    expect(agy).toMatchObject({
+      key: "agy",
+      reporting: 0,
+      fullest: null,
+      fullestPercent: null,
+      sizes: [],
+    });
+    expect(agy?.contexts).toHaveLength(1);
+  });
+
+  test("gathers by model and by session, keeping every window", () => {
+    const byModel = groupContexts(contexts, "model");
+    expect(byModel.map((g) => g.key).sort()).toEqual(["", "gpt", "opus", "sonnet"]);
+    const bySession = groupContexts(contexts, "session");
+    expect(bySession.map((g) => [g.key, g.contexts.length])).toEqual([
+      ["s1", 3],
+      ["s2", 1],
+    ]);
+    expect(bySession.reduce((sum, g) => sum + g.contexts.length, 0)).toBe(contexts.length);
   });
 });

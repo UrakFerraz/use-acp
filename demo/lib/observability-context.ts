@@ -180,6 +180,227 @@ export function footprintSeries(timelines: Record<string, ContextPoint[]>): Foot
 }
 
 // ---------------------------------------------------------------------------
+// Detail
+// ---------------------------------------------------------------------------
+
+export interface TurnContextRow {
+  turnId: string | null;
+  /** 1 for the first turn of the points given */
+  index: number;
+  at: string;
+  /** The window as the turn found it and left it; `after` is null when no snapshot is the turn's */
+  before: number | null;
+  after: number | null;
+  size: number | null;
+  /** `after - before`: negative when the turn compacted more than it added */
+  delta: number | null;
+  compacted: boolean;
+  /** What the turn sent the model: input plus cached reads and writes; null when not reported */
+  promptTokens: number | null;
+  outputTokens: number | null;
+  durationMs: number | null;
+  model: string | null;
+  effort: string | null;
+}
+
+/**
+ * A context's timeline as one row per turn: how full the window was before and after it. A
+ * snapshot belongs to the turn it names; one that names none is the next turn's to finish (it was
+ * taken while that turn ran), and after the last turn, that last turn's. This is the database's
+ * own rule (`observability_context_cost_deltas`) as far as a timeline can tell.
+ */
+export function turnContextRows(points: ContextPoint[]): TurnContextRow[] {
+  const turns = points.filter((p) => p.kind === "turn");
+  if (turns.length === 0) return [];
+  const indexOf = new Map<string, number>();
+  turns.forEach((turn, i) => {
+    if (turn.turnId !== null) indexOf.set(turn.turnId, i);
+  });
+
+  const snapshots: ContextPoint[][] = turns.map(() => []);
+  let finished = 0;
+  for (const point of points) {
+    if (point.kind === "turn") {
+      finished += 1;
+      continue;
+    }
+    if (point.used === null) continue;
+    const named = point.turnId === null ? undefined : indexOf.get(point.turnId);
+    snapshots[named ?? Math.min(finished, turns.length - 1)]?.push(point);
+  }
+
+  let current: number | null = null;
+  let size: number | null = null;
+  return turns.map((turn, i) => {
+    const before = current;
+    let compacted = false;
+    const own = snapshots[i] ?? [];
+    for (const snapshot of own) {
+      const used = snapshot.used as number;
+      if (current !== null && isCompaction(current, used, snapshot.size)) compacted = true;
+      current = used;
+      size = snapshot.size;
+    }
+    const after = own.length > 0 ? current : null;
+    const reported =
+      turn.inputTokens !== null ||
+      turn.cachedReadTokens !== null ||
+      turn.cachedWriteTokens !== null;
+    return {
+      turnId: turn.turnId,
+      index: i + 1,
+      at: turn.at,
+      before,
+      after,
+      size,
+      delta: before !== null && after !== null ? after - before : null,
+      compacted,
+      promptTokens: reported
+        ? promptTokensOf({
+            input: turn.inputTokens ?? 0,
+            cachedRead: turn.cachedReadTokens ?? 0,
+            cachedWrite: turn.cachedWriteTokens ?? 0,
+          })
+        : null,
+      outputTokens: turn.outputTokens,
+      durationMs: turn.durationMs,
+      model: turn.model,
+      effort: turn.effort,
+    };
+  });
+}
+
+export interface ContextDetail {
+  state: ContextState;
+  used: number | null;
+  size: number | null;
+  /** Room left in the window; null when the agent reports no window */
+  free: number | null;
+  peakUsed: number | null;
+  /** 0-100, of the window; null without one */
+  peakPercent: number | null;
+  compactions: number;
+  lastSnapshotAt: string | null;
+  /**
+   * What a turn has added to the window on average since it last compacted; null with fewer than
+   * two such turns to go by.
+   */
+  growthPerTurn: number | null;
+  /** Turns until the window is full at that rate; null when it is not growing or has no size */
+  turnsLeft: number | null;
+}
+
+/** One window in depth: the view's latest reading with what its loaded timeline adds. */
+export function contextDetail(view: ContextScopeView, points: ContextPoint[]): ContextDetail {
+  const state = contextState(view);
+  const size = view.size !== null && view.size > 0 ? view.size : null;
+  const free = size !== null && view.used !== null ? Math.max(0, size - view.used) : null;
+
+  const readings = points.filter((p) => p.kind === "snapshot" && p.used !== null);
+  const seenPeak = readings.reduce<number | null>(
+    (peak, p) => Math.max(peak ?? 0, p.used as number),
+    null,
+  );
+  const peaks = [view.peakUsed, view.used, seenPeak].filter((v): v is number => v !== null);
+  const peakUsed = peaks.length > 0 ? Math.max(...peaks) : null;
+
+  const rows = turnContextRows(points);
+  const lastCompaction = rows.findLastIndex((row) => row.compacted);
+  const deltas = rows
+    .slice(lastCompaction + 1)
+    .flatMap((row) => (row.delta === null ? [] : [row.delta]));
+  const growthPerTurn =
+    deltas.length >= 2 ? deltas.reduce((sum, delta) => sum + delta, 0) / deltas.length : null;
+
+  return {
+    state,
+    used: view.used,
+    size,
+    free,
+    peakUsed,
+    peakPercent: size !== null && peakUsed !== null ? Math.round((peakUsed / size) * 100) : null,
+    // The view counts every snapshot in the database; the timeline only the ones loaded
+    compactions: Math.max(view.compactions, detectCompactions(points).length),
+    lastSnapshotAt: readings[readings.length - 1]?.at ?? null,
+    growthPerTurn,
+    turnsLeft:
+      free !== null && growthPerTurn !== null && growthPerTurn > 0
+        ? Math.floor(free / growthPerTurn)
+        : null,
+  };
+}
+
+export type ContextGrouping = "engine" | "model" | "session";
+
+export interface ContextGroup {
+  /** The engine's agent id, the model, or the session id; "" for windows with no model */
+  key: string;
+  /** The engine's name where the group is an engine; else null and the key is the label */
+  label: string | null;
+  contexts: ContextScopeView[];
+  /** Of `contexts`, the ones whose agent reports a window to measure against */
+  reporting: number;
+  /** The fullest of those, and how full; null when none reports a window */
+  fullest: ContextScopeView | null;
+  fullestPercent: number | null;
+  /** Tokens resident across the group's windows, each at its latest reading */
+  used: number;
+  /** Every window size in the group, smallest first */
+  sizes: number[];
+  compactions: number;
+  lastAt: string;
+}
+
+/**
+ * Context windows gathered by engine, model or session, fullest group first. A window whose agent
+ * reports no size is counted in its group but never as an empty one: it has no percentage.
+ */
+export function groupContexts(contexts: ContextScopeView[], by: ContextGrouping): ContextGroup[] {
+  const groups = new Map<string, ContextGroup>();
+  for (const context of contexts) {
+    const key =
+      by === "engine"
+        ? context.agentId
+        : by === "model"
+          ? (context.model ?? "")
+          : context.sessionId;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        label: by === "engine" ? context.agentName : null,
+        contexts: [],
+        reporting: 0,
+        fullest: null,
+        fullestPercent: null,
+        used: 0,
+        sizes: [],
+        compactions: 0,
+        lastAt: context.lastAt,
+      };
+      groups.set(key, group);
+    }
+    group.contexts.push(context);
+    group.label ??= by === "engine" ? context.agentName : null;
+    group.compactions += context.compactions;
+    group.lastAt = later(group.lastAt, context.lastAt);
+    group.used += context.used ?? 0;
+    const { percent } = contextState(context);
+    if (percent === null || context.size === null) continue;
+    group.reporting += 1;
+    if (!group.sizes.includes(context.size)) group.sizes.push(context.size);
+    if (group.fullestPercent === null || percent > group.fullestPercent) {
+      group.fullest = context;
+      group.fullestPercent = percent;
+    }
+  }
+  for (const group of groups.values()) group.sizes.sort((a, b) => a - b);
+  return [...groups.values()].sort(
+    (a, b) => (b.fullestPercent ?? -1) - (a.fullestPercent ?? -1) || ms(b.lastAt) - ms(a.lastAt),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Pending rows
 // ---------------------------------------------------------------------------
 
