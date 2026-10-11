@@ -12,6 +12,7 @@ import type {
 } from "../../backend/src/contract.ts";
 import type { ObservabilityClient, ObservabilityReporter } from "../lib/observability-api.js";
 import type { ObservabilityEventRow } from "../lib/observability-events.js";
+import { type ContextProbe, useClaudeContext } from "./use-claude-context.js";
 import { useContexts } from "./use-contexts.js";
 import { useObservabilityHistory, usePendingRows } from "./use-observability-history.js";
 import { useSessionContexts } from "./use-session-contexts.js";
@@ -907,6 +908,134 @@ describe("useSessionWindows", () => {
     );
     await settle();
     expect(result.current).toBeNull();
+    await unmount();
+  });
+});
+
+describe("useClaudeContext", () => {
+  const REPORT = [
+    "## Context Usage",
+    "",
+    "**Model:** claude-opus-5-5  ",
+    "**Tokens:** 13.4k / 1m (1%)",
+    "",
+    "### Estimated usage by category",
+    "",
+    "| Category | Tokens | Percentage |",
+    "|----------|--------|------------|",
+    "| Messages | 10 | 0.0% |",
+    "| Free space | 953.6k | 95.4% |",
+  ].join("\n");
+  type Props = { sessionId: string | null; probe: ContextProbe | null; enabled: boolean };
+  const render = (props: Props) =>
+    renderHook((p: Props) => useClaudeContext(p.sessionId, p.probe, p.enabled), props);
+
+  test("asks nothing while disabled, or of a session that cannot be asked", async () => {
+    const ask = vi.fn(async () => REPORT);
+    const { result, rerender, unmount } = render({
+      sessionId: "s1",
+      probe: { ask, busy: false },
+      enabled: false,
+    });
+    await settle();
+    expect(result.current.status).toBe("off");
+    await rerender({ sessionId: "s1", probe: null, enabled: true });
+    await settle();
+    expect(result.current.status).toBe("off");
+    expect(ask).not.toHaveBeenCalled();
+    await unmount();
+  });
+
+  test("reads the report when enabled, and again each time a turn ends", async () => {
+    const ask = vi.fn(async () => REPORT);
+    const { result, rerender, unmount } = render({
+      sessionId: "s1",
+      probe: { ask, busy: false },
+      enabled: true,
+    });
+    await settle();
+    expect(result.current).toMatchObject({ status: "ok", busy: false, error: null });
+    expect(result.current.report?.usedTokens).toBe(13_400);
+    expect(result.current.updatedAt).not.toBeNull();
+    expect(ask).toHaveBeenCalledTimes(1);
+
+    // A turn starts: nothing is asked, the last report stays, marked as from before it
+    await rerender({ sessionId: "s1", probe: { ask, busy: true }, enabled: true });
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ status: "ok", busy: true });
+    await act(async () => result.current.refresh());
+    expect(ask).toHaveBeenCalledTimes(1);
+
+    await rerender({ sessionId: "s1", probe: { ask, busy: false }, enabled: true });
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(2);
+    await act(async () => result.current.refresh());
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(3);
+    await unmount();
+  });
+
+  test("waits for a running turn before the first read", async () => {
+    const ask = vi.fn(async () => REPORT);
+    const { result, rerender, unmount } = render({
+      sessionId: "s1",
+      probe: { ask, busy: true },
+      enabled: true,
+    });
+    await settle();
+    expect(result.current).toMatchObject({ status: "waiting", report: null });
+    await rerender({ sessionId: "s1", probe: { ask, busy: false }, enabled: true });
+    await settle();
+    expect(result.current.status).toBe("ok");
+    await unmount();
+  });
+
+  test("keeps the last report when a later ask fails or answers something else", async () => {
+    const ask = vi.fn(async () => REPORT);
+    const { result, unmount } = render({
+      sessionId: "s1",
+      probe: { ask, busy: false },
+      enabled: true,
+    });
+    await settle();
+    ask.mockRejectedValueOnce(new Error("A prompt is already running on this session"));
+    await act(async () => result.current.refresh());
+    await settle();
+    expect(result.current).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("already"),
+    });
+    expect(result.current.report?.usedTokens).toBe(13_400);
+
+    ask.mockResolvedValueOnce("Sorry, I cannot do that.");
+    await act(async () => result.current.refresh());
+    await settle();
+    expect(result.current.error).toBe("The agent did not answer with a context report");
+    expect(result.current.report).not.toBeNull();
+    await unmount();
+  });
+
+  test("never shows one session's report for another, nor a late answer for a session left", async () => {
+    const first = deferred<string>();
+    const ask = vi
+      .fn(async () => REPORT.replace("13.4k", "20k"))
+      .mockImplementationOnce(() => first.promise);
+    const { result, rerender, unmount } = render({
+      sessionId: "s1",
+      probe: { ask, busy: false },
+      enabled: true,
+    });
+    await settle();
+    expect(result.current.status).toBe("loading");
+    await rerender({ sessionId: "s2", probe: { ask, busy: false }, enabled: true });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(result.current.report).toBeNull();
+    await act(async () => first.resolve(REPORT));
+    await settle();
+    // The answer was s1's: it is dropped, and s2 is asked in its own right
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(result.current.report?.usedTokens).toBe(20_000);
     await unmount();
   });
 });
