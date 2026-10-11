@@ -26,7 +26,9 @@ const KIND_COLOR: Record<TokenKind, string> = {
 /** A count as the tables abbreviate it, with the exact figure on hover. */
 function Count({ value }: { value: number }) {
   return (
-    <span title={`${Math.round(value).toLocaleString()} tokens`}>{formatTokenCount(value)}</span>
+    <span title={`${Math.round(value).toLocaleString()} tokens`}>
+      {formatTokenCount(Math.round(value))}
+    </span>
   );
 }
 
