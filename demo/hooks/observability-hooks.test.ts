@@ -12,6 +12,7 @@ import type {
 } from "../../backend/src/contract.ts";
 import type { ObservabilityClient, ObservabilityReporter } from "../lib/observability-api.js";
 import type { ObservabilityEventRow } from "../lib/observability-events.js";
+import { useContexts } from "./use-contexts.js";
 import { useObservabilityHistory, usePendingRows } from "./use-observability-history.js";
 import { useSessionContexts } from "./use-session-contexts.js";
 import { useSessionHistory } from "./use-session-history.js";
@@ -791,6 +792,86 @@ describe("useSessionContexts", () => {
     ]);
     expect(result.current.hasMore("s1")).toBe(false);
     await unmount();
+  });
+});
+
+describe("useContexts", () => {
+  const pendingRow = {
+    id: "f1",
+    kind: "agent_turn",
+    occurred_at: "2026-09-20T10:01:00.000Z",
+    session_id: "s9",
+    context_id: "m1",
+    context_parent_id: null,
+    context_kind: "session",
+    context_label: null,
+    harness: "direct",
+    agent_id: "agy",
+    total_tokens: 7,
+    input_tokens: 7,
+    attributes: {},
+  } as unknown as ObservabilityEventRow;
+
+  test("loads windows across sessions, with this tab's undelivered rows on top", async () => {
+    const client = makeClient({
+      contexts: vi.fn(async () => ({ contexts: [contextView("s1"), contextView("s2")] })),
+    });
+    const reporter = makeReporter();
+    const { result, unmount } = renderHook(
+      () => useContexts({}, { client, reporter: reporter.reporter }),
+      {},
+    );
+    expect(result.current.status).toBe("loading");
+    await settle();
+    expect(result.current.status).toBe("ok");
+    expect(result.current.truncated).toBe(false);
+    expect(client.contexts.mock.calls[0]?.[0]).not.toHaveProperty("sessionId");
+    await act(async () => reporter.setPending([pendingRow]));
+    expect(result.current.contexts.map((c) => c.contextId)).toEqual(["s1", "s2", "m1"]);
+    await unmount();
+  });
+
+  test("passes the filters on, refetches when they change, and then leaves pending rows out", async () => {
+    const client = makeClient({ contexts: vi.fn(async () => ({ contexts: [contextView("s1")] })) });
+    const reporter = makeReporter();
+    reporter.setPending([pendingRow]);
+    const { result, rerender, unmount } = renderHook(
+      (filters: { vendor?: string }) =>
+        useContexts(filters, { client, reporter: reporter.reporter }),
+      {},
+    );
+    await settle();
+    expect(result.current.contexts).toHaveLength(2);
+    await rerender({ vendor: "google" });
+    await settle();
+    expect(client.contexts).toHaveBeenCalledTimes(2);
+    expect(client.contexts.mock.calls[1]?.[0]).toMatchObject({ vendor: "google" });
+    // The tab cannot tell whether its own row is a Google one
+    expect(result.current.contexts.map((c) => c.contextId)).toEqual(["s1"]);
+    // The same filters in a new object are not a reason to fetch again
+    await rerender({ vendor: "google" });
+    await settle();
+    expect(client.contexts).toHaveBeenCalledTimes(2);
+    await unmount();
+  });
+
+  test("refetches on a save and on a timer, and is offline when the backend is away", async () => {
+    const client = makeClient({ contexts: vi.fn(async () => ({ contexts: [contextView("s1")] })) });
+    const reporter = makeReporter();
+    const { result, unmount } = renderHook(
+      () => useContexts({}, { client, reporter: reporter.reporter, pollMs: 1000 }),
+      {},
+    );
+    await settle();
+    await act(async () => reporter.emitSaved());
+    await settle();
+    expect(client.contexts).toHaveBeenCalledTimes(2);
+    client.contexts.mockRejectedValueOnce(new TypeError("down"));
+    await settle(1000);
+    expect(result.current).toMatchObject({ status: "offline", contexts: [] });
+    await unmount();
+    await settle(3000);
+    expect(client.contexts).toHaveBeenCalledTimes(3);
   });
 });
 
