@@ -779,6 +779,43 @@ describe.skipIf(!DATABASE_URL)("context scopes (needs OBSERVABILITY_DATABASE_URL
     });
   });
 
+  test("a context's latest saved report rides on a read of its session, and only there", async () => {
+    const reported = (id: string, time: string, used: number, report?: unknown) =>
+      context(id, "reported", time, {
+        ...CLAUDE,
+        context_used: used,
+        context_size: 100,
+        attributes: report === undefined ? {} : { contextReport: report },
+      });
+    const res = await request(
+      db,
+      "/api/observability/events",
+      post({
+        events: [
+          reported("report-1", "20:00:00", 10, { usedTokens: 10 }),
+          reported("report-2", "20:01:00", 20, { usedTokens: 20 }),
+          // A later snapshot without one, and one that is not a report at all
+          reported("report-3", "20:02:00", 30),
+          reported("report-4", "20:03:00", 40, "nope"),
+        ],
+      }),
+    );
+    expect(res.body).toMatchObject({ inserted: 4 });
+
+    const own = await get<ContextsResponse>("/api/observability/contexts?sessionId=reported");
+    expect(own.contexts[0]).toMatchObject({
+      used: 40,
+      report: { at: at("20:01:00"), report: { usedTokens: 20 } },
+    });
+    const byContext = await get<ContextsResponse>("/api/observability/contexts?contextId=reported");
+    expect(byContext.contexts[0]?.report?.report).toEqual({ usedTokens: 20 });
+    // A session that saved none says so; a list across sessions carries no reports
+    const team = await get<ContextsResponse>("/api/observability/contexts?sessionId=team");
+    expect(team.contexts.every((c) => c.report === null)).toBe(true);
+    const all = await get<ContextsResponse>("/api/observability/contexts");
+    expect(all.contexts.some((c) => "report" in c)).toBe(false);
+  });
+
   test("a team turn's child carries what its context cost during the turn", async () => {
     const { turns } = await get<TurnsResponse>("/api/observability/turns?sessionId=team");
     const b = turns[0]?.children.find((c) => c.id === "tt:b");

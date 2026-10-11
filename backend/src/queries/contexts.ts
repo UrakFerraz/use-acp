@@ -43,6 +43,12 @@ interface SpendRow extends TokenSumRow {
   turns: number;
 }
 
+interface ReportRow {
+  context_id: string;
+  occurred_at: Date;
+  report: Record<string, unknown>;
+}
+
 interface SnapshotRow {
   context_id: string;
   used: string | null;
@@ -135,6 +141,26 @@ export async function listContexts(
     snapshotWhere.params,
   );
 
+  // A report is large (a row per tool, agent and skill), so it rides only on a read of one
+  // session's or one context's windows, never on a list across sessions
+  const narrowed = Boolean(filters.sessionId || filters.contextId);
+  const reports = narrowed
+    ? await db.query(
+        `SELECT DISTINCT ON (context_id)
+                context_id, occurred_at, attributes->'contextReport' AS report
+           FROM observability_events ${snapshotWhere.sql}
+            AND jsonb_typeof(attributes->'contextReport') = 'object'
+          ORDER BY context_id, occurred_at DESC, id DESC`,
+        snapshotWhere.params,
+      )
+    : null;
+  const reportById = new Map(
+    ((reports?.rows ?? []) as ReportRow[]).map((r) => [
+      r.context_id,
+      { at: r.occurred_at.toISOString(), report: r.report },
+    ]),
+  );
+
   const spendById = new Map((spend.rows as SpendRow[]).map((r) => [r.context_id, r]));
   const snapshotById = new Map((snapshots.rows as SnapshotRow[]).map((r) => [r.context_id, r]));
   const costById = costsByKey(
@@ -172,6 +198,7 @@ export async function listContexts(
       compactions: snapshot?.compactions ?? 0,
       costsByCurrency: costById.get(row.context_id) ?? {},
       includedInParent: row.included_in_parent,
+      ...(narrowed ? { report: reportById.get(row.context_id) ?? null } : {}),
     };
   });
   return { contexts };

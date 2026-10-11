@@ -274,6 +274,18 @@ export interface ContextScopeView extends TokenTotals {
   costsByCurrency: Record<string, number>;
   /** Its tokens and cost are already inside its parent's figures */
   includedInParent: boolean;
+  /**
+   * The latest report of what the window holds that a sender saved with a snapshot (Claude
+   * Code's `/context`, in the sender's own shape). Only on reads narrowed to a session or a
+   * context, since a report is large; null when none was saved.
+   */
+  report?: SavedContextReport | null;
+}
+
+export interface SavedContextReport {
+  /** When the report was read from the agent */
+  at: string;
+  report: Record<string, unknown>;
 }
 
 export interface ContextsResponse {
