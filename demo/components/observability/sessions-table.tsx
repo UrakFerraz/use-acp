@@ -1,4 +1,4 @@
-import { MessageSquare } from "lucide-react";
+import { Gauge, MessageSquare } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -41,12 +41,14 @@ export function SessionsTable({
   activeSessionId,
   onSelect,
   onOpenChat,
+  onOpenContext,
 }: {
   sessions: SessionAggregates[];
   selectedSessionId: string | null;
   activeSessionId: string | null;
   onSelect: (sessionId: string) => void;
   onOpenChat: (sessionId: string) => void;
+  onOpenContext: (sessionId: string) => void;
 }) {
   const cols = 13;
   return (
@@ -65,7 +67,7 @@ export function SessionsTable({
           <Th numeric>Total</Th>
           <Th numeric>Cost</Th>
           <Th numeric>Median turn</Th>
-          <Th className="w-10">
+          <Th className="w-20">
             <span className="sr-only">Actions</span>
           </Th>
         </HeadRow>
@@ -157,7 +159,24 @@ export function SessionsTable({
                     </Badge>
                   )}
                 </Td>
-                <Td className="text-right">
+                <Td className="text-right whitespace-nowrap">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label="Context window"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpenContext(s.sessionId);
+                        }}
+                      >
+                        <Gauge className="size-3.5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Context window</TooltipContent>
+                  </Tooltip>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button

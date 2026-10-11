@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { savedContextReport } from "@/lib/claude-context";
 import type { ObservabilityFilters } from "@/lib/observability-api";
 import {
   buildContextTree,
@@ -343,18 +344,26 @@ function SessionContext({
     ordered[0]?.context ??
     null;
 
-  const report = breakdown && breakdown.status !== "off" && (
+  // The report is the main window's. Asked live when this tab can; else, and until the first
+  // answer, the last one saved with the window's snapshots
+  const main = ordered[0]?.context;
+  const saved = useMemo(() => {
+    const read = savedContextReport(main?.report?.report);
+    return read && main?.report ? { report: read, at: Date.parse(main.report.at) } : null;
+  }, [main?.report]);
+  const asked = breakdown && breakdown.status !== "off" ? breakdown : null;
+  const report = (asked || saved) && (
     <ContextBreakdown
-      report={breakdown.report}
-      updatedAt={breakdown.updatedAt}
-      busy={breakdown.busy}
-      loading={breakdown.status === "loading"}
-      error={breakdown.error}
-      onRefresh={breakdown.refresh}
+      report={asked?.report ?? saved?.report ?? null}
+      updatedAt={asked?.report ? asked.updatedAt : (saved?.at ?? null)}
+      busy={asked?.busy}
+      loading={asked?.status === "loading"}
+      error={asked?.error}
+      onRefresh={asked?.refresh}
     />
   );
   // The report is the session's own window's: a teammate's or subagent's has none
-  const isMain = selected !== null && selected.contextId === ordered[0]?.context.contextId;
+  const isMain = selected !== null && selected.contextId === main?.contextId;
   const views = VIEWS.filter((v) => v.value !== "breakdown" || (report && isMain));
   const view = views.find((v) => v.value === chosenView)?.value ?? (views[0]?.value as View);
 
@@ -619,14 +628,20 @@ export function ContextDialog({
   open,
   onOpenChange,
   live,
+  session = null,
   initialScope = "this",
   filters,
   probe = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The session "This session" is about; without one that scope is not offered */
+  /** The chat's session, with what this tab holds of it live */
   live: LiveSession | null;
+  /**
+   * A session to show that this tab is not in (a row of the dashboard), by what the database
+   * has of it. "This session" is about `live`, else this; with neither it is not offered.
+   */
+  session?: { sessionId: string; label?: string | null } | null;
   initialScope?: ContextScope;
   /** Narrows the grouped scopes, e.g. to the dashboard's filters */
   filters?: ObservabilityFilters;
@@ -634,7 +649,8 @@ export function ContextDialog({
   probe?: ContextProbe | null;
 }) {
   const [chosen, setChosen] = useState<ContextScope>(initialScope);
-  const scope: ContextScope = chosen === "this" && !live ? "engine" : chosen;
+  const target = live?.sessionId ?? session?.sessionId ?? null;
+  const scope: ContextScope = chosen === "this" && !target ? "engine" : chosen;
   // Asked only while the modal shows this session: a closed modal sends the agent nothing
   const breakdown = useClaudeContext(live?.sessionId ?? null, probe, open && scope === "this");
 
@@ -645,12 +661,14 @@ export function ContextDialog({
           <DialogTitle>Context</DialogTitle>
           <DialogDescription>
             {scope === "this"
-              ? live && `${live.agentName} · Session ${live.sessionId.slice(0, 16)}…`
+              ? live
+                ? `${live.agentName} · Session ${live.sessionId.slice(0, 16)}…`
+                : (session?.label ?? `Session ${target?.slice(0, 16)}…`)
               : `Context windows across sessions, by ${GROUP_HEADS[scope].toLowerCase()}`}
           </DialogDescription>
         </DialogHeader>
         <div role="tablist" aria-label="Scope" className="flex flex-wrap gap-1">
-          {SCOPES.filter((s) => s.value !== "this" || live).map((s) => (
+          {SCOPES.filter((s) => s.value !== "this" || target).map((s) => (
             <Button
               key={s.value}
               role="tab"
@@ -667,7 +685,11 @@ export function ContextDialog({
         <div className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2">
           {open &&
             (scope === "this" ? (
-              live && <LiveSessionContext key={live.sessionId} live={live} breakdown={breakdown} />
+              live ? (
+                <LiveSessionContext key={live.sessionId} live={live} breakdown={breakdown} />
+              ) : (
+                target && <SessionContext key={target} sessionId={target} />
+              )
             ) : (
               <GroupedContexts key={scope} by={scope} filters={filters} />
             ))}

@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3 } from "lucide-react";
+import { ArrowLeft, BarChart3, Gauge } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { useAcpStore } from "../../../src/state/atoms.js";
 import type { SessionId } from "../../../src/state/types.js";
 import { useObservabilityHistory, usePendingRows } from "../../hooks/use-observability-history.js";
 import { BreakdownTable, GroupBySelect } from "./breakdown-table";
+import { ContextDialog } from "./context-dialog";
 import { type DashboardFilters, FilterBar, type FilterOptions, NO_FILTERS } from "./filter-bar";
 import { Freshness } from "./freshness";
 import { KpiStrip } from "./kpi-strip";
@@ -52,6 +53,8 @@ export function ObservabilityPage({
     activeSessionId ?? sessions[0]?.id ?? null,
   );
   const [selectedContextId, setSelectedContextId] = useState<string | null>(null);
+  // The context modal: on every window the filters select, or on one session's
+  const [contextOf, setContextOf] = useState<{ sessionId: string | null } | null>(null);
 
   // Follow the chat: opening the dashboard after switching sessions shows that session
   useEffect(() => {
@@ -134,8 +137,43 @@ export function ObservabilityPage({
             Observability
           </h1>
         </div>
-        <Freshness status={history.status} lastUpdatedAt={history.lastUpdatedAt} />
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5"
+            onClick={() => setContextOf({ sessionId: null })}
+          >
+            <Gauge className="size-4" />
+            <span className="hidden sm:inline">Context</span>
+          </Button>
+          <Freshness status={history.status} lastUpdatedAt={history.lastUpdatedAt} />
+        </div>
       </header>
+
+      {contextOf && (
+        <ContextDialog
+          // Opened anew each time, so it starts on the scope it was asked for
+          key={contextOf.sessionId ?? "all"}
+          open
+          onOpenChange={(open) => !open && setContextOf(null)}
+          live={null}
+          session={
+            contextOf.sessionId
+              ? { sessionId: contextOf.sessionId, label: titleOf(contextOf.sessionId) }
+              : null
+          }
+          initialScope={contextOf.sessionId ? "this" : "engine"}
+          filters={{
+            from,
+            agentId: filters.agentId,
+            model: filters.model,
+            harness: filters.harness,
+            vendor: filters.vendor,
+            effort: filters.effort,
+          }}
+        />
+      )}
 
       {/* Radix lays the viewport's content out as a table, which lets a wide table widen the whole
           page; as a block, each table scrolls inside its own card instead */}
@@ -202,6 +240,7 @@ export function ObservabilityPage({
                   onSelectSession(id);
                   onBackToChat();
                 }}
+                onOpenContext={(id) => setContextOf({ sessionId: id })}
               />
             </CardContent>
           </Card>
