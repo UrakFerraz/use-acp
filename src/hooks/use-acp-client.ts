@@ -6,6 +6,7 @@ import {
   type Implementation,
   type McpServer,
   ndJsonStream,
+  type PromptRequest,
   type PromptResponse,
   type RequestPermissionResponse,
   type SessionConfigOption,
@@ -110,6 +111,15 @@ export interface UseAcpClientReturn {
   agent: Agent | null;
   agentCapabilities: AgentCapabilities | null;
 
+  /**
+   * Sends a prompt as an aside: the exchange stays out of the notifications, the turn timings
+   * and usages, and the observability records, and the agent's reply comes back as text. For
+   * asking an agent about itself (a local slash command such as Claude Code's `/context`), not
+   * for conversation. Rejects when the selected agent is not connected, or the session already
+   * has a prompt running.
+   */
+  ask: (params: PromptRequest) => Promise<{ response: PromptResponse; text: string }>;
+
   // Slash commands support
   availableCommands: AvailableCommand[];
 
@@ -127,6 +137,7 @@ export interface UseAcpClientReturn {
 
 interface LiveConnection {
   agent: ListeningAgent;
+  connection: Agent; // the same agent without the callbacks, for an aside
   client: AcpClient;
   pendingPermission: IdentifiedPermissionRequest | null;
   availableCommands: AvailableCommand[];
@@ -136,9 +147,17 @@ interface LiveConnection {
   turnModels: Map<SessionId, string | null>; // the model each open turn started on
   turnEfforts: Map<SessionId, string | null>; // and the thought level
   contextKeys: Map<SessionId, string>; // last usage_update recorded, to skip repeats
+  asides: Map<SessionId, string[]>; // the reply so far of each aside in flight
 }
 
 type TurnRecordUsage = Extract<ObservabilityRecord, { kind: "turn" }>["usage"];
+
+/** The updates that are an exchange's own words, which an aside keeps to itself */
+const MESSAGE_CHUNKS = new Set([
+  "user_message_chunk",
+  "agent_message_chunk",
+  "agent_thought_chunk",
+]);
 
 export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
   const {
@@ -380,12 +399,23 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
 
   const handleSessionNotification = useEventCallback(
     (notification: SessionNotification, targetUrl: ConnectionUrl) => {
+      const entry = connectionsRef.current.get(targetUrl);
+
+      // An aside's exchange is its caller's alone: its messages are kept for the caller and go
+      // no further. Anything else the agent says meanwhile (a usage update, say) is real.
+      const aside = entry?.asides.get(notification.sessionId as SessionId);
+      if (aside && MESSAGE_CHUNKS.has(notification.update.sessionUpdate)) {
+        const update = notification.update;
+        if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
+          aside.push(update.content.text);
+        }
+        return;
+      }
+
       addNotification({
         type: "session_notification",
         data: notification,
       });
-
-      const entry = connectionsRef.current.get(targetUrl);
 
       // Handle available commands updates
       if (notification.update.sessionUpdate === "available_commands_update") {
@@ -440,6 +470,24 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       }
     },
   );
+
+  const ask = useEventCallback(async (params: PromptRequest) => {
+    const entry = connectionsRef.current.get(wsUrlRef.current);
+    if (!entry) throw new Error("Not connected to the agent");
+    const sessionId = params.sessionId as SessionId;
+    if (entry.promptingSessions.has(sessionId) || entry.asides.has(sessionId)) {
+      throw new Error("A prompt is already running on this session");
+    }
+    const reply: string[] = [];
+    entry.asides.set(sessionId, reply);
+    try {
+      // Past the listening agent, so no turn is opened, timed or recorded for it
+      const response = await entry.connection.prompt(params);
+      return { response, text: reply.join("") };
+    } finally {
+      entry.asides.delete(sessionId);
+    }
+  });
 
   // Connects `targetUrl`: the selected agent, or one whose retry just got through. Only the
   // selected one becomes the active connection; another is wired up in the background.
@@ -509,6 +557,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
 
     const entry: LiveConnection = {
       agent: null as unknown as ListeningAgent,
+      connection: null as unknown as Agent,
       client: null as unknown as AcpClient,
       pendingPermission: null,
       availableCommands: [],
@@ -518,6 +567,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
       turnModels: new Map<SessionId, string | null>(),
       turnEfforts: new Map<SessionId, string | null>(),
       contextKeys: new Map<SessionId, string>(),
+      asides: new Map<SessionId, string[]>(),
     };
 
     const agent = new ClientSideConnection(
@@ -640,6 +690,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     });
 
     entry.agent = listeningAgent;
+    entry.connection = agent;
     connectionsRef.current.set(targetUrl, entry);
     setLiveConnectionUrls(Array.from(connectionsRef.current.keys()));
 
@@ -780,6 +831,7 @@ export function useAcpClient(options: UseAcpClientOptions): UseAcpClientReturn {
     rejectPermission: rejectPermissionCallback,
     agent,
     agentCapabilities,
+    ask,
     sessionMode: activeSessionId ? sessionModes[activeSessionId] : null,
     sessionConfigOptions: activeSessionId ? sessionConfigOptions[activeSessionId] : null,
     availableCommands,

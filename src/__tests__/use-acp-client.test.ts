@@ -635,6 +635,96 @@ describe("useAcpClient onObservabilityRecord", () => {
     await unmount();
   });
 
+  test("an aside stays out of the timeline, the turns and the records, and returns the reply", async () => {
+    const { result, ws, records, unmount } = await connect();
+    const chunk = (sessionUpdate: string, text: string) => ({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: SESSION,
+        update: { sessionUpdate, content: { type: "text", text } },
+      },
+    });
+
+    const asked = result.current.ask({
+      sessionId: SESSION,
+      prompt: [{ type: "text", text: "/context" }],
+    });
+    await flush();
+    const id = lastRequestId(ws);
+    expect(JSON.parse(ws.sent[ws.sent.length - 1] as string).method).toBe("session/prompt");
+
+    // A second prompt of either kind has to wait its turn
+    await expect(
+      result.current.ask({ sessionId: SESSION, prompt: [{ type: "text", text: "/context" }] }),
+    ).rejects.toThrow("already running");
+
+    await act(async () => {
+      ws.receiveMessage(chunk("agent_message_chunk", "## Context "));
+      ws.receiveMessage(chunk("agent_thought_chunk", "thinking"));
+      ws.receiveMessage(chunk("agent_message_chunk", "Usage"));
+      // Not part of the exchange: the agent's window is real news
+      ws.receiveMessage({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: SESSION,
+          update: { sessionUpdate: "usage_update", used: 5, size: 10 },
+        },
+      });
+    });
+    await respond(ws, id, {
+      result: {
+        stopReason: "end_turn",
+        usage: { totalTokens: 0, inputTokens: 0, outputTokens: 0 },
+      },
+    });
+
+    await expect(asked).resolves.toMatchObject({
+      text: "## Context Usage",
+      response: { stopReason: "end_turn" },
+    });
+    const state = useAcpStore.getState();
+    expect(state.turnTimings[SESSION] ?? []).toEqual([]);
+    expect(state.turnUsages[SESSION] ?? []).toEqual([]);
+    expect((state.notifications[SESSION] ?? []).map((n) => n.type)).toEqual([
+      "session_notification",
+    ]);
+    expect(state.sessionUsage[SESSION]).toMatchObject({ used: 5, size: 10 });
+    expect(records.map((r) => r.kind)).toEqual(["context"]);
+
+    // Over: the next message is the conversation's again
+    await act(async () => {
+      ws.receiveMessage(chunk("agent_message_chunk", "hello"));
+    });
+    expect(useAcpStore.getState().notifications[SESSION]).toHaveLength(2);
+    await unmount();
+  });
+
+  test("an aside is refused while a turn runs, and frees the session when it fails", async () => {
+    const { result, ws, unmount } = await connect();
+    const { id } = await sendPrompt(result, ws);
+    const ask = () =>
+      result.current.ask({ sessionId: SESSION, prompt: [{ type: "text", text: "/context" }] });
+    await expect(ask()).rejects.toThrow("already running");
+    await respond(ws, id, { result: { stopReason: "end_turn" } });
+
+    const failed = ask();
+    failed.catch(() => {});
+    await flush();
+    await respond(ws, lastRequestId(ws), { error: { code: -32603, message: "nope" } });
+    await expect(failed).rejects.toBeDefined();
+    // One turn, the real one: the failed aside ended none and recorded no error
+    expect(useAcpStore.getState().turnTimings[SESSION]).toHaveLength(1);
+    expect(useAcpStore.getState().turnTimings[SESSION]?.[0]?.error).toBeUndefined();
+
+    const again = ask();
+    await flush();
+    await respond(ws, lastRequestId(ws), { result: { stopReason: "end_turn" } });
+    await expect(again).resolves.toMatchObject({ text: "" });
+    await unmount();
+  });
+
   test("a turn from an agent that reports no usage is still recorded, with null usage", async () => {
     const { result, ws, records, unmount } = await connect();
     const { id } = await sendPrompt(result, ws);
