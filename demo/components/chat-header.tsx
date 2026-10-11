@@ -1,5 +1,6 @@
 import type { UsageUpdate } from "@agentclientprotocol/sdk";
 import { Eraser } from "lucide-react";
+import { ContextButton } from "@/components/context-button";
 import { ObservabilitySheet } from "@/components/observability-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,8 +8,11 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { contextPercent } from "@/lib/usage";
 import { displayFolder } from "@/lib/workspace-folder";
 import type { TurnTiming, TurnUsage } from "../../src/state/types.js";
+import type { ContextProbe } from "../hooks/use-claude-context.js";
+import { useSessionWindows } from "../hooks/use-session-windows.js";
 
 export function ChatHeader({
   agentName,
@@ -23,6 +27,7 @@ export function ChatHeader({
   turnUsages,
   turnTimings,
   sessionId,
+  contextProbe,
   onOpenDashboard,
 }: {
   agentName: string;
@@ -38,8 +43,12 @@ export function ChatHeader({
   turnUsages: TurnUsage[];
   turnTimings: TurnTiming[];
   sessionId: string | null;
+  /** How to ask the session for its `/context` report; null when its agent has none to give */
+  contextProbe: ContextProbe | null;
   onOpenDashboard?: () => void;
 }) {
+  // One request for both buttons: how many windows the session spans and how full its own is
+  const saved = useSessionWindows(sessionId);
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur sm:px-4">
       <SidebarTrigger className="-ml-1" />
@@ -63,7 +72,14 @@ export function ChatHeader({
           </p>
         )}
       </div>
+      <ContextButton
+        live={sessionId ? { sessionId, agentName, sessionUsage, turnUsages, turnTimings } : null}
+        // The live reading is the freshest; a reloaded tab has none until the agent speaks again
+        percent={contextPercent(sessionUsage) ?? saved?.rootPercent ?? null}
+        probe={contextProbe}
+      />
       <ObservabilitySheet
+        saved={saved}
         sessionUsage={sessionUsage}
         turnUsages={turnUsages}
         turnTimings={turnTimings}

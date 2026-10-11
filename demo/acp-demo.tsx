@@ -271,6 +271,7 @@ function AcpDemo() {
     pendingPermission,
     resolvePermission,
     agent: acp,
+    ask,
     availableCommands,
     sessionMode,
     sessionConfigOptions,
@@ -957,6 +958,28 @@ function AcpDemo() {
   // The hook already narrows turnTimings to the active session
   const isAgentWorking = activeSessionId ? openTurnIndex(turnTimings) !== -1 : false;
 
+  // Claude Code answers `/context` without calling the model. Asked as an aside, so the question
+  // and its report stay out of the chat and the turn records. Only a session this tab is
+  // connected to can be asked.
+  const askContext = useCallback(async () => {
+    if (!activeSessionId) throw new Error("No active session");
+    const { text } = await ask({
+      sessionId: activeSessionId,
+      prompt: [{ type: "text", text: "/context" }],
+    });
+    return text;
+  }, [ask, activeSessionId]);
+  const contextProbe = useMemo(
+    () =>
+      selectedAgentId === "claude" &&
+      isConnected &&
+      activeSessionId &&
+      liveSessionIds.has(activeSessionId)
+        ? { ask: askContext, busy: isAgentWorking }
+        : null,
+    [selectedAgentId, isConnected, activeSessionId, liveSessionIds, askContext, isAgentWorking],
+  );
+
   const handleDisconnect = useCallback(
     (url?: string) => {
       const targetUrl = url ?? wsUrl;
@@ -1139,6 +1162,7 @@ function AcpDemo() {
               turnUsages={observed.turnUsages}
               turnTimings={observed.turnTimings}
               sessionId={activeSessionId}
+              contextProbe={contextProbe}
               onOpenDashboard={() => setActiveView("observability")}
             />
 

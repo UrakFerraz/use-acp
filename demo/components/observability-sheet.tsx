@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { aggregateTurnUsages, contextLevel, contextPercent, formatTokenCount } from "@/lib/usage";
 import type { TurnTiming, TurnUsage } from "../../src/state/types.js";
-import { useSessionWindows } from "../hooks/use-session-windows.js";
+import type { SessionWindows } from "../hooks/use-session-windows.js";
 import { SheetBody } from "./observability/sheet-body";
 
 interface ObservabilitySheetProps {
@@ -19,6 +19,8 @@ interface ObservabilitySheetProps {
   sessionId: string | null;
   /** Whether this session has done anything, so an empty sheet can say which kind of empty */
   hasActivity: boolean;
+  /** What the database knows of the session's windows; null until it answers */
+  saved: SessionWindows | null;
   onOpenDashboard?: () => void;
 }
 
@@ -35,9 +37,9 @@ export function ObservabilitySheet({
   agentName,
   sessionId,
   hasActivity,
+  saved,
   onOpenDashboard,
 }: ObservabilitySheetProps) {
-  const saved = useSessionWindows(sessionId);
   // The live reading is the freshest; a reloaded tab has none until the agent speaks again
   const percent = contextPercent(sessionUsage) ?? saved?.rootPercent ?? null;
   const tokens = aggregateTurnUsages(turnUsages).totalTokens;
