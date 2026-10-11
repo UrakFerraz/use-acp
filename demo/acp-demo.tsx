@@ -31,12 +31,13 @@ import {
 } from "@/lib/agent-config";
 import { droppedAgentIds } from "@/lib/agent-liveness";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
+import { parseContextReport } from "@/lib/claude-context";
 import { getClientId } from "@/lib/client-id";
 import { adwToApply, configToApply, FACTORY_AGENT_ID } from "@/lib/factory-selection";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
 import { getObservabilityReporter } from "@/lib/observability-api";
-import { agentForUrl, toObservabilityEvents } from "@/lib/observability-events";
+import { agentForUrl, contextReportRow, toObservabilityEvents } from "@/lib/observability-events";
 import { mergeSessionView } from "@/lib/observability-merge";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
@@ -52,6 +53,7 @@ import {
   storeFolders,
 } from "@/lib/workspace-folder";
 import { useAcpClient } from "../src/hooks/use-acp-client.js";
+import { currentEffort, currentModel } from "../src/observability.js";
 import { useAcpStore } from "../src/state/atoms.js";
 import { openTurnIndex } from "../src/state/timing.js";
 import type { SessionId } from "../src/state/types.js";
@@ -961,14 +963,35 @@ function AcpDemo() {
   // Claude Code answers `/context` without calling the model. Asked as an aside, so the question
   // and its report stay out of the chat and the turn records. Only a session this tab is
   // connected to can be asked.
+  const savedReportsRef = useRef(new Map<string, string>());
   const askContext = useCallback(async () => {
     if (!activeSessionId) throw new Error("No active session");
     const { text } = await ask({
       sessionId: activeSessionId,
       prompt: [{ type: "text", text: "/context" }],
     });
+    // Saved beside a reading of the window, so a reloaded tab and the dashboard can show the
+    // last report without asking; the same report as last time is not saved again
+    const report = parseContextReport(text);
+    const key = JSON.stringify(report);
+    if (report && savedReportsRef.current.get(activeSessionId) !== key) {
+      savedReportsRef.current.set(activeSessionId, key);
+      getObservabilityReporter().push([
+        contextReportRow(
+          {
+            sessionId: activeSessionId,
+            connectionUrl: wsUrl,
+            model: currentModel(sessionConfigOptions),
+            effort: currentEffort(sessionConfigOptions),
+            usage: sessionUsage,
+          },
+          agentForUrl(wsUrl, customWsUrl),
+          report,
+        ),
+      ]);
+    }
     return text;
-  }, [ask, activeSessionId]);
+  }, [ask, activeSessionId, wsUrl, customWsUrl, sessionConfigOptions, sessionUsage]);
   const contextProbe = useMemo(
     () =>
       selectedAgentId === "claude" &&

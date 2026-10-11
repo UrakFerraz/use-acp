@@ -165,6 +165,44 @@ function tokenColumns(usage: Usage | null) {
 }
 
 /**
+ * The `context` row that saves a report of what a session's window holds (Claude Code's
+ * `/context`) beside a reading of the window, so a tab that cannot ask the agent can still show
+ * the last one. The reading is the session's latest when the tab has one, since a snapshot that
+ * said nothing would hide it; else the report's own totals.
+ */
+export function contextReportRow(
+  session: {
+    sessionId: string;
+    connectionUrl: string | null;
+    model: string | null;
+    effort: string | null;
+    usage: { used: number; size: number } | null;
+  },
+  agent: AgentRef | null,
+  report: { usedTokens: number; maxTokens: number },
+  at: number = Date.now(),
+): ObservabilityEventRow {
+  const who = agent ?? UNKNOWN_AGENT;
+  return {
+    ...EMPTY_ROW,
+    id: crypto.randomUUID(),
+    kind: "context",
+    occurred_at: iso(at),
+    agent_id: who.id,
+    agent_name: who.name,
+    ...modelAndEffort(session.model, session.effort),
+    session_id: session.sessionId,
+    connection_url: session.connectionUrl,
+    context_id: session.sessionId,
+    context_kind: "session",
+    harness: harnessOf(who.id),
+    context_used: session.usage?.used ?? report.usedTokens,
+    context_size: session.usage?.size ?? report.maxTokens,
+    attributes: { contextReport: report },
+  };
+}
+
+/**
  * Turns one library record into the rows to store: one for a context snapshot, and for a turn
  * one row plus, for an Agents Teams turn, one `agent_turn` row per member that reported spend
  * (and a `context` row when the member reported its window).

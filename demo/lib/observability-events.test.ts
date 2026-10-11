@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { ObservabilityRecord } from "../../src/observability.js";
 import type { TurnTiming } from "../../src/state/types.js";
 import type { MemberSpec } from "../teams-acp/teams.ts";
-import { agentForUrl, toObservabilityEvents } from "./observability-events.js";
+import { agentForUrl, contextReportRow, toObservabilityEvents } from "./observability-events.js";
 
 const CLAUDE = { id: "claude", name: "Claude Code" };
 
@@ -40,6 +40,47 @@ describe("agentForUrl", () => {
   test("resolves the custom agent through the url the user typed", () => {
     expect(agentForUrl("ws://example.test/x", "ws://example.test/x")?.id).toBe("custom");
     expect(agentForUrl("ws://example.test/x")).toBeNull();
+  });
+});
+
+describe("contextReportRow", () => {
+  const session = {
+    sessionId: "sess-1",
+    connectionUrl: "ws://localhost:3003/message",
+    model: "opus",
+    effort: "high",
+    usage: { used: 40_000, size: 200_000 },
+  };
+  const report = { usedTokens: 13_400, maxTokens: 1_000_000, categories: [] };
+
+  test("saves the report on a snapshot of the session's own window, with its latest reading", () => {
+    const row = contextReportRow(session, CLAUDE, report, Date.parse("2026-09-20T10:00:00Z"));
+    expect(row).toMatchObject({
+      kind: "context",
+      occurred_at: "2026-09-20T10:00:00.000Z",
+      agent_id: "claude",
+      session_id: "sess-1",
+      context_id: "sess-1",
+      context_kind: "session",
+      harness: "direct",
+      model: "opus",
+      effort: "high",
+      context_used: 40_000,
+      context_size: 200_000,
+      // No cost: the row says nothing new about what the session spent
+      cost_amount: null,
+      attributes: { contextReport: report },
+    });
+    expect(row.id).not.toBe(contextReportRow(session, CLAUDE, report).id);
+  });
+
+  test("falls back to the report's own totals when the tab has no reading", () => {
+    const row = contextReportRow({ ...session, usage: null }, null, report);
+    expect(row).toMatchObject({
+      agent_id: "unknown",
+      context_used: 13_400,
+      context_size: 1_000_000,
+    });
   });
 });
 

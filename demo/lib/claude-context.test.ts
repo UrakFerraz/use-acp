@@ -4,6 +4,7 @@ import {
   contextGrid,
   parseContextReport,
   parseTokenFigure,
+  savedContextReport,
 } from "./claude-context.js";
 
 // What `/context` answered on a real session, with the long lists cut to a few rows
@@ -191,5 +192,32 @@ describe("contextGrid", () => {
     expect(cells).toHaveLength(50);
     expect(count(cells, "free")).toBe(0);
     expect(contextGrid({ ...report, maxTokens: 0 })).toEqual([]);
+  });
+});
+
+describe("savedContextReport", () => {
+  const report = parseContextReport(REPORT) as ClaudeContextReport;
+
+  test("reads back a report that went through JSON as it was", () => {
+    expect(savedContextReport(JSON.parse(JSON.stringify(report)))).toEqual(report);
+  });
+
+  test("keeps what is sound of a damaged one, and is null when the core is gone", () => {
+    const damaged = {
+      ...report,
+      model: 7,
+      skills: "lost",
+      mcpTools: [...report.mcpTools, { name: "half" }],
+      categories: [...report.categories, { name: "Odd", tokens: 1, text: "1", kind: "weird" }],
+    };
+    const read = savedContextReport(damaged);
+    expect(read).toMatchObject({ model: null, skills: [] });
+    expect(read?.mcpTools).toHaveLength(report.mcpTools.length);
+    expect(read?.categories).toHaveLength(report.categories.length);
+
+    expect(savedContextReport(null)).toBeNull();
+    expect(savedContextReport("## Context Usage")).toBeNull();
+    expect(savedContextReport({ ...report, categories: [] })).toBeNull();
+    expect(savedContextReport({ ...report, usedTokens: "13.4k" })).toBeNull();
   });
 });

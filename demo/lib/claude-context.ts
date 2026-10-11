@@ -178,3 +178,40 @@ export function contextGrid(report: ClaudeContextReport, cells = 200): ContextCe
     ...Array.from({ length: buffer }, (): ContextCell => ({ kind: "buffer" })),
   ];
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The rows of a saved list that still have a count and its text; anything else is left out. */
+function savedItems<T>(value: unknown): T[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item) => isRecord(item) && typeof item.tokens === "number" && typeof item.text === "string",
+  ) as T[];
+}
+
+/**
+ * A report read back from where it was saved, which is JSON of no promised shape: null unless it
+ * still has its totals and its categories, with any list it lost read as empty.
+ */
+export function savedContextReport(value: unknown): ClaudeContextReport | null {
+  if (!isRecord(value)) return null;
+  const { usedTokens, maxTokens, percent, model } = value;
+  const categories = savedItems<ContextCategory>(value.categories).filter(
+    (c) => typeof c.name === "string" && ["used", "free", "buffer", "deferred"].includes(c.kind),
+  );
+  if (typeof usedTokens !== "number" || typeof maxTokens !== "number" || categories.length === 0) {
+    return null;
+  }
+  return {
+    model: typeof model === "string" ? model : null,
+    usedTokens,
+    maxTokens,
+    percent: typeof percent === "number" ? percent : null,
+    categories,
+    mcpTools: savedItems(value.mcpTools),
+    agents: savedItems(value.agents),
+    memoryFiles: savedItems(value.memoryFiles),
+    skills: savedItems(value.skills),
+  };
+}
