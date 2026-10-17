@@ -1,6 +1,7 @@
 import { AlertCircle, ArrowDown, Brain, FileText, Loader2, Wrench } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
+import { useStickToBottom } from "@/hooks/use-stick-to-bottom";
 import { dayLabel, fileSize, messageTime } from "@/lib/newio/format";
 import { threadItems } from "@/lib/newio/grouping";
 import { linkMentions, MENTION_HREF } from "@/lib/newio/mentions";
@@ -13,7 +14,7 @@ import type {
   NewioProfile,
 } from "../../../../backend/src/newio/contract.ts";
 import { NewioAvatar } from "../newio-avatar";
-import { useNewio, useNewioSync } from "../newio-context";
+import { useNewio, useNewioMode, useNewioSync } from "../newio-context";
 import { PermissionRequestCard } from "./permission-request-card";
 
 const EMPTY: NewioMessage[] = [];
@@ -144,11 +145,14 @@ function MessageContent({ message, usernames }: { message: NewioMessage; usernam
 
 /**
  * The thread: day separators, each sender's run under one avatar and name, system lines on
- * their own. Sticks to the bottom as messages arrive unless the reader has scrolled up, and
- * loads older pages when the top comes into view.
+ * their own. Opens on the last message and stays there as messages arrive and content settles
+ * (highlighted code, loaded images) unless the reader has scrolled up, when a button jumps back
+ * to the latest. Sending your own message always jumps there. Loads older pages when the top
+ * comes into view.
  */
 export function MessageList({ conversation }: { conversation: NewioConversation }) {
   const sync = useNewioSync();
+  const { viewerId, readOnly } = useNewioMode();
   const thread = useNewio((state) => state.threads[conversation.id]);
   const contacts = useNewio((state) => state.contacts);
   const messages = thread?.messages ?? EMPTY;
@@ -164,43 +168,41 @@ export function MessageList({ conversation }: { conversation: NewioConversation 
     return index;
   }, [contacts, conversation.members]);
 
-  const scroller = useRef<HTMLDivElement>(null);
-  const atBottom = useRef(true);
+  // Pinned to the last message while the reader is there, following content as it grows
+  const { scrollRef, contentRef, atBottom, onScroll, scrollToBottom } = useStickToBottom(
+    conversation.id,
+  );
   const previousHeight = useRef(0);
   const loadingOlder = useRef(false);
+  const newestId = useRef<string | undefined>(undefined);
   const [unseen, setUnseen] = useState(false);
 
-  // New messages keep the view pinned to the bottom; an older page keeps the reader's place
+  // An older page keeps the reader's place; a new last message either jumps there (your own)
+  // or, while reading further up, says there's more below without yanking the view
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs whenever the rows change
   useLayoutEffect(() => {
-    const el = scroller.current;
+    const el = scrollRef.current;
     if (!el) return;
     if (loadingOlder.current) {
       el.scrollTop += el.scrollHeight - previousHeight.current;
       loadingOlder.current = false;
-    } else if (atBottom.current) {
-      el.scrollTop = el.scrollHeight;
-    } else if (el.scrollHeight > previousHeight.current) {
-      // Reading older messages: don't yank the view, say there's more below
-      setUnseen(true);
     }
-    previousHeight.current = el.scrollHeight;
+    const newest = messages.findLast((message) => shown(message, people.get(message.sender_id)));
+    if (newest && newest.id !== newestId.current) {
+      if (newest.sender_id === viewerId && !readOnly) scrollToBottom();
+      else if (!atBottom) setUnseen(true);
+    }
+    newestId.current = newest?.id;
   }, [items]);
 
-  // Opening a conversation starts at its newest message
-  // biome-ignore lint/correctness/useExhaustiveDependencies: on conversation change only
   useEffect(() => {
-    atBottom.current = true;
-    setUnseen(false);
-    const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [conversation.id]);
+    if (atBottom) setUnseen(false);
+  }, [atBottom]);
 
-  const onScroll = () => {
-    const el = scroller.current;
+  const handleScroll = () => {
+    onScroll();
+    const el = scrollRef.current;
     if (!el) return;
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    if (atBottom.current) setUnseen(false);
     if (el.scrollTop < 80 && thread?.nextBefore && !thread.loading) {
       loadingOlder.current = true;
       previousHeight.current = el.scrollHeight;
@@ -210,83 +212,80 @@ export function MessageList({ conversation }: { conversation: NewioConversation 
 
   const nameOf = (id: string) => people.get(id)?.display_name ?? GONE;
 
-  const toBottom = () => {
-    const el = scroller.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-    setUnseen(false);
-  };
-
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      {unseen && (
+      {!atBottom && (
         <button
           type="button"
-          onClick={toBottom}
+          onClick={() => scrollToBottom("smooth")}
           className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-newio-accent px-3 py-1.5 text-xs font-medium text-newio-accent-foreground shadow-md"
         >
-          New messages <ArrowDown className="size-3.5" />
+          {unseen ? "New messages" : "Jump to latest"} <ArrowDown className="size-3.5" />
         </button>
       )}
-      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        {thread?.loading && (
-          <div className="flex justify-center py-2 text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-          </div>
-        )}
-        {thread?.loaded && thread.nextBefore === null && (
-          <p className="py-3 text-center text-sm text-muted-foreground">
-            Beginning of conversation
-          </p>
-        )}
-        {items.map((item) => {
-          if (item.type === "day") {
-            return (
-              <p key={item.key} className="py-3 text-center text-sm text-muted-foreground">
-                {dayLabel(item.iso)}
-              </p>
-            );
-          }
-          if (item.type === "system") {
-            return (
-              <p key={item.key} className="py-1.5 text-center text-xs text-muted-foreground">
-                <span className="font-medium">{nameOf(item.message.sender_id)}</span>{" "}
-                {item.message.body} · {messageTime(item.message.created_at)}
-              </p>
-            );
-          }
-          const sender = people.get(item.senderId);
-          const first = item.messages[0];
-          return (
-            <div key={item.key} className="flex gap-3 py-2">
-              {sender ? (
-                <NewioAvatar profile={sender} size="md" className="mt-0.5" />
-              ) : (
-                <span className="size-10 shrink-0 rounded-full bg-muted" />
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="flex items-baseline gap-2">
-                  <span className="font-semibold">{sender?.display_name ?? GONE}</span>
-                  {first && (
-                    <span className="text-xs text-muted-foreground">
-                      {messageTime(first.created_at)}
-                    </span>
-                  )}
-                </p>
-                {item.messages
-                  .filter((message) => shown(message, sender))
-                  .map((message) => (
-                    <div key={message.id}>
-                      {message.kind === "permission_request" ? (
-                        <PermissionRequestCard message={message} />
-                      ) : (
-                        <MessageContent message={message} usernames={usernames} />
-                      )}
-                    </div>
-                  ))}
-              </div>
+      <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
+        {/* min-h-full (not h-full) so the bottom padding always counts toward the scroll height */}
+        <div ref={contentRef} className="min-h-full px-6 py-4">
+          {thread?.loading && (
+            <div className="flex justify-center py-2 text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
             </div>
-          );
-        })}
+          )}
+          {thread?.loaded && thread.nextBefore === null && (
+            <p className="py-3 text-center text-sm text-muted-foreground">
+              Beginning of conversation
+            </p>
+          )}
+          {items.map((item) => {
+            if (item.type === "day") {
+              return (
+                <p key={item.key} className="py-3 text-center text-sm text-muted-foreground">
+                  {dayLabel(item.iso)}
+                </p>
+              );
+            }
+            if (item.type === "system") {
+              return (
+                <p key={item.key} className="py-1.5 text-center text-xs text-muted-foreground">
+                  <span className="font-medium">{nameOf(item.message.sender_id)}</span>{" "}
+                  {item.message.body} · {messageTime(item.message.created_at)}
+                </p>
+              );
+            }
+            const sender = people.get(item.senderId);
+            const first = item.messages[0];
+            return (
+              <div key={item.key} className="flex gap-3 py-2">
+                {sender ? (
+                  <NewioAvatar profile={sender} size="md" className="mt-0.5" />
+                ) : (
+                  <span className="size-10 shrink-0 rounded-full bg-muted" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-baseline gap-2">
+                    <span className="font-semibold">{sender?.display_name ?? GONE}</span>
+                    {first && (
+                      <span className="text-xs text-muted-foreground">
+                        {messageTime(first.created_at)}
+                      </span>
+                    )}
+                  </p>
+                  {item.messages
+                    .filter((message) => shown(message, sender))
+                    .map((message) => (
+                      <div key={message.id}>
+                        {message.kind === "permission_request" ? (
+                          <PermissionRequestCard message={message} />
+                        ) : (
+                          <MessageContent message={message} usernames={usernames} />
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

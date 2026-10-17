@@ -52,7 +52,7 @@ export function useStickToBottom(resetKey: unknown) {
     scrollToBottom();
   }, [resetKey, scrollToBottom]);
 
-  // Follow content growth while pinned
+  // Follow content growth, and the viewport shrinking (a taller composer below it), while pinned
   useEffect(() => {
     const content = contentRef.current;
     if (!content) return;
@@ -61,6 +61,7 @@ export function useStickToBottom(resetKey: unknown) {
       if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(content);
+    if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, []);
 

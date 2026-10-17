@@ -16,6 +16,17 @@ import { NewioProvider } from "../newio-context";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// The thread pins itself to its last message, which the test DOM can't measure or scroll
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+Element.prototype.scrollTo = () => {};
+
 const profile = (id: string, kind: "human" | "agent" = "human"): NewioProfile => ({
   id,
   kind,

@@ -112,7 +112,8 @@ export function ConversationView({
         onOpenMembers={() => setMembersOpen(true)}
         onPeek={onPeek}
       />
-      <MessageList conversation={conversation} />
+      {/* Fresh per conversation, so each one opens on its own last message */}
+      <MessageList key={`thread:${conversation.id}`} conversation={conversation} />
       <Composer
         key={conversation.id}
         conversation={conversation}
