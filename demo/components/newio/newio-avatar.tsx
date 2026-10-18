@@ -49,7 +49,8 @@ export function NewioAvatar({
   // The URL whose image failed to load; a new avatar gets another try
   const [broken, setBroken] = useState<string | null>(null);
   const picture = profile.avatar_url && profile.avatar_url !== broken ? profile.avatar_url : null;
-  const badge = size === "xs" ? "size-3 [&>svg]:size-2" : "size-4 [&>svg]:size-2.5";
+  // The icon carries its own size, so a menu row's svg sizing can't override it
+  const [badge, icon] = size === "xs" ? ["size-3", "size-2"] : ["size-4", "size-2.5"];
   return (
     <span className={cn("relative inline-flex h-fit shrink-0 self-start", className)}>
       {picture ? (
@@ -80,7 +81,7 @@ export function NewioAvatar({
             badge,
           )}
         >
-          <Bot />
+          <Bot className={icon} />
         </span>
       )}
       {online !== undefined && (

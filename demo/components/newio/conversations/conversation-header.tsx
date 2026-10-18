@@ -1,12 +1,20 @@
 import { ArrowLeftRight, Bell, BellOff, Check, Pencil, Pin, PinOff, Users, X } from "lucide-react";
 import { useState } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { conversationTitle, isStale } from "@/lib/newio/conversation";
 import { cn } from "@/lib/utils";
 import type { NewioConversation, NewioMember } from "../../../../backend/src/newio/contract.ts";
 import { NewioAvatar } from "../newio-avatar";
 import { useNewioClient, useNewioMode } from "../newio-context";
-import { AgentControlMenu } from "./agent-control-menu";
+import { AgentControlMenu, AgentControlSubmenu } from "./agent-control-menu";
 import { ConversationIcon } from "./conversation-list";
+
+/** Agents shown in the header; past this, one fewer and a "+N" list of the rest */
+const MAX_AGENTS = 6;
 
 function AgentAvatar({ agent }: { agent: NewioMember }) {
   return <NewioAvatar profile={agent} size="sm" className="rounded-xl ring-2 ring-background" />;
@@ -14,8 +22,9 @@ function AgentAvatar({ agent }: { agent: NewioMember }) {
 
 /**
  * The conversation's top bar: icon, title (renamable), member count, and on the right the
- * agents in it, the bell and the members button. A Work Session's owner can convert it to a
- * group. In a read-only view only the members button remains (as in Peek's screenshot).
+ * agents in it (past six behind a "+N" list), the bell and the members button. A Work Session's
+ * owner can convert it to a group. In a read-only view only the members button remains (as in
+ * Peek's screenshot).
  */
 export function ConversationHeader({
   conversation,
@@ -39,6 +48,8 @@ export function ConversationHeader({
   const agents = conversation.members.filter(
     (member) => member.kind === "agent" && member.id !== viewerId,
   );
+  const visible = agents.length > MAX_AGENTS ? agents.slice(0, MAX_AGENTS - 1) : agents;
+  const more = agents.slice(visible.length);
 
   const rename = async () => {
     const next = draft.trim();
@@ -120,7 +131,7 @@ export function ConversationHeader({
 
       {!readOnly && agents.length > 0 && (
         <div className="flex -space-x-2">
-          {agents.slice(0, 4).map((agent) =>
+          {visible.map((agent) =>
             // Only an agent's owner controls it; anyone else just sees who's here
             agent.owner_id === viewerId ? (
               <AgentControlMenu
@@ -136,6 +147,32 @@ export function ConversationHeader({
                 <AgentAvatar agent={agent} />
               </span>
             ),
+          )}
+          {more.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`${more.length} more agents`}
+                  className="flex size-8 items-center justify-center rounded-xl bg-muted text-xs font-medium text-muted-foreground ring-2 ring-background hover:text-foreground"
+                >
+                  +{more.length}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="newio-theme w-60">
+                {more.map((agent) => (
+                  <AgentControlSubmenu
+                    key={agent.id}
+                    agent={agent}
+                    conversation={conversation}
+                    onPeek={onPeek ? () => onPeek(agent) : undefined}
+                  >
+                    <NewioAvatar profile={agent} size="xs" />
+                    <span className="truncate">{agent.display_name}</span>
+                  </AgentControlSubmenu>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       )}
