@@ -5,12 +5,16 @@
  *   #/newio/c/<conversationId>       one conversation
  *   #/newio/contacts                 contacts and friend requests
  *   #/newio/agents[/<agentId>[/<tab>]]  the Agents panel
+ *   #/newio/agents/teams             its Teams grid: which agent is in which group
  *   #/newio/settings                 the signed-in account
  *
  * A Peek window has its own hash, which demo/index.ts checks before rendering anything:
  *
  *   #/newio/peek/<agentId>[/c/<conversationId>|/contacts]
  */
+
+/** The Agents panel's Teams grid, in place of an agent id (those are UUIDs, so never this) */
+export const TEAMS = "teams";
 
 export const AGENT_TABS = [
   "general",

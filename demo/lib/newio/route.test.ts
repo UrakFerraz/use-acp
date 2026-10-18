@@ -7,6 +7,7 @@ import {
   parseNewioHash,
   parsePeekHash,
   peekHash,
+  TEAMS,
 } from "./route.ts";
 
 describe("Newio routes", () => {
@@ -45,6 +46,7 @@ describe("Newio routes", () => {
     { page: "agents", agentId: null, tab: "general" },
     { page: "agents", agentId: "x", tab: "general" },
     { page: "agents", agentId: "x", tab: "friend-requests" },
+    { page: "agents", agentId: TEAMS, tab: "general" },
     { page: "settings" },
   ])("round-trips %o", (route) => {
     expect(parseNewioHash(newioHash(route))).toEqual(route);

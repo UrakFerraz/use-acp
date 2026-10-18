@@ -8,13 +8,16 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { conversationTitle } from "@/lib/newio/conversation";
+import { teamSize } from "@/lib/newio/teams";
 import { useLoad } from "@/lib/newio/use-load";
 import type {
   DmAllowlist,
   NewioAgent,
   NotifyLevel,
 } from "../../../../backend/src/newio/contract.ts";
-import { useNewio, useNewioClient } from "../newio-context";
+import { ConversationIcon } from "../conversations/conversation-list";
+import { useNewio, useNewioClient, useNewioMode } from "../newio-context";
+import { useTeamMembership } from "./use-team-membership";
 
 const ALLOWLIST: Array<{ value: DmAllowlist; label: string }> = [
   { value: "owner", label: "You" },
@@ -29,11 +32,14 @@ const NOTIFY: Array<{ value: NotifyLevel; label: string }> = [
 ];
 
 /**
- * Who the agent may DM, and how it takes part in each conversation it's in: notification
- * level, whether it may send, whether you see its thoughts and tool calls, or removing it.
+ * Who the agent may DM, which of your groups it's in (switched on and off here), and how it
+ * takes part in each conversation it's in: notification level, whether it may send, whether you
+ * see its thoughts and tool calls, or removing it.
  */
 export function ConversationsTab({ agent }: { agent: NewioAgent }) {
   const client = useNewioClient();
+  const { viewerId } = useNewioMode();
+  const { teams, isIn, isPending, set, error: teamError, canEdit } = useTeamMembership();
   const revision = useNewio((state) => state.revision.conversations);
   const { data, reload } = useLoad(
     async () => (client ? (await client.agentConversations(agent.id)).conversations : []),
@@ -86,6 +92,39 @@ export function ConversationsTab({ agent }: { agent: NewioAgent }) {
             ))}
           </SelectContent>
         </Select>
+      </section>
+
+      <section>
+        <h3 className="font-medium">Groups</h3>
+        <p className="mb-3 text-sm text-muted-foreground">
+          Which of your groups and Work Sessions this agent is in.
+        </p>
+        {teams.length === 0 ? (
+          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+            You aren't in any group yet. Start one from Conversations.
+          </p>
+        ) : (
+          <ul className="divide-y rounded-xl border">
+            {teams.map((team) => {
+              const title = conversationTitle(team, viewerId);
+              return (
+                <li key={team.id} className="flex items-center gap-3 px-4 py-3">
+                  <ConversationIcon conversation={team} viewerId={viewerId} size="sm" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{title}</span>
+                    <span className="block text-xs text-muted-foreground">{teamSize(team)}</span>
+                  </span>
+                  <Switch
+                    aria-label={`In ${title}`}
+                    checked={isIn(team, agent)}
+                    disabled={!canEdit || isPending(team, agent)}
+                    onCheckedChange={(checked) => void set(team, agent, checked)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       <section>
@@ -216,7 +255,7 @@ export function ConversationsTab({ agent }: { agent: NewioAgent }) {
           </>
         )}
       </section>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {(error ?? teamError) && <p className="text-sm text-destructive">{error ?? teamError}</p>}
     </div>
   );
 }

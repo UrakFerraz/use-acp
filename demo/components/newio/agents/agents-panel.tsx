@@ -1,8 +1,8 @@
-import { Bot, Plus } from "lucide-react";
+import { Bot, Plus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { runtimeStatus } from "@/lib/newio/agent-types";
 import { shortDate } from "@/lib/newio/format";
-import type { AgentTab } from "@/lib/newio/route";
+import { type AgentTab, TEAMS } from "@/lib/newio/route";
 import { cn } from "@/lib/utils";
 import type { NewioAgent } from "../../../../backend/src/newio/contract.ts";
 import { NewioAvatar } from "../newio-avatar";
@@ -10,10 +10,12 @@ import { useNewio, useNewioSync } from "../newio-context";
 import { NewioListPane } from "../newio-list-pane";
 import { AgentDetail } from "./agent-detail";
 import { RegisterAgentForm } from "./register-agent-form";
+import { TeamsGrid } from "./teams-grid";
 
 /**
  * The Agents panel: the agents you own on the left ("+" registers another), the selected one's
- * detail on the right. With none selected it shows the registration form, as Newio does.
+ * detail on the right. With none selected it shows the registration form, as Newio does. Teams,
+ * above the agents, shows which of them is in each of your groups and edits it.
  */
 export function AgentsPanel({
   agentId,
@@ -64,6 +66,26 @@ export function AgentsPanel({
           </div>
         ) : (
           <ul className="min-h-0 flex-1 overflow-y-auto">
+            <li>
+              <button
+                type="button"
+                onClick={() => pick(TEAMS)}
+                className={cn(
+                  "flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-newio-pane-active max-md:gap-2.5 max-md:px-3 max-md:py-2",
+                  agentId === TEAMS && "bg-newio-pane-active",
+                )}
+              >
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+                  <Users className="size-5" strokeWidth={1.75} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px]">Teams</span>
+                  <span className="block text-[13px] text-muted-foreground">
+                    Who's in each group
+                  </span>
+                </span>
+              </button>
+            </li>
             {list.map((agent) => {
               const status = runtimeStatus(agent.runtime?.status);
               return (
@@ -95,7 +117,9 @@ export function AgentsPanel({
         )}
       </NewioListPane>
       <main className="min-w-0 flex-1">
-        {selected ? (
+        {agentId === TEAMS ? (
+          <TeamsGrid onOpenAgent={(id) => onSelect(id, "conversations")} />
+        ) : selected ? (
           <AgentDetail
             key={selected.id}
             agent={selected}
