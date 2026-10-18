@@ -152,6 +152,16 @@ describe("the header's agents", () => {
     expect(overflow()).toBeNull();
   });
 
+  test("a folder its agents work in shows beside the member count", async () => {
+    await render({ ...group(1), working_dir: "/home/urak/dev/supps/fontend" });
+    const folder = container.querySelector('[title^="Its agents work in"]');
+    expect(folder?.getAttribute("title")).toBe("Its agents work in /home/urak/dev/supps/fontend");
+    expect(folder?.textContent).toContain("/home/urak/dev/supps/fontend");
+
+    await render(group(1));
+    expect(container.querySelector('[title^="Its agents work in"]')).toBeNull();
+  });
+
   test("a single agent is just its avatar", async () => {
     await render(group(1));
     expect(controls()).toHaveLength(1);

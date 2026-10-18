@@ -189,6 +189,7 @@ export async function loadConversations(
     owner_id: String(row.owner_id),
     created_at: iso(row.created_at),
     last_message_at: iso(row.last_message_at),
+    working_dir: (row.working_dir as string | null) ?? null,
     members: membersBy.get(String(row.id)) ?? [],
     me: {
       role: row.role as NewioConversation["me"]["role"],

@@ -13,7 +13,7 @@ import { useNewio } from "../newio-context";
 const SESSION_LABELS: Record<NewioLiveSession["kind"], string> = {
   shared: "Shared session",
   hub: "Hub session",
-  spoke: "Work Session spoke",
+  spoke: "Spoke session",
   conversation: "Conversation session",
   contacts: "Contacts session",
   cron: "Cron session",

@@ -8,7 +8,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { WorkspaceFolder } from "@/components/workspace-folder";
 import type { NewioConversation, NewioProfile } from "../../../../backend/src/newio/contract.ts";
+import { canSetWorkingDir } from "../../../../backend/src/newio/rules.ts";
 import { NewioAvatar } from "../newio-avatar";
 import { useNewio, useNewioClient, useNewioMode } from "../newio-context";
 
@@ -63,6 +65,7 @@ export function MembersSheet({
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-4">
+          {conversation.kind !== "dm" && <WorkingDir conversation={conversation} run={run} />}
           <ul className="space-y-1">
             {conversation.members.map((member) => {
               const ownAgent = member.kind === "agent" && member.owner_id === viewerId;
@@ -154,5 +157,75 @@ export function MembersSheet({
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * Where the conversation's agents work. Its admins, its maker and the human whose agent made it
+ * pick a folder or put each agent back in its own; everyone else sees which it is.
+ */
+function WorkingDir({
+  conversation,
+  run,
+}: {
+  conversation: NewioConversation;
+  run: (action: () => Promise<unknown>) => Promise<void>;
+}) {
+  const { viewerId, readOnly } = useNewioMode();
+  const client = useNewioClient();
+  const agents = useNewio((state) => state.agents);
+  const dir = conversation.working_dir ?? null;
+  const viewer = conversation.members.find((member) => member.id === viewerId);
+  const owner = conversation.members.find((member) => member.id === conversation.owner_id);
+  const canSet =
+    !readOnly && !!viewer && canSetWorkingDir(viewer, conversation.me.role, owner ?? null);
+  // One session for everything: a shared agent can't open one in this folder
+  const shared = conversation.members.filter(
+    (member) => agents[member.id]?.runtime?.session_mode === "shared",
+  );
+
+  return (
+    <section className="mb-5 space-y-2">
+      <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        Working directory
+      </p>
+      {canSet && client ? (
+        <>
+          <WorkspaceFolder
+            label="Folder its agents work in"
+            value={dir ?? ""}
+            onApply={(path) => void run(() => client.setWorkingDir(conversation.id, path))}
+          />
+          {dir && (
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto px-0 text-xs"
+              onClick={() => void run(() => client.setWorkingDir(conversation.id, null))}
+            >
+              Use each agent's own folder
+            </Button>
+          )}
+        </>
+      ) : (
+        <p className="font-mono text-xs break-all">
+          {dir ?? <span className="font-sans text-muted-foreground">Each agent's own folder</span>}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {dir
+          ? "Agents here work in this folder, each in a session of its own for this conversation. Changing it starts them fresh there."
+          : "Each agent works in its own folder, from its Runtime tab."}
+      </p>
+      {dir && shared.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {shared.map((agent) => agent.display_name).join(", ")}{" "}
+          {shared.length === 1
+            ? "runs one shared session and keeps its"
+            : "run one shared session each and keep their"}{" "}
+          own folder.
+        </p>
+      )}
+    </section>
   );
 }

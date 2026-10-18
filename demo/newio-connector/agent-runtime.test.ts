@@ -100,7 +100,12 @@ function conversation(
 
 /** A backend stand-in that answers the daemon routes and records what was posted */
 function fakeApi(
-  options: { showToolCalls?: boolean; sessions?: Array<Record<string, unknown>> } = {},
+  options: {
+    showToolCalls?: boolean;
+    sessions?: Array<Record<string, unknown>>;
+    groups?: Record<string, string | null>;
+    workSessions?: Record<string, string | null>;
+  } = {},
 ) {
   const posted: Array<{
     conversation_id: string;
@@ -119,10 +124,25 @@ function fakeApi(
       if (route.endsWith("/sessions")) return { sessions: options.sessions ?? [] };
       if (route.endsWith("/context")) return { owner: null, memory: null };
       const match = /\/conversations\/(.+)$/.exec(route);
-      if (match?.[1])
-        return {
-          conversation: conversation(match[1], { show_tool_calls: !!options.showToolCalls }),
-        };
+      if (match?.[1]) {
+        const id = match[1];
+        const found = conversation(id, { show_tool_calls: !!options.showToolCalls });
+        // Ids named in `groups` or `workSessions` are those, with the working directory given
+        // (or none). Read at each call, so a test can move one to another folder
+        if (options.groups && id in options.groups) {
+          return { conversation: { ...found, kind: "group", working_dir: options.groups[id] } };
+        }
+        if (options.workSessions && id in options.workSessions) {
+          return {
+            conversation: {
+              ...found,
+              kind: "work_session",
+              working_dir: options.workSessions[id],
+            },
+          };
+        }
+        return { conversation: found };
+      }
       throw new Error(`unexpected GET ${route}`);
     },
     post: async (route: string, body: Record<string, unknown> = {}) => {
@@ -193,6 +213,8 @@ function fakeAgent(
   const cancelled: string[] = [];
   const closed: string[] = [];
   const loads: string[] = [];
+  /** Every session opened or resumed, and the folder it was given */
+  const opened: Array<{ sessionId: string; cwd: string; resumed: boolean }> = [];
   const configChanges: Array<{ configId: string; value: string }> = [];
   /** Every change with the session it was made in, and prompts in between, in order */
   const sets: Array<{ sessionId: string; configId: string; value: string }> = [];
@@ -217,9 +239,10 @@ function fakeAgent(
       agentCapabilities: { loadSession: !!options.load, sessionCapabilities: { close: {} } },
       agentInfo: { name: "fake-agent", version: "1.2.3" },
     }),
-    newSession: async ({ _meta }) => {
+    newSession: async ({ _meta, cwd }) => {
       metas.push(_meta);
       const sessionId = `s${++sessions}`;
+      opened.push({ sessionId, cwd, resumed: false });
       state.set(sessionId, { model: "opus", effort: "low" });
       return { sessionId, configOptions: optionsOf(sessionId), ...modesOf() };
     },
@@ -229,9 +252,10 @@ function fakeAgent(
       return {};
     },
     // Like Claude Code, a loaded session comes back on the program's own model and effort
-    loadSession: async ({ sessionId, _meta }) => {
+    loadSession: async ({ sessionId, _meta, cwd }) => {
       metas.push(_meta);
       loads.push(sessionId);
+      opened.push({ sessionId, cwd, resumed: true });
       state.set(sessionId, { model: "opus", effort: "low" });
       return { configOptions: optionsOf(sessionId), ...modesOf() };
     },
@@ -352,6 +376,7 @@ function fakeAgent(
     cancelled,
     closed,
     loads,
+    opened,
     configChanges,
     sets,
     events,
@@ -388,6 +413,10 @@ function start(
     runtime?: Partial<NewioRuntime>;
     /** The session rows the backend has for the agent */
     sessions?: Array<Record<string, unknown>>;
+    /** Conversation ids that are groups, with their working directory (or null for none) */
+    groups?: Record<string, string | null>;
+    /** The same for Work Sessions */
+    workSessions?: Record<string, string | null>;
     effort?: boolean;
     load?: boolean;
     modes?: boolean;
@@ -551,6 +580,115 @@ describe("AgentRuntime", () => {
     expect(agent.configChanges).toEqual([{ configId: "model", value: "sonnet" }]);
     const hub = runtime.liveState().sessions.find((s) => s.route_key === "hub");
     expect(hub?.model).toMatchObject({ current: "sonnet" });
+  });
+
+  test("a control for a group with a working directory reaches the group's own session", async () => {
+    const { runtime, posted } = start({ groups: { g1: null, g2: "/srv/app" } });
+    await runtime.start();
+    await until(() => posted.length === 1);
+    await runtime.control({ action: "set_model", conversation_id: "g2", value: "sonnet" });
+    await runtime.control({ action: "set_mode", conversation_id: "g1", value: "auto" });
+    const keys = runtime.liveState().sessions.map((s) => s.route_key);
+    // The group with a folder has its spoke; the one without is the hub's, as before
+    expect(keys).toContain("grp:g2");
+    expect(keys).not.toContain("grp:g1");
+    const spoke = runtime.liveState().sessions.find((s) => s.route_key === "grp:g2");
+    expect(spoke).toMatchObject({ kind: "spoke", model: { current: "sonnet" } });
+  });
+
+  describe("a conversation's working directory", () => {
+    test("a group or Work Session with its own folder opens there; every other session stays in the agent's own", async () => {
+      const { runtime, posted, agent, puts } = start({
+        groups: { g1: null, g2: "/srv/app" },
+        workSessions: { w1: "/srv/site" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "grp:g2", replyTo: "g2", text: "in the app" });
+      runtime.deliver({ routeKey: "ws:w1", replyTo: "w1", text: "in the site" });
+      runtime.deliver({ routeKey: "cron:c1", replyTo: null, text: "a cron job" });
+      await until(() => agent.opened.length === 4);
+
+      // Where each session opened, as saved with it
+      const folders: Record<string, unknown> = {};
+      for (const put of puts) {
+        const key = /\/sessions\/(.+)$/.exec(put.route)?.[1];
+        if (key) folders[decodeURIComponent(key)] = put.body.cwd;
+      }
+      expect(folders).toEqual({
+        hub: "/tmp",
+        "grp:g2": "/srv/app",
+        "ws:w1": "/srv/site",
+        "cron:c1": "/tmp",
+      });
+      // The group without a folder is the hub's, and it opened nothing new
+      runtime.deliver({ routeKey: "hub", replyTo: "g1", text: "in the hub" });
+      // The greeting, the group, the Work Session and this (a cron turn posts nothing)
+      await until(() => posted.length === 4);
+      expect(agent.opened).toHaveLength(4);
+      // Only the sessions in a conversation's own folder are told so
+      const told = agent.prompts.filter((prompt) => prompt.includes("You work in"));
+      expect(told).toHaveLength(2);
+      expect(told[0]).toContain("You work in `/srv/app`, this conversation's working directory");
+      expect(agent.prompts[0]).not.toContain("You work in");
+    });
+
+    test("an isolated agent's group session opens in its folder, its DM in the agent's own", async () => {
+      const { runtime, posted, agent } = start({
+        runtime: { session_mode: "isolated" },
+        groups: { g2: "/srv/app" },
+      });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "conv:g2", replyTo: "g2", text: "in the app" });
+      await until(() => agent.opened.length === 2);
+      expect(agent.opened.map((o) => o.cwd)).toEqual(["/tmp", "/srv/app"]);
+    });
+
+    test("when its folder changes, the next turn moves to a fresh session there", async () => {
+      const groups: Record<string, string | null> = { g2: "/srv/a" };
+      const { runtime, posted, agent, puts } = start({ groups });
+      await runtime.start();
+      await until(() => posted.length === 1);
+      runtime.deliver({ routeKey: "grp:g2", replyTo: "g2", text: "first" });
+      await until(() => posted.length === 2);
+      const first = agent.opened.at(-1);
+      expect(first?.cwd).toBe("/srv/a");
+
+      groups.g2 = "/srv/b";
+      runtime.deliver({ routeKey: "grp:g2", replyTo: "g2", text: "second" });
+      await until(() => posted.length === 3);
+      expect(agent.closed).toContain(first?.sessionId);
+      expect(agent.opened.at(-1)).toMatchObject({ cwd: "/srv/b", resumed: false });
+      // A fresh session gets the preamble again, and the folder is saved with it
+      expect(agent.prompts.at(-1)).toContain("You work in `/srv/b`");
+      const saved = puts.filter((p) => p.route.endsWith("/sessions/grp%3Ag2")).at(-1);
+      expect(saved?.body).toMatchObject({ status: "open", cwd: "/srv/b" });
+      // The hub never moved
+      expect(agent.opened[0]?.cwd).toBe("/tmp");
+      expect(agent.closed).not.toContain(agent.opened[0]?.sessionId);
+    });
+
+    test("a stored session is resumed only in the folder it was opened in", async () => {
+      const resume = async (storedCwd: string | null) => {
+        const { runtime, posted, agent } = start({
+          load: true,
+          groups: { g2: "/srv/b" },
+          sessions: [stored({ route_key: "grp:g2", acp_session_id: "old", cwd: storedCwd })],
+        });
+        await runtime.start();
+        await until(() => posted.length === 1);
+        runtime.deliver({ routeKey: "grp:g2", replyTo: "g2", text: "hi" });
+        await until(() => posted.length === 2);
+        const opened = agent.opened.find((o) => o.cwd === "/srv/b");
+        await runtime.stop();
+        return opened;
+      };
+      expect(await resume("/srv/a")).toMatchObject({ resumed: false });
+      expect(await resume("/srv/b")).toMatchObject({ sessionId: "old", resumed: true });
+      // A row saved before sessions recorded their folder resumes as it always did
+      expect(await resume(null)).toMatchObject({ sessionId: "old", resumed: true });
+    });
   });
 
   describe("the agent's model and effort", () => {

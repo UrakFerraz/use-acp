@@ -197,6 +197,31 @@ describe.skipIf(!DATABASE_URL)(
       expect(await row(other.agent.id)).toMatchObject({ pick_model: null });
     });
 
+    test("a session remembers the folder it was opened in", async () => {
+      const { agent } = await setup("scwd");
+      const put = (body: Record<string, unknown>) =>
+        call(daemon, "PUT", `/daemon/agents/${agent.id}/sessions/grp%3Ag1`, {
+          kind: "spoke",
+          ...body,
+        });
+      const row = async () =>
+        (
+          await call<{ sessions: Array<Record<string, unknown>> }>(
+            daemon,
+            "GET",
+            `/daemon/agents/${agent.id}/sessions`,
+          )
+        ).body.sessions[0];
+
+      await put({ acp_session_id: "s1", cwd: "/srv/app" });
+      expect(await row()).toMatchObject({ route_key: "grp:g1", cwd: "/srv/app" });
+      // A save without it (an older connector) keeps it; a new folder replaces it
+      await put({ acp_session_id: "s1", model: "opus" });
+      expect(await row()).toMatchObject({ cwd: "/srv/app" });
+      await put({ acp_session_id: "s2", cwd: "/srv/other" });
+      expect(await row()).toMatchObject({ acp_session_id: "s2", cwd: "/srv/other" });
+    });
+
     test("a session's picked mode is kept apart from the one it is in, and the agent's mode replaces it", async () => {
       const { owner, agent } = await setup("pmode");
       const other = await setup("pmode2");

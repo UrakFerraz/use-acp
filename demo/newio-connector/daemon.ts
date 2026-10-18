@@ -244,7 +244,11 @@ export class NewioDaemon {
       runtime.deliver({
         routeKey: routeKey(agent.runtime?.session_mode ?? "chat-shared", {
           kind: "message",
-          conversation: { id: conversation.id, kind: conversation.kind },
+          conversation: {
+            id: conversation.id,
+            kind: conversation.kind,
+            working_dir: conversation.working_dir,
+          },
         }),
         replyTo: conversation.id,
         text: messageEvent({ message, conversation, sender, relationship }, agent.id),

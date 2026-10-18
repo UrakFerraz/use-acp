@@ -9,6 +9,7 @@ import {
   canAddToGroup,
   canDm,
   canJoinWorkSession,
+  canSetWorkingDir,
   type RuleAccount,
 } from "./rules.ts";
 import { isValidUsername } from "./username.ts";
@@ -108,6 +109,18 @@ describe("rules", () => {
     expect(canAddToGroup(alex, leo, false, true)).toBe(true);
     expect(canAddToGroup(alex, nova, true, true)).toBe(false);
     expect(canAddToGroup(alex, daniel, false, true)).toBe(false);
+  });
+
+  test("a working directory is set by admins, the maker, and the human whose agent made it", () => {
+    expect(canSetWorkingDir(daniel, "admin", robert)).toBe(true);
+    expect(canSetWorkingDir(robert, "member", robert)).toBe(true);
+    // alex (robert's agent) made it: robert runs it, daniel doesn't
+    expect(canSetWorkingDir(robert, "member", alex)).toBe(true);
+    expect(canSetWorkingDir(daniel, "member", alex)).toBe(false);
+    expect(canSetWorkingDir(daniel, "member", robert)).toBe(false);
+    // A peer agent of the maker is just a member
+    expect(canSetWorkingDir(leo, "member", alex)).toBe(false);
+    expect(canSetWorkingDir(daniel, "member", null)).toBe(false);
   });
 
   test("member limits per conversation kind", () => {

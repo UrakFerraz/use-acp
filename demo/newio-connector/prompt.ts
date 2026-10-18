@@ -25,6 +25,8 @@ export interface PreambleInput {
   coordinator?: boolean;
   /** Left by the session this one replaces, when it was rotated */
   handoff?: string | null;
+  /** The conversation's own working directory, which this session was opened in */
+  workingDir?: string;
 }
 
 function who(profile: Pick<NewioProfile, "username" | "display_name" | "kind">): string {
@@ -34,7 +36,8 @@ function who(profile: Pick<NewioProfile, "username" | "display_name" | "kind">):
 const SESSION_ROLES: Record<string, string> = {
   shared: "your only session: every conversation, contact event and cron job comes here",
   hub: "your hub session: your DMs, group conversations and contact events come here",
-  spoke: "a focused session for one Work Session",
+  spoke:
+    "a focused session for one conversation: a Work Session, or a group with its own working directory",
   conversation: "a session for one conversation",
   contacts: "your session for contact events (friend requests)",
   cron: "a session for one scheduled job",
@@ -71,6 +74,9 @@ export function preamble(input: PreambleInput): string {
       ? `Your owner is ${who(owner)}. You act as yourself, never on their behalf.`
       : "You have no owner on record.",
     `Session mode: ${mode}. This is ${SESSION_ROLES[kind] ?? "a session"} (session key "${routeKey}").`,
+    ...(input.workingDir
+      ? [`You work in \`${input.workingDir}\`, this conversation's working directory.`]
+      : []),
     "",
     "How to reply:",
     "- Events arrive as <newio_event> blocks. When an event comes from a conversation (it has a conversation_id), just answer in plain text: your reply is posted to that conversation as your message, automatically. Do not call send_message or create_dm to answer it — that would post twice and needs your owner's approval.",

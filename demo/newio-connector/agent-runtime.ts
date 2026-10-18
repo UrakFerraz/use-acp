@@ -28,7 +28,11 @@ import type {
   NewioOption,
   NewioProfile,
 } from "../../backend/src/newio/contract.ts";
-import { routeKey as routeKeyFor, sessionKind } from "../../backend/src/newio/routing.ts";
+import {
+  pinnedConversation,
+  routeKey as routeKeyFor,
+  sessionKind,
+} from "../../backend/src/newio/routing.ts";
 import { contextKey } from "../../src/observability.ts";
 import { sanitizeUsage } from "../../src/state/usage.ts";
 import { spawnAgent } from "../hub/spawn.ts";
@@ -122,6 +126,8 @@ interface Session {
   /** Changes of model and effort, one after the other */
   applying: Promise<void>;
   handoff: string | null;
+  /** The folder its ACP session was opened in; a session never changes folder once open */
+  cwd: string | null;
   turn: Turn | null;
   /** The last turn to finish, which a late `usage_update` still belongs to */
   lastTurnId: string | null;
@@ -192,6 +198,8 @@ export class AgentRuntime {
       handoff_note: string | null;
       pick_model: string | null;
       pick_mode: string | null;
+      /** Where it was opened; null for rows saved before sessions recorded it */
+      cwd: string | null;
     }
   >();
   /** The models and effort levels last reported to the backend, for the Runtime tab's lists */
@@ -337,6 +345,7 @@ export class AgentRuntime {
           handoff_note: string | null;
           pick_model?: string | null;
           pick_mode?: string | null;
+          cwd?: string | null;
           status: string;
         }>;
       }>(`/agents/${this.agent.id}/sessions`);
@@ -345,6 +354,7 @@ export class AgentRuntime {
           ...row,
           pick_model: row.pick_model ?? null,
           pick_mode: row.pick_mode ?? null,
+          cwd: row.cwd ?? null,
         });
       }
       this.#log(`running (${info?.name ?? "agent"} ${info?.version ?? ""})`);
@@ -506,6 +516,7 @@ export class AgentRuntime {
         settled: { model: null, effort: null, mode: null },
         applying: Promise.resolve(),
         handoff: this.#persisted.get(key)?.handoff_note ?? null,
+        cwd: null,
         turn: null,
         lastTurnId: null,
         idle: null,
@@ -516,18 +527,40 @@ export class AgentRuntime {
     return session;
   }
 
-  /** Opens the ACP session behind a route key: resumes the stored one when it can, else new */
+  /**
+   * Where a session works. One pinned to a group or Work Session with a working directory of its
+   * own opens there; every other session (the hub, DMs, contacts, crons) in the agent's own
+   * folder, which this never changes.
+   */
+  async #cwdFor(session: Session, home: string): Promise<string> {
+    const pinned = pinnedConversation(session.key);
+    if (!pinned) return home;
+    return (await this.#conversation(pinned))?.working_dir ?? home;
+  }
+
+  /**
+   * Opens the ACP session behind a route key, in its folder: resumes the stored one when it was
+   * opened there, else new. One whose conversation has moved to another folder starts fresh there.
+   */
   async #open(session: Session): Promise<string> {
     const connection = this.#connection;
-    const cwd = this.agent.runtime?.cwd;
-    if (!connection || !cwd) throw new Error("The agent isn't running");
+    const home = this.agent.runtime?.cwd;
+    if (!connection || !home) throw new Error("The agent isn't running");
     const meta = this.agent.runtime ? sessionMeta(this.agent.runtime) : undefined;
-    if (session.acpSessionId && session.status !== "closed") return session.acpSessionId;
+    const cwd = await this.#cwdFor(session, home);
+    if (session.acpSessionId && session.status !== "closed") {
+      if (!session.cwd || session.cwd === cwd) return session.acpSessionId;
+      await this.#close(session);
+      await this.#persist(session, "closed");
+      this.#log(`moved ${session.key} to ${cwd}`);
+      this.#note(session, "session", `Moved to ${cwd}: a fresh session there`);
+    }
     session.status = "starting";
     this.#scheduleLive();
 
     const stored = this.#persisted.get(session.key);
-    if (stored?.acp_session_id && this.#init?.agentCapabilities?.loadSession) {
+    const sameFolder = !stored?.cwd || stored.cwd === cwd;
+    if (stored?.acp_session_id && sameFolder && this.#init?.agentCapabilities?.loadSession) {
       try {
         session.loading = true;
         session.acpSessionId = stored.acp_session_id;
@@ -539,6 +572,7 @@ export class AgentRuntime {
           ...(meta ? { _meta: meta } : {}),
         });
         session.loading = false;
+        session.cwd = cwd;
         this.#absorb(session, loaded);
         session.settled.mode = null;
         session.needsPreamble = false;
@@ -560,6 +594,7 @@ export class AgentRuntime {
       ...(meta ? { _meta: meta } : {}),
     });
     session.acpSessionId = created.sessionId;
+    session.cwd = cwd;
     this.#byAcpId.set(created.sessionId, session);
     this.#absorb(session, created);
     // A session opens in the agent's permission mode once; where it goes from there is its own
@@ -694,6 +729,7 @@ export class AgentRuntime {
         model: session.model,
         mode: session.mode,
         handoff_note: session.handoff,
+        cwd: session.cwd,
         // Only when the owner picked: a turn's save must not undo the backend clearing picks
         ...(withPick ? { pick_model: session.pick, pick_mode: session.pickMode } : {}),
       })
@@ -705,6 +741,7 @@ export class AgentRuntime {
       handoff_note: session.handoff,
       pick_model: session.pick,
       pick_mode: session.pickMode,
+      cwd: session.cwd,
     });
   }
 
@@ -908,6 +945,10 @@ export class AgentRuntime {
       memory,
       coordinator: this.agent.runtime?.coordinator ?? false,
       handoff,
+      workingDir:
+        pinnedConversation(session.key) && session.cwd !== this.agent.runtime?.cwd
+          ? (session.cwd ?? undefined)
+          : undefined,
     });
   }
 
@@ -1179,7 +1220,11 @@ export class AgentRuntime {
     if (!conversation) return [];
     const key = routeKeyFor(this.#mode, {
       kind: "message",
-      conversation: { id: conversation.id, kind: conversation.kind },
+      conversation: {
+        id: conversation.id,
+        kind: conversation.kind,
+        working_dir: conversation.working_dir,
+      },
     });
     return [this.#session(key)];
   }
@@ -1303,6 +1348,7 @@ export class AgentRuntime {
           handoff_note: session.handoff,
           pick_model: session.pick,
           pick_mode: session.pickMode,
+          cwd: session.cwd,
         });
         await this.#persist(session, "closed");
         this.#log(`rotated ${session.key}`);

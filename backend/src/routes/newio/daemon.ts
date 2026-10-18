@@ -92,6 +92,8 @@ const sessionSchema = z.object({
   // Left out means unchanged; null clears
   pick_model: z.string().max(200).nullable().optional(),
   pick_mode: z.string().max(200).nullable().optional(),
+  // The folder the session was opened in; left out keeps the one stored
+  cwd: z.string().max(4000).nullable().optional(),
 });
 
 /** The rows behind every agent the connector should know about, with owner and runtime */
@@ -282,14 +284,15 @@ export function daemonRouter({ db, bus, live, activity, daemonToken }: NewioCont
     await db.query(
       `INSERT INTO newio_sessions
          (agent_id, route_key, acp_session_id, kind, status, model, mode, handoff_note, pick_model,
-          pick_mode)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11)
+          pick_mode, cwd)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $13)
        ON CONFLICT (agent_id, route_key) DO UPDATE SET
          acp_session_id = EXCLUDED.acp_session_id, kind = EXCLUDED.kind, status = EXCLUDED.status,
          model = COALESCE(EXCLUDED.model, newio_sessions.model),
          mode = COALESCE(EXCLUDED.mode, newio_sessions.mode),
          pick_model = CASE WHEN $10::boolean THEN EXCLUDED.pick_model ELSE newio_sessions.pick_model END,
          pick_mode = CASE WHEN $12::boolean THEN EXCLUDED.pick_mode ELSE newio_sessions.pick_mode END,
+         cwd = COALESCE(EXCLUDED.cwd, newio_sessions.cwd),
          handoff_note = EXCLUDED.handoff_note, last_activity_at = now()`,
       [
         param(req.params.id),
@@ -304,6 +307,7 @@ export function daemonRouter({ db, bus, live, activity, daemonToken }: NewioCont
         body.pick_model !== undefined,
         body.pick_mode ?? null,
         body.pick_mode !== undefined,
+        body.cwd ?? null,
       ],
     );
     res.json({ ok: true });

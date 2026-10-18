@@ -10,6 +10,8 @@ import { allowlistPermits, type RuleAccount } from "./rules.ts";
  *   shared        the one session of a `shared` agent
  *   hub           a `chat-shared` agent's session for DMs, groups and contact events
  *   ws:<id>       a `chat-shared` spoke for one Work Session
+ *   grp:<id>      a `chat-shared` spoke for one group with a working directory of its own, so
+ *                 the session can open in that folder (other groups share the hub)
  *   conv:<id>     an `isolated` agent's session for one conversation
  *   contacts      an `isolated` agent's session for contact events
  *   cron:<id>     a session for one cron job (`isolated` and `chat-shared`)
@@ -20,6 +22,15 @@ export type SessionKind = "shared" | "hub" | "spoke" | "conversation" | "contact
 export interface RoutedConversation {
   id: string;
   kind: ConversationKind;
+  /** A group with one gets a spoke of its own in chat-shared mode */
+  working_dir?: string | null;
+}
+
+/** The chat-shared spoke serving a conversation, or null when the hub does */
+function spokeKey(conversation: RoutedConversation): string | null {
+  if (conversation.kind === "work_session") return `ws:${conversation.id}`;
+  if (conversation.kind === "group" && conversation.working_dir) return `grp:${conversation.id}`;
+  return null;
 }
 
 export type RoutedEvent =
@@ -33,12 +44,12 @@ export function routeKey(mode: SessionMode, event: RoutedEvent): string {
   if (event.kind === "contact") return mode === "isolated" ? "contacts" : "hub";
   const { conversation } = event;
   if (mode === "isolated") return `conv:${conversation.id}`;
-  return conversation.kind === "work_session" ? `ws:${conversation.id}` : "hub";
+  return spokeKey(conversation) ?? "hub";
 }
 
 export function sessionKind(routeKey: string): SessionKind {
   if (routeKey === "shared" || routeKey === "hub" || routeKey === "contacts") return routeKey;
-  if (routeKey.startsWith("ws:")) return "spoke";
+  if (routeKey.startsWith("ws:") || routeKey.startsWith("grp:")) return "spoke";
   if (routeKey.startsWith("conv:")) return "conversation";
   return "cron";
 }
@@ -46,6 +57,7 @@ export function sessionKind(routeKey: string): SessionKind {
 /** The conversation a route key is pinned to (an isolated conversation or a spoke), if any */
 export function pinnedConversation(routeKey: string): string | null {
   if (routeKey.startsWith("ws:")) return routeKey.slice(3);
+  if (routeKey.startsWith("grp:")) return routeKey.slice(4);
   if (routeKey.startsWith("conv:")) return routeKey.slice(5);
   return null;
 }
@@ -61,14 +73,14 @@ export function ownsConversation(
 ): boolean {
   if (mode === "shared") return routeKey === "shared";
   if (mode === "isolated") return routeKey === `conv:${conversation.id}`;
-  if (conversation.kind === "work_session") return routeKey === `ws:${conversation.id}`;
-  return routeKey === "hub";
+  return routeKey === (spokeKey(conversation) ?? "hub");
 }
 
 /**
  * Where `share_context` from a session goes: isolated sessions hand to any conversation's
- * session, a chat-shared hub to a Work Session's spoke, and every chat-shared spoke back to the
- * hub. Shared mode has nothing to share with. Returns the target route key, or why not.
+ * session, a chat-shared hub to a spoke (a Work Session's, or a group's with its own working
+ * directory), and every chat-shared spoke back to the hub. Shared mode has nothing to share
+ * with. Returns the target route key, or why not.
  */
 export function shareTarget(
   mode: SessionMode,
@@ -84,12 +96,14 @@ export function shareTarget(
     return key === fromKey ? { error: "That is this session" } : { routeKey: key };
   }
   if (fromKey !== "hub") return { routeKey: "hub" };
-  if (!target || target.kind !== "work_session") {
+  const spoke = target ? spokeKey(target) : null;
+  if (!spoke) {
     return {
-      error: "The hub shares context with a Work Session's session: pass its conversationId",
+      error:
+        "The hub shares context with a Work Session's session, or a group's with its own working directory: pass its conversationId",
     };
   }
-  return { routeKey: `ws:${target.id}` };
+  return { routeKey: spoke };
 }
 
 export const NEWIO_TOOLS = [

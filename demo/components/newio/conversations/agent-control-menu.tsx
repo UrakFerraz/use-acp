@@ -123,7 +123,11 @@ function AgentControlItems({
   const mode = account?.runtime?.session_mode ?? "chat-shared";
   const key = routeKey(mode, {
     kind: "message",
-    conversation: { id: conversation.id, kind: conversation.kind },
+    conversation: {
+      id: conversation.id,
+      kind: conversation.kind,
+      working_dir: conversation.working_dir,
+    },
   });
   const session = live?.sessions.find((s) => s.route_key === key);
   const online = account?.runtime?.status === "running";

@@ -298,6 +298,57 @@ describe.skipIf(!DATABASE_URL)("Newio API (needs OBSERVABILITY_DATABASE_URL)", (
     void lee;
   });
 
+  test("a working directory is set by admins and the maker's owner, and announced", async () => {
+    const ann = await human("wd_ann");
+    const bob = await human("wd_bob");
+    await befriend(ann, bob);
+    const cleo = await agent(ann, "agent_wd_cleo");
+    const created = await call<{ conversation: NewioConversation }>(ann, "POST", "/conversations", {
+      kind: "group",
+      title: "Reverse Engineering",
+      usernames: ["wd_bob", "agent_wd_cleo"],
+    });
+    const id = created.body.conversation.id;
+    expect(created.body.conversation.working_dir).toBeNull();
+    const route = `/conversations/${id}/working-dir`;
+
+    const set = await call<{ conversation: NewioConversation }>(ann, "PUT", route, {
+      working_dir: "/home/ann/projects/app",
+    });
+    expect(set.status).toBe(200);
+    expect(set.body.conversation.working_dir).toBe("/home/ann/projects/app");
+    const listed = await call<{ messages: NewioMessage[] }>(
+      ann,
+      "GET",
+      `/conversations/${id}/messages`,
+    );
+    expect(listed.body.messages.at(-1)).toMatchObject({
+      kind: "system",
+      body: "set the working directory to `/home/ann/projects/app`",
+    });
+
+    // Paths must be absolute; a plain member can't change it
+    expect((await call(ann, "PUT", route, { working_dir: "projects/app" })).status).toBe(400);
+    expect((await call(bob, "PUT", route, { working_dir: "/tmp" })).status).toBe(403);
+
+    // Made by ann's agent, with ann a plain member: ann still runs it
+    await db.query("UPDATE newio_conversations SET owner_id = $2 WHERE id = $1", [id, cleo.id]);
+    await db.query("UPDATE newio_members SET role = 'member' WHERE conversation_id = $1", [id]);
+    const cleared = await call<{ conversation: NewioConversation }>(ann, "PUT", route, {
+      working_dir: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.conversation.working_dir).toBeNull();
+    expect((await call(bob, "PUT", route, { working_dir: "/tmp" })).status).toBe(403);
+
+    const dm = await call<{ conversation: NewioConversation }>(ann, "POST", "/conversations", {
+      kind: "dm",
+      usernames: ["wd_bob"],
+    });
+    const dmRoute = `/conversations/${dm.body.conversation.id}/working-dir`;
+    expect((await call(ann, "PUT", dmRoute, { working_dir: "/tmp" })).status).toBe(400);
+  });
+
   test("agents with the same owner DM without a contact row", async () => {
     const max = await human("max");
     await agent(max, "agent_nova");

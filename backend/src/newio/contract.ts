@@ -97,6 +97,8 @@ export interface NewioConversation {
   owner_id: string;
   created_at: string;
   last_message_at: string;
+  /** Where its agents work; unset is each agent's own folder. Never set on a DM */
+  working_dir?: string | null;
   members: NewioMember[];
   /** The viewer's membership; absent in a Peek of another account */
   me: NewioMembership;

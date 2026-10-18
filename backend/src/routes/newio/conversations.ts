@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { Router } from "express";
 import { z } from "zod";
 import type { Queryable } from "../../db.ts";
@@ -18,10 +19,26 @@ import {
   messageAudience,
   requireUsername,
 } from "../../newio/queries.ts";
-import { canAddToGroup, canDm, canJoinWorkSession, isOwnedBy } from "../../newio/rules.ts";
+import {
+  canAddToGroup,
+  canDm,
+  canJoinWorkSession,
+  canSetWorkingDir,
+  isOwnedBy,
+} from "../../newio/rules.ts";
 import { type NewioContext, param } from "./context.ts";
 
 const title = z.string().trim().min(1).max(LIMITS.titleChars);
+
+const workingDirSchema = z.object({
+  working_dir: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .refine((dir) => path.isAbsolute(dir), "Must be an absolute path")
+    .nullable(),
+});
 
 const createSchema = z.object({
   kind: z.enum(["dm", "group", "work_session"]),
@@ -198,6 +215,33 @@ export function conversationsRouter({ db, bus }: NewioContext): Router {
       body.title,
     ]);
     await systemLine(conversation.id, caller, `renamed it to “${body.title}”`);
+    await announce(conversation.id);
+    res.json({ conversation: await loadConversation(db, caller.id, conversation.id) });
+  });
+
+  /** Where the conversation's agents work; null puts each back in its own folder */
+  router.put("/conversations/:id/working-dir", async (req, res) => {
+    const body = workingDirSchema.parse(req.body);
+    const caller = me(res);
+    const { conversation, member } = await requireMember(param(req.params.id), caller.id);
+    if (conversation.kind === "dm") {
+      throw badRequest("dm_working_dir", "A DM has no working directory");
+    }
+    const owner = await accountById(db, conversation.owner_id);
+    if (!canSetWorkingDir(caller, member.role as "admin" | "member", owner)) {
+      throw forbidden("Only an admin, or whoever made it, can set its working directory");
+    }
+    await db.query("UPDATE newio_conversations SET working_dir = $2 WHERE id = $1", [
+      conversation.id,
+      body.working_dir,
+    ]);
+    await systemLine(
+      conversation.id,
+      caller,
+      body.working_dir
+        ? `set the working directory to \`${body.working_dir}\``
+        : "cleared the working directory",
+    );
     await announce(conversation.id);
     res.json({ conversation: await loadConversation(db, caller.id, conversation.id) });
   });

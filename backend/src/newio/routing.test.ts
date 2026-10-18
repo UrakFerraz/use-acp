@@ -15,6 +15,8 @@ import {
 const dm = { id: "d1", kind: "dm" as const };
 const group = { id: "g1", kind: "group" as const };
 const ws = { id: "w1", kind: "work_session" as const };
+// A group pointed at a folder of its own
+const project = { id: "g2", kind: "group" as const, working_dir: "/srv/app" };
 
 describe("routeKey", () => {
   test("shared: one session for everything", () => {
@@ -38,6 +40,18 @@ describe("routeKey", () => {
     expect(routeKey("chat-shared", { kind: "cron", cronId: "c" })).toBe("cron:c");
   });
 
+  test("chat-shared: a group with a working directory gets a spoke of its own", () => {
+    expect(routeKey("chat-shared", { kind: "message", conversation: project })).toBe("grp:g2");
+    // Unset (or empty) leaves it in the hub; a folder on a Work Session keeps its spoke
+    const unset = { ...project, working_dir: null };
+    expect(routeKey("chat-shared", { kind: "message", conversation: unset })).toBe("hub");
+    const wsWithDir = { ...ws, working_dir: "/srv/app" };
+    expect(routeKey("chat-shared", { kind: "message", conversation: wsWithDir })).toBe("ws:w1");
+    // The other modes don't change: isolated was per conversation already, shared has one
+    expect(routeKey("isolated", { kind: "message", conversation: project })).toBe("conv:g2");
+    expect(routeKey("shared", { kind: "message", conversation: project })).toBe("shared");
+  });
+
   test("kinds and pinned conversations", () => {
     expect(["shared", "hub", "ws:x", "conv:x", "contacts", "cron:x"].map(sessionKind)).toEqual([
       "shared",
@@ -48,6 +62,8 @@ describe("routeKey", () => {
       "cron",
     ]);
     expect(pinnedConversation("ws:w1")).toBe("w1");
+    expect(sessionKind("grp:g2")).toBe("spoke");
+    expect(pinnedConversation("grp:g2")).toBe("g2");
     expect(pinnedConversation("conv:d1")).toBe("d1");
     expect(pinnedConversation("hub")).toBeNull();
   });
@@ -72,6 +88,12 @@ describe("ownsConversation", () => {
     expect(ownsConversation("chat-shared", "ws:w1", dm)).toBe(false);
     expect(ownsConversation("chat-shared", "cron:c", dm)).toBe(false);
   });
+
+  test("chat-shared: a group with a working directory is its spoke's, not the hub's", () => {
+    expect(ownsConversation("chat-shared", "grp:g2", project)).toBe(true);
+    expect(ownsConversation("chat-shared", "hub", project)).toBe(false);
+    expect(ownsConversation("chat-shared", "grp:g2", group)).toBe(false);
+  });
 });
 
 describe("shareTarget", () => {
@@ -95,6 +117,11 @@ describe("shareTarget", () => {
     });
     expect(shareTarget("chat-shared", "cron:c", null)).toEqual({ routeKey: "hub" });
   });
+
+  test("chat-shared: the hub briefs a group's own spoke, which hands back to the hub", () => {
+    expect(shareTarget("chat-shared", "hub", project)).toEqual({ routeKey: "grp:g2" });
+    expect(shareTarget("chat-shared", "grp:g2", null)).toEqual({ routeKey: "hub" });
+  });
 });
 
 describe("toolsFor", () => {
@@ -116,6 +143,8 @@ describe("toolsFor", () => {
     const cron = toolsFor("chat-shared", "cron:c");
     expect(has(cron, "send_message")).toBe(false);
     expect(has(cron, "create_group")).toBe(false);
+    // A group's own spoke is a spoke like any other
+    expect(toolsFor("chat-shared", "grp:g2")).toEqual(spoke);
     const hub = toolsFor("chat-shared", "hub");
     expect(has(hub, "create_work_session")).toBe(true);
     expect(has(hub, "send_message")).toBe(true);

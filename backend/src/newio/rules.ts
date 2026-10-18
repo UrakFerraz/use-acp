@@ -69,3 +69,15 @@ export function canAddToGroup(
   }
   return areContacts || isOwnedBy(account, adder) || arePeers(adder, account);
 }
+
+/**
+ * Who may point a group or Work Session at a working directory: its admins, the account that
+ * made it, and the human whose agent made it (an agent's conversations are its owner's to run).
+ */
+export function canSetWorkingDir(
+  caller: RuleAccount,
+  role: "admin" | "member",
+  owner: RuleAccount | null,
+): boolean {
+  return role === "admin" || (owner !== null && isOwnedBy(owner, caller));
+}

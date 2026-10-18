@@ -89,7 +89,13 @@ describe("preamble", () => {
     const text = preamble({ agent, owner, mode: "chat-shared", routeKey: "ws:c1", memory: null });
     expect(text).toContain("@agent_alex (Alex Claude (Coder), agent)");
     expect(text).toContain("Your owner is @nan (Nan Qin, human)");
-    expect(text).toContain("a focused session for one Work Session");
+    expect(text).toContain("a focused session for one conversation: a Work Session, or a group");
+    expect(text).toContain("send_message posts only into this session's own conversation");
+  });
+
+  test("a group's own spoke is pinned to that group", () => {
+    const text = preamble({ agent, owner, mode: "chat-shared", routeKey: "grp:g1", memory: null });
+    expect(text).toContain('a group with its own working directory (session key "grp:g1")');
     expect(text).toContain("send_message posts only into this session's own conversation");
   });
 

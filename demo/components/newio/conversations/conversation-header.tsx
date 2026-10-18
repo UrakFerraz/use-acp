@@ -1,4 +1,15 @@
-import { ArrowLeftRight, Bell, BellOff, Check, Pencil, Pin, PinOff, Users, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Bell,
+  BellOff,
+  Check,
+  FolderOpen,
+  Pencil,
+  Pin,
+  PinOff,
+  Users,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import {
   DropdownMenu,
@@ -7,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { conversationTitle, isStale } from "@/lib/newio/conversation";
 import { cn } from "@/lib/utils";
+import { displayFolder } from "@/lib/workspace-folder";
 import type { NewioConversation, NewioMember } from "../../../../backend/src/newio/contract.ts";
 import { NewioAvatar } from "../newio-avatar";
 import { useNewioClient, useNewioMode } from "../newio-context";
@@ -122,9 +134,22 @@ export function ConversationHeader({
             )}
         </div>
         {conversation.kind !== "dm" && (
-          <p className="text-xs text-muted-foreground">
-            {conversation.members.length} members
-            {isStale(conversation) && " · stale: no messages for 14 days"}
+          <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <span className="shrink-0">{conversation.members.length} members</span>
+            {conversation.working_dir && (
+              <span
+                className="flex min-w-0 items-center gap-1"
+                title={`Its agents work in ${conversation.working_dir}`}
+              >
+                · <FolderOpen className="size-3 shrink-0" />
+                <span className="truncate font-mono">
+                  {displayFolder(conversation.working_dir)}
+                </span>
+              </span>
+            )}
+            {isStale(conversation) && (
+              <span className="shrink-0">· stale: no messages for 14 days</span>
+            )}
           </p>
         )}
       </div>

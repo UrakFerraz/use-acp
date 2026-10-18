@@ -129,6 +129,12 @@ export function createNewioClient(accountId: string, options: NewioClientOptions
         method: "PATCH",
         json: { title },
       }),
+    /** Where its agents work; null puts each back in its own folder */
+    setWorkingDir: (id: string, workingDir: string | null) =>
+      call<{ conversation: NewioConversation }>(`/conversations/${enc(id)}/working-dir`, {
+        method: "PUT",
+        json: { working_dir: workingDir },
+      }),
     addMembers: (id: string, usernames: string[]) =>
       call<{ conversation: NewioConversation }>(`/conversations/${enc(id)}/members`, {
         method: "POST",
