@@ -144,6 +144,42 @@ Not done: the running backend on :3010 needs a restart to serve `/api/kanban` an
 
 **Done when:** you can create, edit, drag, reorder and delete cards, and the board survives a reload. You review the look against the template.
 
+### Stage 2 — what was built
+
+Status: done. Its parts:
+
+| Part | Where |
+|---|---|
+| View | `demo/components/kanban/kanban-view.tsx`. Sidebar entry "Kanban"; `DemoView` gains `"kanban"`; `acp-demo.tsx` renders it when the hash is `#/kanban…` |
+| Routes | `#/kanban` and `#/kanban/<cardId>`, in `demo/lib/kanban/route.ts` and `demo/hooks/use-kanban-route.ts`, the same pattern as the factory's |
+| Data | `demo/lib/kanban/api.ts` is the REST client, and refusals carry the backend's code and message. `demo/hooks/use-kanban-board.ts` polls every 2s |
+| Board helpers | Grouping, `positionAt` (midpoint of the neighbours), filters, the run badge and due dates, in `demo/lib/kanban/board.ts` |
+| Components | `kanban-board.tsx` (dnd-kit `DndContext`, `closestCorners`, pointer and keyboard sensors, `DragOverlay`), `kanban-column.tsx`, `kanban-card.tsx`, `card-dialog.tsx`, `card-sheet.tsx`, `kanban-toolbar.tsx` |
+
+How it behaves:
+- **Polling and moves.** The board polls every 2s. A poll is dropped if it lands while a write is in flight or a drag is going, so the board doesn't flash back to the old state. A move shows on screen at once and rolls back with a toast if the backend refuses it.
+- **Dialog and the folder field.** The dialog is not a `<form>`. Enter in the folder field applies the folder, and with a form it would also submit the card with the previous folder. Enter in the title field submits.
+- **Card face.** Shows the priority badge, run badge, title, a two-line description, labels, and the error when the card failed. Its footer has the folder, the ADW (override or chosen) and the due date, red when overdue.
+- **Run badge.** A `pending` card reads "Waiting for worker", or "Queued: folder busy" when another card holds its folder.
+- **Sheet.** Shows the fields, the ADW and the chooser's reason, the roster and the activity timeline. Its actions are Edit, Retry (failed or cancelled), Open run (`#/factory/<adwRunId>`, once a run exists) and Delete. Delete asks for confirmation and is disabled while a worker holds the card.
+- **Not yet:** the agent avatar stack, which comes in Stage 3 once a run has agents.
+- **Toolbar.** Has search, plus priority, run-state and folder filters; the folder filter shows only when there are 2 or more folders. Counts read `shown/total` while filtering.
+- **Dependencies.** `@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0 and `@dnd-kit/utilities` 3.2.2 are root `devDependencies`.
+
+Checks:
+- 19 unit tests in `demo/lib/kanban`: route, board helpers, and the ADW list sync.
+- `tsc -p demo` shows only its 2 errors from before. `pnpm lint:ci` is clean.
+- Root vitest: the only failures are flaky ones that also fail without these changes, in `newio-connector/engine-usage`, `examples/langchain-memory` and, under load, `software-factory-acp/permissions`, which passes on its own.
+- **Browser.** A headless Chrome script against the running Vite dev server and backend:
+  - seeds 3 cards, then creates one through the dialog, folder picked by typing and Enter
+  - drags a card to In Progress: the backend has it `in_progress/pending`
+  - reorders within Backlog
+  - reloads: columns, order and the badge persist
+  - clicks a card: the sheet opens at `#/kanban/<id>`
+  - searches: a single card left
+
+  It passed 6 of 7 runs, with no console errors. The one failure had the card shown in In Progress, while the backend still had it in Backlog 800ms after the drop. That wasn't reproduced, and with network logging moves go out about 45ms after the drop and answer in 50–180ms. The test cards are deleted afterwards.
+
 ## Stage 3 — Worker runs the factory with an explicit ADW
 
 1. **Daemon.** `demo/kanban-worker/` contains `cli.ts`, `worker.ts`, `factory-client.ts` and `config.ts`. Add the `kanban:worker` script to the root `package.json`.

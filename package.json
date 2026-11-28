@@ -42,6 +42,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.9",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "@langchain/classic": "^1.0.46",
     "@langchain/core": "^1.2.9",
     "@langchain/langgraph": "^1.4.14",

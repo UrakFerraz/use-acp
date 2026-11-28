@@ -13,6 +13,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { AuthDialog } from "@/components/auth-dialog";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatHeader } from "@/components/chat-header";
+import { KanbanView } from "@/components/kanban/kanban-view";
 import { NewioView } from "@/components/newio/newio-view";
 import { ObservabilityPage } from "@/components/observability/observability-page";
 import { PermissionRequest } from "@/components/permission-request";
@@ -60,6 +61,7 @@ import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
 import { NotificationTimeline } from "./components/timeline-components.js";
 import { useFactoryRoute } from "./hooks/use-factory-route.js";
+import { useKanbanRoute } from "./hooks/use-kanban-route.js";
 import { useNewioRoute } from "./hooks/use-newio-route.js";
 import { useSessionHistory } from "./hooks/use-session-history.js";
 import {
@@ -174,27 +176,58 @@ function AcpDemo() {
   } = useFactoryRoute();
   // Newio (the agent-native messaging port, demo/NEWIO-PLAN.md) routes by hash too (#/newio/...)
   const { route: newioRoute, navigate: navigateNewio, clear: clearNewioRoute } = useNewioRoute();
-  const [otherView, setOtherView] = useState<Exclude<DemoView, "software-factory" | "newio">>(
-    remembered.view ?? "chat",
-  );
-  const activeView: DemoView = factoryRoute ? "software-factory" : newioRoute ? "newio" : otherView;
+  // The kanban (demo/KANBAN-PLAN.md) as well (#/kanban/...), so an open card is a link
+  const {
+    route: kanbanRoute,
+    navigate: navigateKanban,
+    clear: clearKanbanRoute,
+  } = useKanbanRoute();
+  const [otherView, setOtherView] = useState<
+    Exclude<DemoView, "software-factory" | "kanban" | "newio">
+  >(remembered.view ?? "chat");
+  const activeView: DemoView = factoryRoute
+    ? "software-factory"
+    : kanbanRoute
+      ? "kanban"
+      : newioRoute
+        ? "newio"
+        : otherView;
   const setActiveView = useCallback(
     (view: DemoView) => {
       if (view === "software-factory") {
         clearNewioRoute();
+        clearKanbanRoute();
         if (!factoryRoute) navigateFactory({ page: "runs" });
+        return;
+      }
+      if (view === "kanban") {
+        clearFactoryRoute();
+        clearNewioRoute();
+        if (!kanbanRoute) navigateKanban({ page: "board", cardId: null });
         return;
       }
       if (view === "newio") {
         clearFactoryRoute();
+        clearKanbanRoute();
         if (!newioRoute) navigateNewio({ page: "conversations", conversationId: null });
         return;
       }
       clearFactoryRoute();
+      clearKanbanRoute();
       clearNewioRoute();
       setOtherView(view);
     },
-    [factoryRoute, navigateFactory, clearFactoryRoute, newioRoute, navigateNewio, clearNewioRoute],
+    [
+      factoryRoute,
+      navigateFactory,
+      clearFactoryRoute,
+      kanbanRoute,
+      navigateKanban,
+      clearKanbanRoute,
+      newioRoute,
+      navigateNewio,
+      clearNewioRoute,
+    ],
   );
   // Sessions only live inside the agent process behind the current connection
   // (a bridge without a client id, such as stdio-to-ws, spawns a fresh process per WebSocket), so track which ones each knows.
@@ -1156,6 +1189,12 @@ function AcpDemo() {
           <NewioView
             route={newioRoute ?? { page: "conversations", conversationId: null }}
             onNavigate={navigateNewio}
+          />
+        ) : activeView === "kanban" ? (
+          <KanbanView
+            route={kanbanRoute ?? { page: "board", cardId: null }}
+            onNavigate={navigateKanban}
+            onBackToChat={() => setActiveView("chat")}
           />
         ) : activeView === "software-factory" ? (
           <SoftwareFactoryView

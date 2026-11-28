@@ -8,6 +8,7 @@ import {
   MessagesSquare,
   MoreHorizontal,
   Plus,
+  SquareKanban,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -277,6 +278,15 @@ export function AppSidebar({
               >
                 <Factory className="size-4" />
                 <span>Software Factory</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                isActive={activeView === "kanban"}
+                onClick={() => onViewChange("kanban")}
+              >
+                <SquareKanban className="size-4" />
+                <span>Kanban</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
