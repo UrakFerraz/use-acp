@@ -5,6 +5,7 @@ import { eventsRouter } from "./routes/events.ts";
 import { factoryRouter } from "./routes/factory.ts";
 import { fsRouter } from "./routes/fs.ts";
 import { healthRouter } from "./routes/health.ts";
+import { kanbanRouter } from "./routes/kanban.ts";
 import { type NewioOptions, newioRouter } from "./routes/newio/index.ts";
 import { observabilityRouter } from "./routes/observability.ts";
 
@@ -20,6 +21,7 @@ export function createApp(db: Queryable, options: { newio?: NewioOptions } = {})
   api.use(observabilityRouter(db));
   api.use(factoryRouter(db));
   api.use(fsRouter());
+  api.use(kanbanRouter(db));
   api.use(newioRouter(db, options.newio));
   app.use("/api", api);
 

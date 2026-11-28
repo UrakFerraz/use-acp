@@ -1,0 +1,275 @@
+import { describe, expect, test } from "vitest";
+import type { KanbanCard } from "./contract.ts";
+import {
+  checkDelete,
+  checkEdit,
+  KanbanError,
+  moveTransition,
+  retryTransition,
+  workerTransition,
+} from "./rules.ts";
+
+const NOW = "2026-11-28T12:00:00.000Z";
+
+function card(overrides: Partial<KanbanCard> = {}): KanbanCard {
+  return {
+    id: "c1",
+    title: "Add dark mode",
+    description: "",
+    priority: "medium",
+    due_date: null,
+    labels: [],
+    folder: "/repo",
+    column_id: "backlog",
+    position: 1,
+    adw_override: null,
+    config_id: "claude",
+    run_state: "idle",
+    chosen_adw: null,
+    choice_reason: null,
+    acp_session_id: null,
+    adw_run_id: null,
+    error: null,
+    claimed_by: null,
+    claimed_at: null,
+    requested_at: null,
+    retry_at: null,
+    started_at: null,
+    finished_at: null,
+    created_at: NOW,
+    updated_at: NOW,
+    ...overrides,
+  };
+}
+
+const code = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof KanbanError) return error.code;
+    throw error;
+  }
+  return null;
+};
+
+describe("moveTransition", () => {
+  test("into In Progress requests a fresh run", () => {
+    const { patch, activity } = moveTransition(
+      card({ run_state: "failed", error: "boom", chosen_adw: "plan", adw_run_id: "r1" }),
+      "in_progress",
+      NOW,
+    );
+    expect(patch).toMatchObject({
+      run_state: "pending",
+      requested_at: NOW,
+      error: null,
+      chosen_adw: null,
+      adw_run_id: null,
+    });
+    expect(activity.map(([kind]) => kind)).toEqual(["move", "run"]);
+  });
+
+  test("a rerun from Review starts over", () => {
+    const { patch } = moveTransition(
+      card({ column_id: "review", run_state: "succeeded" }),
+      "in_progress",
+      NOW,
+    );
+    expect(patch.run_state).toBe("pending");
+  });
+
+  test("back into In Progress while still cancelling is refused", () => {
+    expect(
+      code(() =>
+        moveTransition(card({ column_id: "backlog", run_state: "cancelling" }), "in_progress", NOW),
+      ),
+    ).toBe("still_cancelling");
+  });
+
+  test("out of In Progress before the worker took it withdraws the request", () => {
+    for (const run_state of ["pending", "queued"] as const) {
+      const { patch } = moveTransition(
+        card({ column_id: "in_progress", run_state }),
+        "backlog",
+        NOW,
+      );
+      expect(patch).toMatchObject({ run_state: "idle", requested_at: null, retry_at: null });
+    }
+  });
+
+  test("out of In Progress while choosing or running asks to cancel", () => {
+    for (const run_state of ["choosing", "running"] as const) {
+      const { patch } = moveTransition(card({ column_id: "in_progress", run_state }), "done", NOW);
+      expect(patch).toEqual({ run_state: "cancelling" });
+    }
+  });
+
+  test("other moves leave the run alone", () => {
+    expect(
+      moveTransition(card({ column_id: "review", run_state: "succeeded" }), "done", NOW).patch,
+    ).toEqual({});
+    expect(
+      moveTransition(card({ column_id: "in_progress", run_state: "failed" }), "backlog", NOW).patch,
+    ).toEqual({});
+  });
+
+  test("a reorder within a column logs nothing", () => {
+    expect(moveTransition(card(), "backlog", NOW)).toEqual({ patch: {}, activity: [] });
+  });
+});
+
+describe("retryTransition", () => {
+  test("puts a failed card back in In Progress", () => {
+    const { patch } = retryTransition(card({ column_id: "backlog", run_state: "failed" }), NOW);
+    expect(patch).toMatchObject({
+      run_state: "pending",
+      column_id: "in_progress",
+      position: "end",
+    });
+  });
+
+  test("keeps the column of a card already in In Progress", () => {
+    const { patch } = retryTransition(
+      card({ column_id: "in_progress", run_state: "cancelled" }),
+      NOW,
+    );
+    expect(patch.column_id).toBeUndefined();
+  });
+
+  test("refuses anything not failed or cancelled", () => {
+    expect(code(() => retryTransition(card({ run_state: "running" }), NOW))).toBe("not_retryable");
+  });
+});
+
+describe("checkEdit and checkDelete", () => {
+  test("the ADW override is Backlog-only", () => {
+    expect(
+      code(() => checkEdit(card({ column_id: "in_progress" }), { adw_override: "plan" })),
+    ).toBe("override_backlog_only");
+    expect(code(() => checkEdit(card(), { adw_override: "plan" }))).toBeNull();
+    // resending the same value is not a change
+    expect(
+      code(() =>
+        checkEdit(card({ column_id: "review", adw_override: "plan" }), { adw_override: "plan" }),
+      ),
+    ).toBeNull();
+  });
+
+  test("the folder is fixed while a run is active", () => {
+    expect(code(() => checkEdit(card({ run_state: "queued" }), { folder: "/other" }))).toBe(
+      "run_active",
+    );
+    expect(code(() => checkEdit(card({ run_state: "failed" }), { folder: "/other" }))).toBeNull();
+  });
+
+  test("a held card can't be deleted", () => {
+    for (const run_state of ["choosing", "running", "cancelling"] as const) {
+      expect(code(() => checkDelete(card({ run_state })))).toBe("run_active");
+    }
+    expect(code(() => checkDelete(card({ run_state: "pending" })))).toBeNull();
+  });
+});
+
+describe("workerTransition", () => {
+  const held = (overrides: Partial<KanbanCard> = {}) =>
+    card({ column_id: "in_progress", run_state: "choosing", claimed_by: "w1", ...overrides });
+
+  test("only the claiming worker may report", () => {
+    expect(
+      code(() => workerTransition(held(), { worker_id: "w2", run_state: "running" }, NOW)),
+    ).toBe("not_claimed");
+  });
+
+  test("a card the worker no longer holds takes no reports", () => {
+    expect(
+      code(() =>
+        workerTransition(
+          held({ run_state: "failed" }),
+          { worker_id: "w1", run_state: "running" },
+          NOW,
+        ),
+      ),
+    ).toBe("not_held");
+  });
+
+  test("running records the choice and start", () => {
+    const { patch, activity } = workerTransition(
+      held(),
+      {
+        worker_id: "w1",
+        run_state: "running",
+        chosen_adw: "plan_build_test",
+        choice_reason: "code change with tests",
+        acp_session_id: "s1",
+        adw_run_id: "ab12cd34",
+      },
+      NOW,
+    );
+    expect(patch).toMatchObject({
+      run_state: "running",
+      chosen_adw: "plan_build_test",
+      acp_session_id: "s1",
+      adw_run_id: "ab12cd34",
+      started_at: NOW,
+    });
+    expect(activity.map(([kind]) => kind)).toEqual(["adw", "run"]);
+  });
+
+  test("success moves the card to Review", () => {
+    const { patch } = workerTransition(
+      held({ run_state: "running" }),
+      { worker_id: "w1", run_state: "succeeded" },
+      NOW,
+    );
+    expect(patch).toMatchObject({
+      run_state: "succeeded",
+      finished_at: NOW,
+      column_id: "review",
+      position: "end",
+    });
+  });
+
+  test("success after the card was moved away leaves it where it is", () => {
+    const { patch } = workerTransition(
+      held({ run_state: "cancelling", column_id: "backlog" }),
+      { worker_id: "w1", run_state: "succeeded" },
+      NOW,
+    );
+    expect(patch.run_state).toBe("succeeded");
+    expect(patch.column_id).toBeUndefined();
+  });
+
+  test("queued releases the card until its retry time", () => {
+    const { patch } = workerTransition(
+      held(),
+      { worker_id: "w1", run_state: "queued", retry_after_ms: 60_000 },
+      NOW,
+    );
+    expect(patch).toMatchObject({
+      run_state: "queued",
+      claimed_by: null,
+      retry_at: "2026-11-28T12:01:00.000Z",
+    });
+  });
+
+  test("while cancelling, running stays cancelling and queued ends cancelled", () => {
+    const cancelling = held({ run_state: "cancelling" });
+    expect(
+      workerTransition(cancelling, { worker_id: "w1", run_state: "running", adw_run_id: "r" }, NOW)
+        .patch,
+    ).toEqual({ adw_run_id: "r" });
+    expect(
+      workerTransition(cancelling, { worker_id: "w1", run_state: "queued" }, NOW).patch.run_state,
+    ).toBe("cancelled");
+  });
+
+  test("failure keeps the card in In Progress with its error", () => {
+    const { patch } = workerTransition(
+      held({ run_state: "running" }),
+      { worker_id: "w1", run_state: "failed", error: "tests red after 3 rounds" },
+      NOW,
+    );
+    expect(patch).toMatchObject({ run_state: "failed", error: "tests red after 3 rounds" });
+    expect(patch.column_id).toBeUndefined();
+  });
+});

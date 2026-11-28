@@ -11,5 +11,10 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // Every database test file migrates a schema of its own, and migrations queue on one advisory
+    // lock (db/migrate.ts), so with the files running in parallel a setup can wait well past
+    // vitest's 10s default
+    hookTimeout: 60_000,
+    testTimeout: 30_000,
   },
 });

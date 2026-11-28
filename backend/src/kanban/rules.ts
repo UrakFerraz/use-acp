@@ -1,0 +1,236 @@
+import {
+  ACTIVE_RUN_STATES,
+  type KanbanCard,
+  type KanbanColumn,
+  type RunState,
+  type WorkerStateBody,
+} from "./contract.ts";
+
+/** A refusal the caller can act on: its status and code go out as-is */
+export class KanbanError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "KanbanError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export const notFound = (message: string) => new KanbanError(404, "not_found", message);
+export const conflict = (code: string, message: string) => new KanbanError(409, code, message);
+
+/** Columns a transition may write, beyond column_id/position which the caller sets */
+export type CardPatch = Partial<
+  Pick<
+    KanbanCard,
+    | "run_state"
+    | "chosen_adw"
+    | "choice_reason"
+    | "acp_session_id"
+    | "adw_run_id"
+    | "error"
+    | "claimed_by"
+    | "claimed_at"
+    | "requested_at"
+    | "retry_at"
+    | "started_at"
+    | "finished_at"
+  >
+> & {
+  column_id?: KanbanColumn;
+  /** A position in the column, or "end": after its last card */
+  position?: number | "end";
+};
+
+export interface Transition {
+  patch: CardPatch;
+  /** activity log lines, as [kind, text] */
+  activity: Array<[string, string]>;
+}
+
+export const COLUMN_NAMES: Record<KanbanColumn, string> = {
+  backlog: "Backlog",
+  in_progress: "In Progress",
+  review: "Review",
+  done: "Done",
+};
+
+const isActive = (state: RunState) => ACTIVE_RUN_STATES.includes(state);
+
+/** Everything a fresh run starts without */
+function freshRun(now: string): CardPatch {
+  return {
+    run_state: "pending",
+    chosen_adw: null,
+    choice_reason: null,
+    acp_session_id: null,
+    adw_run_id: null,
+    error: null,
+    claimed_by: null,
+    claimed_at: null,
+    requested_at: now,
+    retry_at: null,
+    started_at: null,
+    finished_at: null,
+  };
+}
+
+/**
+ * What moving a card to `to` does to its run:
+ *  - into In Progress: a new run is requested (pending), whatever the last one did;
+ *  - out of In Progress before the worker took it (pending, queued): the request is dropped;
+ *  - out of In Progress while choosing or running: the worker is asked to cancel;
+ *  - every other move (Review → Done, Done → Backlog, ...) only moves the card.
+ */
+export function moveTransition(card: KanbanCard, to: KanbanColumn, now: string): Transition {
+  const from = card.column_id;
+  if (from === to) return { patch: {}, activity: [] };
+  const moved: [string, string] = [
+    "move",
+    `moved from ${COLUMN_NAMES[from]} to ${COLUMN_NAMES[to]}`,
+  ];
+
+  if (to === "in_progress") {
+    if (card.run_state === "cancelling") {
+      throw conflict("still_cancelling", "This card's last run is still being cancelled");
+    }
+    if (isActive(card.run_state)) return { patch: {}, activity: [moved] };
+    return { patch: freshRun(now), activity: [moved, ["run", "run requested"]] };
+  }
+
+  if (card.run_state === "pending" || card.run_state === "queued") {
+    return {
+      patch: { run_state: "idle", requested_at: null, retry_at: null },
+      activity: [moved, ["run", "run request withdrawn"]],
+    };
+  }
+  if (card.run_state === "choosing" || card.run_state === "running") {
+    return {
+      patch: { run_state: "cancelling" },
+      activity: [moved, ["run", "cancelling the run"]],
+    };
+  }
+  return { patch: {}, activity: [moved] };
+}
+
+/** Retry: a failed or cancelled card goes back to In Progress with a fresh run request */
+export function retryTransition(card: KanbanCard, now: string): Transition {
+  if (card.run_state !== "failed" && card.run_state !== "cancelled") {
+    throw conflict("not_retryable", `A ${card.run_state} card can't be retried`);
+  }
+  const patch = freshRun(now);
+  const activity: Array<[string, string]> = [["run", "retry requested"]];
+  if (card.column_id !== "in_progress") {
+    patch.column_id = "in_progress";
+    patch.position = "end";
+    activity.unshift([
+      "move",
+      `moved from ${COLUMN_NAMES[card.column_id]} to ${COLUMN_NAMES.in_progress}`,
+    ]);
+  }
+  return { patch, activity };
+}
+
+/** Edits a card refuses: its folder while a run holds it, its ADW override outside Backlog */
+export function checkEdit(card: KanbanCard, fields: { folder?: unknown; adw_override?: unknown }) {
+  if (fields.folder !== undefined && fields.folder !== card.folder && isActive(card.run_state)) {
+    throw conflict("run_active", "The folder can't change while the card has a run");
+  }
+  if (
+    fields.adw_override !== undefined &&
+    fields.adw_override !== card.adw_override &&
+    card.column_id !== "backlog"
+  ) {
+    throw conflict("override_backlog_only", "The ADW override can only be set in Backlog");
+  }
+}
+
+export function checkDelete(card: KanbanCard) {
+  if (
+    card.run_state === "choosing" ||
+    card.run_state === "running" ||
+    card.run_state === "cancelling"
+  ) {
+    throw conflict("run_active", "Cancel the run (move the card out of In Progress) first");
+  }
+}
+
+const WORKER_HELD: readonly RunState[] = ["choosing", "running", "cancelling"];
+
+/**
+ * What a worker's report does. Only the worker that claimed the card may report, and only while
+ * the card is choosing, running or cancelling. While cancelling, `running` keeps the card
+ * cancelling (it only records the session), and `queued` ends it as cancelled: nobody wants it
+ * any more.
+ */
+export function workerTransition(card: KanbanCard, body: WorkerStateBody, now: string): Transition {
+  if (card.claimed_by !== body.worker_id) {
+    throw conflict("not_claimed", "This card isn't claimed by that worker");
+  }
+  if (!WORKER_HELD.includes(card.run_state)) {
+    throw conflict("not_held", `A ${card.run_state} card takes no worker reports`);
+  }
+
+  const patch: CardPatch = {};
+  const activity: Array<[string, string]> = [];
+  if (body.chosen_adw !== undefined && body.chosen_adw !== card.chosen_adw) {
+    patch.chosen_adw = body.chosen_adw;
+    activity.push([
+      "adw",
+      `ADW ${body.chosen_adw}${body.choice_reason ? `: ${body.choice_reason}` : ""}`,
+    ]);
+  }
+  if (body.choice_reason !== undefined) patch.choice_reason = body.choice_reason;
+  if (body.acp_session_id !== undefined) patch.acp_session_id = body.acp_session_id;
+  if (body.adw_run_id !== undefined) patch.adw_run_id = body.adw_run_id;
+
+  const cancelling = card.run_state === "cancelling";
+  switch (body.run_state) {
+    case "running":
+      if (!cancelling) {
+        patch.run_state = "running";
+        if (card.run_state !== "running") {
+          patch.started_at = now;
+          activity.push([
+            "run",
+            body.adw_run_id ? `run ${body.adw_run_id} started` : "run started",
+          ]);
+        }
+      }
+      break;
+    case "queued":
+      if (cancelling) {
+        Object.assign(patch, { run_state: "cancelled", finished_at: now });
+        activity.push(["run", "run cancelled before it started"]);
+      } else {
+        Object.assign(patch, {
+          run_state: "queued",
+          claimed_by: null,
+          claimed_at: null,
+          retry_at: new Date(Date.parse(now) + (body.retry_after_ms ?? 30_000)).toISOString(),
+        });
+        activity.push(["run", `folder busy, queued${body.error ? `: ${body.error}` : ""}`]);
+      }
+      break;
+    case "succeeded":
+      Object.assign(patch, { run_state: "succeeded", finished_at: now, error: null });
+      activity.push(["run", "run succeeded"]);
+      if (card.column_id === "in_progress") {
+        patch.column_id = "review";
+        patch.position = "end";
+        activity.push(["move", `moved from ${COLUMN_NAMES.in_progress} to ${COLUMN_NAMES.review}`]);
+      }
+      break;
+    case "failed":
+      Object.assign(patch, { run_state: "failed", finished_at: now, error: body.error ?? null });
+      activity.push(["run", `run failed${body.error ? `: ${body.error}` : ""}`]);
+      break;
+    case "cancelled":
+      Object.assign(patch, { run_state: "cancelled", finished_at: now });
+      activity.push(["run", "run cancelled"]);
+      break;
+  }
+  return { patch, activity };
+}
