@@ -3,7 +3,9 @@ import {
   ChevronDown,
   ExternalLink,
   FolderOpen,
+  GitCommitHorizontal,
   Pencil,
+  Play,
   RotateCcw,
   Trash2,
   Workflow,
@@ -38,14 +40,15 @@ import {
 } from "@/components/ui/sheet";
 import { factoryHash } from "@/lib/factory-route";
 import { getKanbanClient } from "@/lib/kanban/api";
-import { COLUMN_TITLES, dueLabel, type RunBadge } from "@/lib/kanban/board";
+import { COLUMN_TITLES, dueLabel } from "@/lib/kanban/board";
+import type { CardView } from "@/lib/kanban/progress";
 import type {
   KanbanActivity,
   KanbanAdwId,
   KanbanCard,
 } from "../../../backend/src/kanban/contract.ts";
 import { ADWS, adwById, CONFIG_PRESETS } from "../../software-factory-acp/adw-catalog.ts";
-import { PriorityBadge, RunStateBadge } from "./kanban-card";
+import { PriorityBadge, RunProgressBar, RunStateBadge } from "./kanban-card";
 
 const HELD = ["choosing", "running", "cancelling"];
 
@@ -64,19 +67,22 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
  */
 export function CardSheet({
   card,
-  badge,
+  view,
   onClose,
   onEdit,
   onRetry,
   onDelete,
+  onRerun,
 }: {
   card: KanbanCard | null;
-  badge: RunBadge | null;
+  view: CardView | null;
   onClose: () => void;
   onEdit: (card: KanbanCard) => void;
   /** With an ADW: retry with it, and keep it as the card's override */
   onRetry: (card: KanbanCard, adw?: KanbanAdwId) => Promise<void>;
   onDelete: (card: KanbanCard) => Promise<void>;
+  /** Review or Done: run the card again (back to In Progress, a fresh run) */
+  onRerun: (card: KanbanCard) => Promise<void>;
 }) {
   const [activity, setActivity] = useState<KanbanActivity[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -111,7 +117,7 @@ export function CardSheet({
               <div className="flex flex-wrap items-center gap-1.5 pr-8">
                 <Badge variant="outline">{COLUMN_TITLES[card.column_id]}</Badge>
                 <PriorityBadge priority={card.priority} />
-                {badge && <RunStateBadge badge={badge} />}
+                {view?.badge && <RunStateBadge badge={view.badge} />}
               </div>
               <SheetTitle className="text-base leading-snug">{card.title}</SheetTitle>
               <SheetDescription className="sr-only">Task details and activity</SheetDescription>
@@ -175,16 +181,22 @@ export function CardSheet({
                     </a>
                   </Button>
                 )}
+                {(card.column_id === "review" || card.column_id === "done") && (
+                  <Button size="sm" variant="outline" onClick={() => void onRerun(card)}>
+                    <Play />
+                    Run again
+                  </Button>
+                )}
                 <Button
-                  size="sm"
+                  size="icon"
                   variant="ghost"
-                  className="ml-auto text-destructive hover:text-destructive"
+                  className="ml-auto size-8 text-destructive hover:text-destructive"
                   disabled={HELD.includes(card.run_state)}
-                  title={HELD.includes(card.run_state) ? "Cancel the run first" : undefined}
+                  title={HELD.includes(card.run_state) ? "Cancel the run first" : "Delete"}
+                  aria-label="Delete"
                   onClick={() => setConfirmDelete(true)}
                 >
                   <Trash2 />
-                  Delete
                 </Button>
               </div>
             </SheetHeader>
@@ -244,6 +256,38 @@ export function CardSheet({
                   </Field>
                 )}
               </div>
+
+              {(view?.progress || (view?.commits && view.commits.length > 0)) && (
+                <Field label="Run">
+                  <div className="space-y-2">
+                    {view?.progress && <RunProgressBar progress={view.progress} />}
+                    {view?.commits && view.commits.length > 0 && (
+                      <ul className="space-y-1">
+                        {view.commits.map((commit) => (
+                          <li key={commit.sha} className="flex items-start gap-1.5 text-xs">
+                            <GitCommitHorizontal
+                              className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                              aria-hidden
+                            />
+                            <span className="font-mono">{commit.sha}</span>
+                            <span className="text-muted-foreground">{commit.message}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {view?.commits && view.commits.length === 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        {adw &&
+                        !adw.plannedPhases.some(
+                          (phase) => phase.owner === "git" && phase.name.startsWith("commit"),
+                        )
+                          ? `${adw.name} doesn't commit: its changes are left uncommitted in the folder.`
+                          : "No commits from this run."}
+                      </p>
+                    )}
+                  </div>
+                </Field>
+              )}
 
               <Field label="Activity">
                 {activity.length === 0 ? (

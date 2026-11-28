@@ -12,7 +12,8 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useMemo, useState } from "react";
-import { groupByColumn, positionAt, type RunBadge } from "@/lib/kanban/board";
+import { groupByColumn, positionAt } from "@/lib/kanban/board";
+import type { CardView } from "@/lib/kanban/progress";
 import {
   type KanbanCard as Card,
   type KanbanColumn as Column,
@@ -44,7 +45,7 @@ function columnOf(items: Items, id: string): Column | undefined {
 export function KanbanBoard({
   cards,
   visible,
-  badgeFor,
+  viewFor,
   onOpen,
   onAdd,
   onMove,
@@ -54,7 +55,7 @@ export function KanbanBoard({
   cards: Card[];
   /** The cards that pass the filters */
   visible: Card[];
-  badgeFor: (card: Card) => RunBadge | null;
+  viewFor: (card: Card) => CardView;
   onOpen: (id: string) => void;
   onAdd: () => void;
   onMove: (id: string, column: Column, position: number) => void;
@@ -151,7 +152,7 @@ export function KanbanBoard({
             cards={items[column].map((id) => byId.get(id)).filter((card): card is Card => !!card)}
             total={totals[column].length}
             filtering={visible.length !== cards.length}
-            badgeFor={badgeFor}
+            viewFor={viewFor}
             onOpen={onOpen}
             onAdd={column === "backlog" ? onAdd : undefined}
           />
@@ -161,7 +162,7 @@ export function KanbanBoard({
         {active ? (
           <KanbanCardFace
             card={active}
-            badge={badgeFor(active)}
+            view={viewFor(active)}
             className="w-72 rotate-2 shadow-lg sm:w-80"
           />
         ) : null}

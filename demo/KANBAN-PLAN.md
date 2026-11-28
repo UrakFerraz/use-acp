@@ -9,6 +9,18 @@ What exists today:
 - **What is missing.** Nothing chooses an ADW today; the user picks it. There is no task or card model and no drag-and-drop library.
 - **Template.** The shadcnuikit template is paid, so we copy its layout (columns with counts, cards with priority, progress, due date and an avatar stack, plus a toolbar) using our own shadcn primitives in `demo/components/ui/`. We do not copy its code.
 
+## Running it
+
+Status: all five stages are built.
+
+1. **Start what it needs:** the backend (`pnpm backend:dev`), Vite (`pnpm dev`), the factory hub on :3009, and the agents the cards' rosters use. The default roster, Claude only, needs Claude on :3003, which also runs the ADW chooser.
+2. **Start the worker:** `pnpm kanban:worker`, in a pane of its own.
+3. **Use the board:** open the demo's **Kanban** view and add a task in Backlog. Pick its folder; leave the ADW on "Let the agent choose" or set one. Drag it to In Progress.
+4. **Optional settings:**
+   - `KANBAN_CHOOSER_MODEL=haiku` makes picks quicker.
+   - `--max N` changes how many folders run at once (default 3).
+   - `--id` names the worker; keep it the same across restarts.
+
 ## Decisions (from you)
 
 | Topic | Decision |
@@ -301,6 +313,28 @@ Checks:
 **Done when:** the board shows each run's progress while it runs, without opening the run page.
 
 ---
+
+### Stage 5 — what was built
+
+Status: done. Its parts:
+
+| Part | Where |
+|---|---|
+| Progress helpers | `demo/lib/kanban/progress.ts`. `runProgress` counts the stages that ended out of every stage run or still certain to run (`remainingPlanned`, as the factory's waterfall counts), and gives the stage running now or the one that failed. A successful run reads 100% even when optional fix stages were skipped. `runCommits` collects the `{ sha, message }` that the factory's commit phases log |
+| Run data | `demo/hooks/use-kanban-runs.ts` fetches the factory run behind each card. It polls every 2s only while the run is going. A finished run is fetched once, then its events once for the commits, and never again |
+| Card | A progress bar on In Progress and Review cards: violet while running, green on success, red on failure. The caption reads "Stage 3/5 · build (builder)", "Failed at plan (planner)" or "5/5 stages". Review cards also show the last commit, with "+N" for more |
+| Sheet | A Run section with the bar and every commit. For an ADW with no commit phase (build, build_test, prompt…) it says the changes are left uncommitted in the folder. Review and Done cards get **Run again**, which moves the card to the end of In Progress, so the chooser picks again unless the card has an override. Delete is now an icon button, so the actions fit on one line |
+| Plumbing | The board's `badgeFor` became `viewFor`, which returns `CardView { badge, progress, commits }` |
+
+Left out: live updates over SSE instead of polling, and a chooser that can read the repo. Both stay optional. Polling at 2s showed every stage, and the chooser routed all the samples correctly without seeing any repo.
+
+Checks:
+- 5 new progress tests. 59 demo/worker and 36 backend kanban tests pass. Lint is clean, and both typechecks pass, the demo with only its 2 errors from before. The isolation diff is still empty.
+- **Live, headless Chrome against the real hubs.**
+  - A card with no ADW, "Add a multiply function": the chooser picked `build_test` ("small change that explicitly requires a test"). The board showed "Stage 2/3 · build (builder)" while it ran, and it reached Review at 3/3, 100%. Its sheet says Build + Test doesn't commit.
+  - Clicking **Run again** on it sent it back through the chooser (`build_test` again, run `7e5c9f53`).
+  - Meanwhile a `plan_build_test` card on the same folder showed "Queued: folder busy", then "Stage 2/5 · plan (planner)", then "Stage 3/5 · build (builder)". It reached Review at 5/5 with commit `b372534 Add divide function that throws RangeError on division by zero`. The commit is in the repo, and `npm test` passed 5/5.
+  - No console errors. The test cards were deleted afterwards.
 
 ## How we work through it
 

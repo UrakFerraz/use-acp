@@ -1,6 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarDays, FolderOpen, Workflow } from "lucide-react";
+import { CalendarDays, FolderOpen, GitCommitHorizontal, Workflow } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   cardAdw,
@@ -9,6 +9,7 @@ import {
   type RunBadge,
   type RunTone,
 } from "@/lib/kanban/board";
+import type { CardView, RunProgress } from "@/lib/kanban/progress";
 import { cn } from "@/lib/utils";
 import { displayFolder } from "@/lib/workspace-folder";
 import type { KanbanCard as Card } from "../../../backend/src/kanban/contract.ts";
@@ -49,13 +50,14 @@ export function RunStateBadge({ badge }: { badge: RunBadge }) {
 /** The card's face: what the board, and the drag overlay, show */
 export function KanbanCardFace({
   card,
-  badge,
+  view,
   className,
 }: {
   card: Card;
-  badge: RunBadge | null;
+  view: CardView;
   className?: string;
 }) {
+  const { badge, progress, commits } = view;
   const due = dueLabel(card);
   const adw = cardAdw(card);
   return (
@@ -84,6 +86,20 @@ export function KanbanCardFace({
             </Badge>
           ))}
         </div>
+      )}
+      {progress && card.column_id !== "backlog" && card.column_id !== "done" && (
+        <RunProgressBar progress={progress} />
+      )}
+      {commits && commits.length > 0 && card.column_id !== "backlog" && (
+        <p
+          className="flex items-center gap-1 text-[11px] text-muted-foreground"
+          title={commits.map((c) => `${c.sha} ${c.message}`).join("\n")}
+        >
+          <GitCommitHorizontal className="size-3 shrink-0" aria-hidden />
+          <span className="font-mono">{commits[commits.length - 1]?.sha}</span>
+          <span className="truncate">{commits[commits.length - 1]?.message}</span>
+          {commits.length > 1 && <span className="shrink-0">+{commits.length - 1}</span>}
+        </p>
       )}
       {card.run_state === "failed" && card.error && (
         <p className="line-clamp-2 text-xs text-red-700 dark:text-red-300">{card.error}</p>
@@ -151,11 +167,11 @@ export function AgentStack({ agents }: { agents: string[] }) {
 /** A card on the board: sortable within and across columns, a click opens its sheet */
 export function KanbanCard({
   card,
-  badge,
+  view,
   onOpen,
 }: {
   card: Card;
-  badge: RunBadge | null;
+  view: CardView;
   onOpen: (id: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -175,11 +191,48 @@ export function KanbanCard({
       {...attributes}
       {...listeners}
     >
-      <KanbanCardFace
-        card={card}
-        badge={badge}
-        className="transition-colors hover:border-ring/50"
-      />
+      <KanbanCardFace card={card} view={view} className="transition-colors hover:border-ring/50" />
     </button>
+  );
+}
+
+const BAR_CLASS: Record<RunProgress["status"], string> = {
+  running: "bg-violet-500",
+  success: "bg-emerald-500",
+  fail: "bg-red-500",
+  cancelled: "bg-muted-foreground/50",
+};
+
+/** The template's progress bar: the run's stages done out of planned, and the one it is on */
+export function RunProgressBar({ progress }: { progress: RunProgress }) {
+  const caption =
+    progress.status === "running"
+      ? `Stage ${Math.min(progress.done + 1, progress.total)}/${progress.total}${progress.current ? ` · ${progress.current}` : ""}`
+      : progress.status === "fail" && progress.failed
+        ? `Failed at ${progress.failed}`
+        : `${progress.done}/${progress.total} stages`;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <span className="truncate">{caption}</span>
+        <span className="shrink-0 tabular-nums">{progress.percent}%</span>
+      </div>
+      <div
+        className="h-1.5 overflow-hidden rounded-full bg-muted"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress.percent}
+        aria-label="Run progress"
+      >
+        <div
+          className={cn(
+            "h-full rounded-full transition-[width] duration-500",
+            BAR_CLASS[progress.status],
+          )}
+          style={{ width: `${progress.percent}%` }}
+        />
+      </div>
+    </div>
   );
 }

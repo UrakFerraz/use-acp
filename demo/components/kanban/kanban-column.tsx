@@ -3,7 +3,8 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { COLUMN_TITLES, type RunBadge } from "@/lib/kanban/board";
+import { COLUMN_TITLES } from "@/lib/kanban/board";
+import type { CardView } from "@/lib/kanban/progress";
 import { cn } from "@/lib/utils";
 import type {
   KanbanCard as Card,
@@ -23,7 +24,7 @@ export function KanbanColumn({
   cards,
   total,
   filtering,
-  badgeFor,
+  viewFor,
   onOpen,
   onAdd,
 }: {
@@ -34,7 +35,7 @@ export function KanbanColumn({
   total: number;
   /** Filters are on: the count reads "shown/total" */
   filtering: boolean;
-  badgeFor: (card: Card) => RunBadge | null;
+  viewFor: (card: Card) => CardView;
   onOpen: (id: string) => void;
   onAdd?: () => void;
 }) {
@@ -70,7 +71,7 @@ export function KanbanColumn({
           )}
         >
           {cards.map((card) => (
-            <KanbanCard key={card.id} card={card} badge={badgeFor(card)} onOpen={onOpen} />
+            <KanbanCard key={card.id} card={card} view={viewFor(card)} onOpen={onOpen} />
           ))}
           {cards.length === 0 && (
             <p className="px-2 py-6 text-center text-xs text-muted-foreground">

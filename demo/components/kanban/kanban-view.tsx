@@ -5,14 +5,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useKanbanBoard } from "@/hooks/use-kanban-board";
+import { useKanbanRuns } from "@/hooks/use-kanban-runs";
 import {
   COLUMN_TITLES,
   foldersOf,
+  groupByColumn,
   type KanbanFilters,
   matchesFilters,
   NO_FILTERS,
+  positionAt,
   runBadge,
 } from "@/lib/kanban/board";
+import { type CardView, runProgress } from "@/lib/kanban/progress";
 import type { KanbanRoute } from "@/lib/kanban/route";
 import type {
   KanbanAdwId,
@@ -50,7 +54,18 @@ export function KanbanView({
     [board.cards, filters],
   );
   const folders = useMemo(() => foldersOf(board.cards), [board.cards]);
-  const badgeFor = useCallback((card: KanbanCard) => runBadge(card, board.cards), [board.cards]);
+  const runs = useKanbanRuns(board.cards);
+  const viewFor = useCallback(
+    (card: KanbanCard): CardView => {
+      const info = card.adw_run_id ? runs.get(card.adw_run_id) : undefined;
+      return {
+        badge: runBadge(card, board.cards),
+        progress: info?.run ? runProgress(info.run) : null,
+        commits: info?.commits ?? null,
+      };
+    },
+    [board.cards, runs],
+  );
   const open = route.cardId ? (board.cards.find((card) => card.id === route.cardId) ?? null) : null;
 
   const openCard = (id: string) => onNavigate({ page: "board", cardId: id });
@@ -79,6 +94,16 @@ export function KanbanView({
       await board.retry(card.id, adw);
     } catch (error) {
       toast.error("Couldn't retry", { description: message(error) });
+    }
+  };
+
+  // Back to the end of In Progress: the move asks for a fresh run, as a drag there would
+  const rerun = async (card: KanbanCard) => {
+    const column = groupByColumn(board.cards).in_progress.filter((c) => c.id !== card.id);
+    try {
+      await board.move(card.id, "in_progress", positionAt(column, column.length));
+    } catch (error) {
+      toast.error("Couldn't run it again", { description: message(error) });
     }
   };
 
@@ -128,7 +153,7 @@ export function KanbanView({
           <KanbanBoard
             cards={board.cards}
             visible={visible}
-            badgeFor={badgeFor}
+            viewFor={viewFor}
             onOpen={openCard}
             onAdd={() => setDialog({ card: null })}
             onMove={move}
@@ -145,11 +170,12 @@ export function KanbanView({
       />
       <CardSheet
         card={open}
-        badge={open ? badgeFor(open) : null}
+        view={open ? viewFor(open) : null}
         onClose={closeCard}
         onEdit={(card) => setDialog({ card })}
         onRetry={retry}
         onDelete={remove}
+        onRerun={rerun}
       />
     </div>
   );
