@@ -185,6 +185,9 @@ export function workerTransition(card: KanbanCard, body: WorkerStateBody, now: s
   if (body.choice_reason !== undefined) patch.choice_reason = body.choice_reason;
   if (body.acp_session_id !== undefined) patch.acp_session_id = body.acp_session_id;
   if (body.adw_run_id !== undefined) patch.adw_run_id = body.adw_run_id;
+  if (body.adw_run_id && body.adw_run_id !== card.adw_run_id) {
+    activity.push(["run", `factory run ${body.adw_run_id}`]);
+  }
 
   const cancelling = card.run_state === "cancelling";
   switch (body.run_state) {
@@ -193,10 +196,8 @@ export function workerTransition(card: KanbanCard, body: WorkerStateBody, now: s
         patch.run_state = "running";
         if (card.run_state !== "running") {
           patch.started_at = now;
-          activity.push([
-            "run",
-            body.adw_run_id ? `run ${body.adw_run_id} started` : "run started",
-          ]);
+          // the factory's run id gets its own line, whenever the worker first reports it
+          activity.push(["run", "run started"]);
         }
       }
       break;

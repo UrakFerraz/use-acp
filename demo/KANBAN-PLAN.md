@@ -207,6 +207,49 @@ Checks:
 - Cancel one run mid-way.
 - Queue two cards on the same folder.
 
+### Stage 3 — what was built
+
+Status: done. Its parts:
+
+| Part | Where |
+|---|---|
+| Worker | `demo/kanban-worker/`, run with `pnpm kanban:worker [--max 3] [--id name] [--quiet]`. Env: `KANBAN_API` (default `http://127.0.0.1:3010/api`), `KANBAN_FACTORY_URL` (default `ws://localhost:3009/message`) |
+| Backend client | `api.ts`: claim, report, held, cancels, and the factory run record |
+| Request text | `request.ts`: `/<adw> --config <roster> <title>\n\n<description>`. A title-only card gets a `Task:` prefix, so the factory never reads the title as a file path |
+| Factory client | `factory-client.ts`: one `AcpMember` per card on the factory hub, `cwd` = the card's folder |
+| Worker loop | `worker.ts`: `KanbanWorker` with `tick()` / `recover()` / `stop()`, plus the pure `outcomeReport` and `recoveryReport` |
+| CLI | `cli.ts`: a 2s tick, and SIGINT/SIGTERM cancel running cards and wait for their reports |
+
+How a run goes:
+1. **Before claiming.** The worker checks the hub's `GET /status` and claims nothing while it doesn't answer. Cards stay "Waiting for worker".
+2. **The run.** It reports `running` with the chosen ADW. The factory's run id comes from the first update carrying `FACTORY_META_KEY`, and is reported with the ACP session id. When the turn ends, the outcome comes from the factory's `GET /api/factory/runs/:adwRunId` record, retried until it leaves `running`, and not from the stop reason. Without a record, the closing ✅/❌/⏹ line decides.
+3. **Errors.** "workspace busy" puts the card back in the queue after 30s. Any other refusal fails the card with the factory's message, for example `cwd does not exist`. A card without an ADW fails with "No ADW to run: set one on the card in Backlog". That becomes the chooser's job in Stage 4.
+4. **Cancel.** A card the board asks to cancel gets ACP `session/cancel`.
+5. **Restart recovery.** A card from an earlier worker process that never started goes back in the queue. A run that finished is reported from its record. A run the worker's stop ended, which the factory records as cancelled ("factory process closed"), is reported as **failed** with a reason, not cancelled, because nobody asked for it.
+6. **Report retries.** Reports are retried for about a minute on network or 5xx errors, for example the backend's `--watch` reload, so a lost final report can't strand a card in `running`. A 4xx refusal is final.
+
+Other changes:
+- **Backend.** The activity log gets a "factory run <id>" line when the worker first reports the run id.
+- **Card UI.** Adds the agent avatar stack: initials of `adwById(adw).requiredAgents`, coloured by role. ADW, Open run and Retry were already there from Stage 2.
+- **What a worker crash means.** The hub (no client id) ends a connection's factory process when the connection closes. A worker crash or stop therefore ends its runs, and they don't keep going without the worker.
+
+Checks:
+- 22 worker tests with a fake backend and factory:
+  - success, failure, cancel, cancel of a card nothing here runs
+  - busy → queued, max parallel, nothing claimed while the hub is down
+  - restart recovery, report retries
+  - the isolation test: the factory only ever gets the card's own folder
+- 35 backend kanban tests.
+- `pnpm lint:ci` is clean, and both typechecks pass, the demo with only its 2 errors from before.
+- `git diff` since Stage 1 shows nothing under `demo/software-factory-acp`, `demo/hub`, `demo/lib/workspace-path.ts` or newio.
+- **End to end** against the real hubs (`:3009` factory, `:3003` Claude, roster `claude`), on a throwaway git repo in the scratchpad:
+  - Two `prompt` cards on one folder ran one after the other. The first, run `fa2a06dd`, wrote `HELLO.md` and moved itself to Review.
+  - Moving the second, run `0f909fe4`, to Backlog cancelled it within a second.
+  - A `plan_build_test` card, run `c30d04b9`, ran request → plan → build → test_1 → commit, all success. It committed "Add subtract function and test" with its spec, `npm test` passed 2/2, and the card went to Review.
+  - Killing the worker with `kill -9` mid-run left the card `running`. The restarted worker settled it at once, then Retry ran it again (`f41f547c`) to Review. The settle said "cancelled", because the failed-with-reason rule above came after this check; it is unit-tested.
+  - A card with no ADW and a card with a missing folder both failed with clear errors.
+  - Screenshots of the board and a card sheet showed no console errors. The test cards were deleted afterwards.
+
 ## Stage 4 — The ADW chooser agent
 
 1. **`demo/kanban-worker/chooser.ts`.** It asks Claude through hub `:3003` (an `AcpMember`, configurable in `config.ts`) in a short-lived session per card.

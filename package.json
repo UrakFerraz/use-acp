@@ -27,7 +27,8 @@
     "db:down": "docker compose down",
     "db:psql": "docker compose exec observability-db psql -U acp -d acp_observability",
     "backend:dev": "pnpm --filter use-acp-backend dev",
-    "newio:connector": "node demo/newio-connector/cli.ts daemon run"
+    "newio:connector": "node demo/newio-connector/cli.ts daemon run",
+    "kanban:worker": "node demo/kanban-worker/cli.ts"
   },
   "keywords": [
     "acp",

@@ -113,8 +113,38 @@ export function KanbanCardFace({
             {due.text}
           </span>
         )}
+        {adw && <AgentStack agents={adwById(adw.id)?.requiredAgents ?? []} />}
       </div>
     </div>
+  );
+}
+
+const AGENT_CLASS: Record<string, string> = {
+  planner: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+  builder: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  reviewer: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  documenter: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  scout: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+};
+
+/** The roles the card's ADW staffs, as overlapping initials (the template's assignee avatars) */
+export function AgentStack({ agents }: { agents: string[] }) {
+  if (agents.length === 0) return null;
+  return (
+    <span className="ml-auto flex -space-x-1.5" title={agents.join(", ")}>
+      {agents.map((agent) => (
+        <span
+          key={agent}
+          className={cn(
+            "inline-flex size-5 items-center justify-center rounded-full text-[10px] font-semibold uppercase ring-2 ring-card",
+            AGENT_CLASS[agent] ?? "bg-muted text-muted-foreground",
+          )}
+        >
+          {agent.charAt(0)}
+          <span className="sr-only">{agent}</span>
+        </span>
+      ))}
+    </span>
   );
 }
 

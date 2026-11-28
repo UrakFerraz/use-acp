@@ -212,7 +212,22 @@ describe("workerTransition", () => {
       adw_run_id: "ab12cd34",
       started_at: NOW,
     });
-    expect(activity.map(([kind]) => kind)).toEqual(["adw", "run"]);
+    expect(activity.map(([, text]) => text)).toEqual([
+      "ADW plan_build_test: code change with tests",
+      "factory run ab12cd34",
+      "run started",
+    ]);
+  });
+
+  test("names the factory run once, when it first reports it", () => {
+    const running = held({ run_state: "running", adw_run_id: "ab12cd34" });
+    expect(
+      workerTransition(
+        running,
+        { worker_id: "w1", run_state: "running", adw_run_id: "ab12cd34" },
+        NOW,
+      ).activity,
+    ).toEqual([]);
   });
 
   test("success moves the card to Review", () => {
