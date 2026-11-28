@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CreateCardBody,
+  KanbanAdwId,
   KanbanCard,
   KanbanColumn,
   UpdateCardBody,
@@ -18,7 +19,7 @@ export interface KanbanBoard {
   remove: (id: string) => Promise<void>;
   /** Shows the move at once and rolls it back if the backend refuses (the error still throws) */
   move: (id: string, column: KanbanColumn, position: number) => Promise<KanbanCard>;
-  retry: (id: string) => Promise<KanbanCard>;
+  retry: (id: string, adwOverride?: KanbanAdwId) => Promise<KanbanCard>;
   /** While true (a drag in progress), polls don't replace the cards under the pointer */
   setHold: (hold: boolean) => void;
   refresh: () => void;
@@ -104,7 +105,7 @@ export function useKanbanBoard(options: UseKanbanBoardOptions = {}): KanbanBoard
     [client, write, put],
   );
   const retry = useCallback(
-    (id: string) => write(() => client.retry(id), put),
+    (id: string, adwOverride?: KanbanAdwId) => write(() => client.retry(id, adwOverride), put),
     [client, write, put],
   );
   const remove = useCallback(

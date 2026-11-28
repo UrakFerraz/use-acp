@@ -14,7 +14,11 @@ import {
   runBadge,
 } from "@/lib/kanban/board";
 import type { KanbanRoute } from "@/lib/kanban/route";
-import type { KanbanCard, KanbanColumn } from "../../../backend/src/kanban/contract.ts";
+import type {
+  KanbanAdwId,
+  KanbanCard,
+  KanbanColumn,
+} from "../../../backend/src/kanban/contract.ts";
 import { CardDialog, type CardFields } from "./card-dialog";
 import { CardSheet } from "./card-sheet";
 import { KanbanBoard } from "./kanban-board";
@@ -70,9 +74,9 @@ export function KanbanView({
     }
   };
 
-  const retry = async (card: KanbanCard) => {
+  const retry = async (card: KanbanCard, adw?: KanbanAdwId) => {
     try {
-      await board.retry(card.id);
+      await board.retry(card.id, adw);
     } catch (error) {
       toast.error("Couldn't retry", { description: message(error) });
     }

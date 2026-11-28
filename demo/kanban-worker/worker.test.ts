@@ -246,6 +246,7 @@ describe("KanbanWorker", () => {
     const worker = new KanbanWorker({ api: backend.api, runner: factory.runner, sleep: noSleep });
 
     await worker.tick();
+    await flush();
     const run = factory.runs.get("c1");
     expect(run?.adw).toBe("plan_build_test");
     expect(run?.cwd).toBe("/repo/a");
@@ -260,7 +261,7 @@ describe("KanbanWorker", () => {
     ]);
   });
 
-  it("fails a card with no ADW without starting anything", async () => {
+  it("fails a card with no ADW when there is no chooser, without starting anything", async () => {
     const backend = fakeApi({ claimable: [card({ adw_override: null })] });
     const factory = fakeRunner();
     const worker = new KanbanWorker({ api: backend.api, runner: factory.runner, sleep: noSleep });
@@ -268,6 +269,106 @@ describe("KanbanWorker", () => {
     await worker.idle();
     expect(factory.runs.size).toBe(0);
     expect(backend.states()).toEqual(["failed"]);
+  });
+
+  it("asks the chooser for a card with no ADW, and runs its pick with the reason", async () => {
+    const backend = fakeApi({ claimable: [card({ adw_override: null })] });
+    const factory = fakeRunner();
+    const asked: string[] = [];
+    const worker = new KanbanWorker({
+      api: backend.api,
+      runner: factory.runner,
+      sleep: noSleep,
+      chooser: {
+        choose: async (c) => {
+          asked.push(c.id);
+          return { adw: "build_test", reason: "small change", confidence: "high" };
+        },
+      },
+    });
+    await worker.tick();
+    await flush();
+    expect(asked).toEqual(["c1"]);
+    expect(factory.runs.get("c1")?.adw).toBe("build_test");
+    expect(backend.reports[0]?.[1]).toEqual({
+      run_state: "running",
+      chosen_adw: "build_test",
+      choice_reason: "small change (high confidence)",
+    });
+  });
+
+  it("never asks the chooser about a card with an override", async () => {
+    const backend = fakeApi({ claimable: [card({ adw_override: "scout" })] });
+    const factory = fakeRunner();
+    let asked = 0;
+    const worker = new KanbanWorker({
+      api: backend.api,
+      runner: factory.runner,
+      sleep: noSleep,
+      chooser: {
+        choose: async () => {
+          asked++;
+          return { adw: "plan", reason: "x", confidence: "low" };
+        },
+      },
+    });
+    await worker.tick();
+    await flush();
+    expect(asked).toBe(0);
+    expect(factory.runs.get("c1")?.adw).toBe("scout");
+  });
+
+  it("fails the card, with the chooser's error and no run, when the chooser can't pick", async () => {
+    const backend = fakeApi({ claimable: [card({ adw_override: null })] });
+    const factory = fakeRunner();
+    const worker = new KanbanWorker({
+      api: backend.api,
+      runner: factory.runner,
+      sleep: noSleep,
+      chooser: {
+        choose: async () => {
+          throw new Error("can't reach the ADW chooser at ws://localhost:3003/message");
+        },
+      },
+    });
+    await worker.tick();
+    await worker.idle();
+    expect(factory.runs.size).toBe(0);
+    expect(backend.reports).toEqual([
+      [
+        "c1",
+        {
+          run_state: "failed",
+          error:
+            "Couldn't choose an ADW: can't reach the ADW chooser at ws://localhost:3003/message. Pick one on the card and retry.",
+        },
+      ],
+    ]);
+  });
+
+  it("cancels without a run when the card leaves In Progress while its ADW is chosen", async () => {
+    const c = card({ adw_override: null });
+    const backend = fakeApi({ claimable: [c] });
+    const factory = fakeRunner();
+    let pick!: () => void;
+    const worker = new KanbanWorker({
+      api: backend.api,
+      runner: factory.runner,
+      sleep: noSleep,
+      chooser: {
+        choose: () =>
+          new Promise((resolve) => {
+            pick = () => resolve({ adw: "plan", reason: "spec", confidence: "high" });
+          }),
+      },
+    });
+    await worker.tick();
+    backend.cancel({ ...c, run_state: "cancelling" });
+    await worker.tick();
+    pick();
+    await worker.idle();
+    expect(factory.runs.size).toBe(0);
+    expect(backend.states()).toEqual(["cancelled"]);
   });
 
   it("reports the run's failure from its record", async () => {
@@ -278,6 +379,7 @@ describe("KanbanWorker", () => {
     const factory = fakeRunner();
     const worker = new KanbanWorker({ api: backend.api, runner: factory.runner, sleep: noSleep });
     await worker.tick();
+    await flush();
     factory.runs
       .get("c1")
       ?.finish({ kind: "finished", stopReason: "end_turn", adwRunId: "ab12cd34", summary: null });
@@ -323,6 +425,7 @@ describe("KanbanWorker", () => {
       busyRetryMs: 5_000,
     });
     await worker.tick();
+    await flush();
     factory.runs.get("c1")?.finish({
       kind: "error",
       message: "Invalid request: workspace busy: run 9f is active",

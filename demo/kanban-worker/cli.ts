@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { hostname } from "node:os";
 import { createWorkerApi } from "./api.ts";
+import { AcpChooser } from "./chooser.ts";
 import { AcpFactoryRunner } from "./factory-client.ts";
 import { KanbanWorker } from "./worker.ts";
 
@@ -11,7 +12,9 @@ import { KanbanWorker } from "./worker.ts";
  *   node demo/kanban-worker/cli.ts [--max 3] [--id kanban-worker@host] [--quiet]
  *
  * KANBAN_API (default http://127.0.0.1:3010/api) is the backend; KANBAN_FACTORY_URL (default
- * ws://localhost:3009/message) the factory's hub. Keep the same --id across restarts: on start the
+ * ws://localhost:3009/message) the factory's hub. A card with no ADW gets one from the chooser:
+ * the agent at KANBAN_CHOOSER_URL (default ws://localhost:3003/message, Claude Code), on
+ * KANBAN_CHOOSER_MODEL if set (e.g. haiku). Keep the same --id across restarts: on start the
  * worker settles the cards an earlier run of it was holding.
  */
 
@@ -22,6 +25,8 @@ function arg(name: string): string | undefined {
 
 const apiBase = process.env.KANBAN_API ?? "http://127.0.0.1:3010/api";
 const factoryUrl = process.env.KANBAN_FACTORY_URL ?? "ws://localhost:3009/message";
+const chooserUrl = process.env.KANBAN_CHOOSER_URL ?? "ws://localhost:3003/message";
+const chooserModel = process.env.KANBAN_CHOOSER_MODEL || undefined;
 const workerId = arg("--id") ?? `kanban-worker@${hostname()}`;
 const maxParallel = Number(arg("--max") ?? 3);
 const quiet = process.argv.includes("--quiet");
@@ -52,12 +57,15 @@ async function main(): Promise<void> {
   const worker = new KanbanWorker({
     api: createWorkerApi(apiBase, workerId),
     runner: new AcpFactoryRunner(factoryUrl, log),
+    chooser: new AcpChooser({ wsUrl: chooserUrl, model: chooserModel, log }),
     maxParallel,
     factoryReachable,
     log,
   });
 
-  log(`${workerId} on ${apiBase}, factory ${factoryUrl}, up to ${maxParallel} at once`);
+  log(
+    `${workerId} on ${apiBase}, factory ${factoryUrl}, chooser ${chooserUrl}${chooserModel ? ` (${chooserModel})` : ""}, up to ${maxParallel} at once`,
+  );
   try {
     await worker.recover();
   } catch (error) {

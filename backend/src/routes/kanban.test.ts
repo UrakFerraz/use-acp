@@ -166,6 +166,15 @@ describe.skipIf(!DATABASE_URL)("Kanban API (needs OBSERVABILITY_DATABASE_URL)", 
       claimed_by: null,
     });
     expect((await claim()).body.card?.id).toBe(bad.id);
+
+    // Pick ADW: a failed card retried with an ADW keeps it, even outside Backlog
+    await report(bad.id, { run_state: "failed", error: "Couldn't choose an ADW" });
+    const picked = await call<{ card: KanbanCard }>("POST", `/cards/${bad.id}/retry`, {
+      adw_override: "build_test",
+    });
+    expect(picked.body.card).toMatchObject({ run_state: "pending", adw_override: "build_test" });
+    const unknown = await call("POST", `/cards/${bad.id}/retry`, { adw_override: "nope" });
+    expect(unknown.status).toBe(400);
   });
 
   test("moving a running card out asks the worker to cancel", async () => {

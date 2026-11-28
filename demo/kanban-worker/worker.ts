@@ -1,6 +1,11 @@
 import type { FactoryRunDetail } from "../../backend/src/contract.ts";
-import type { KanbanCard, WorkerStateBody } from "../../backend/src/kanban/contract.ts";
+import type {
+  KanbanAdwId,
+  KanbanCard,
+  WorkerStateBody,
+} from "../../backend/src/kanban/contract.ts";
 import { type WorkerApi, WorkerApiError } from "./api.ts";
+import { type AdwChooser, choiceReason } from "./chooser.ts";
 import type { FactoryRunHandle, FactoryRunner, FactoryTurnEnd } from "./factory-client.ts";
 import { adwForCard, isWorkspaceBusy } from "./request.ts";
 
@@ -9,6 +14,8 @@ export type Report = Omit<WorkerStateBody, "worker_id">;
 export interface KanbanWorkerOptions {
   api: WorkerApi;
   runner: FactoryRunner;
+  /** Picks the ADW for a card that has no override; without one, such a card fails */
+  chooser?: AdwChooser;
   /** How many cards run at once (in different folders: a folder runs one at a time anyway) */
   maxParallel?: number;
   /** Whether the factory hub answers; nothing is claimed while it doesn't */
@@ -101,6 +108,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export class KanbanWorker {
   readonly #api: WorkerApi;
   readonly #runner: FactoryRunner;
+  readonly #chooser: AdwChooser | undefined;
   readonly #max: number;
   readonly #reachable: () => Promise<boolean>;
   readonly #busyRetryMs: number;
@@ -112,6 +120,7 @@ export class KanbanWorker {
   constructor(options: KanbanWorkerOptions) {
     this.#api = options.api;
     this.#runner = options.runner;
+    this.#chooser = options.chooser;
     this.#max = options.maxParallel ?? 3;
     this.#reachable = options.factoryReachable ?? (async () => true);
     this.#busyRetryMs = options.busyRetryMs ?? 30_000;
@@ -193,20 +202,16 @@ export class KanbanWorker {
 
   async #run(job: Job): Promise<void> {
     const { card } = job;
-    const adw = adwForCard(card);
-    if (!adw) {
-      await this.#report(card, {
-        run_state: "failed",
-        error: "No ADW to run: set one on the card in Backlog (picking one for you comes next)",
-      });
+    const picked = await this.#pick(card);
+    if (!picked) return;
+    const { adw, reason } = picked;
+    if (job.cancelRequested) {
+      // moved out of In Progress while the ADW was being chosen: nothing ran, nothing to stop
+      await this.#report(card, { run_state: "cancelled" });
       return;
     }
     this.#log(`"${card.title}": running ${adw} in ${card.folder}`);
-    await this.#report(card, {
-      run_state: "running",
-      chosen_adw: adw,
-      choice_reason: "set on the card",
-    });
+    await this.#report(card, { run_state: "running", chosen_adw: adw, choice_reason: reason });
 
     const handle = this.#runner.start(card, adw, {
       onStarted: ({ acpSessionId, adwRunId }) => {
@@ -228,6 +233,34 @@ export class KanbanWorker {
     if (report.run_state === "queued") report.retry_after_ms = this.#busyRetryMs;
     this.#log(`"${card.title}": ${report.run_state}${report.error ? ` (${report.error})` : ""}`);
     await this.#report(card, report);
+  }
+
+  /**
+   * The ADW the card runs and why: its override, or the chooser's pick. Null when there is none to
+   * run, after reporting the card failed: the chooser never silently falls back to a default.
+   */
+  async #pick(card: KanbanCard): Promise<{ adw: KanbanAdwId; reason: string } | null> {
+    const override = adwForCard(card);
+    if (override) return { adw: override, reason: "set on the card" };
+    if (!this.#chooser) {
+      await this.#report(card, {
+        run_state: "failed",
+        error: "No ADW to run: pick one on the card (this worker has no ADW chooser)",
+      });
+      return null;
+    }
+    this.#log(`"${card.title}": choosing an ADW`);
+    try {
+      const choice = await this.#chooser.choose(card);
+      this.#log(`"${card.title}": chose ${choice.adw} (${choice.confidence}): ${choice.reason}`);
+      return { adw: choice.adw, reason: choiceReason(choice) };
+    } catch (error) {
+      await this.#report(card, {
+        run_state: "failed",
+        error: `Couldn't choose an ADW: ${message(error)}. Pick one on the card and retry.`,
+      });
+      return null;
+    }
   }
 
   /** The run's record once the factory's tracer has flushed its final status */

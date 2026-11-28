@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  ChevronDown,
   ExternalLink,
   FolderOpen,
   Pencil,
@@ -21,6 +22,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -30,8 +39,12 @@ import {
 import { factoryHash } from "@/lib/factory-route";
 import { getKanbanClient } from "@/lib/kanban/api";
 import { COLUMN_TITLES, dueLabel, type RunBadge } from "@/lib/kanban/board";
-import type { KanbanActivity, KanbanCard } from "../../../backend/src/kanban/contract.ts";
-import { adwById, CONFIG_PRESETS } from "../../software-factory-acp/adw-catalog.ts";
+import type {
+  KanbanActivity,
+  KanbanAdwId,
+  KanbanCard,
+} from "../../../backend/src/kanban/contract.ts";
+import { ADWS, adwById, CONFIG_PRESETS } from "../../software-factory-acp/adw-catalog.ts";
 import { PriorityBadge, RunStateBadge } from "./kanban-card";
 
 const HELD = ["choosing", "running", "cancelling"];
@@ -61,7 +74,8 @@ export function CardSheet({
   badge: RunBadge | null;
   onClose: () => void;
   onEdit: (card: KanbanCard) => void;
-  onRetry: (card: KanbanCard) => Promise<void>;
+  /** With an ADW: retry with it, and keep it as the card's override */
+  onRetry: (card: KanbanCard, adw?: KanbanAdwId) => Promise<void>;
   onDelete: (card: KanbanCard) => Promise<void>;
 }) {
   const [activity, setActivity] = useState<KanbanActivity[]>([]);
@@ -107,10 +121,51 @@ export function CardSheet({
                   Edit
                 </Button>
                 {(card.run_state === "failed" || card.run_state === "cancelled") && (
-                  <Button size="sm" variant="outline" onClick={() => void onRetry(card)}>
-                    <RotateCcw />
-                    Retry
-                  </Button>
+                  <div className="flex">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="rounded-r-none"
+                      onClick={() => void onRetry(card)}
+                    >
+                      <RotateCcw />
+                      Retry
+                    </Button>
+                    {/* Pick ADW: retry with an ADW of your choosing, kept as the card's override */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="rounded-l-none border-l-0 px-2"
+                          aria-label="Retry with another ADW"
+                        >
+                          <ChevronDown />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-64">
+                        <DropdownMenuLabel>Retry with ADW</DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        {ADWS.map((option) => (
+                          <DropdownMenuItem
+                            key={option.id}
+                            onSelect={() => void onRetry(card, option.id)}
+                            className="flex-col items-start gap-0"
+                          >
+                            <span>
+                              {option.name}
+                              {option.id === adwId && (
+                                <span className="text-muted-foreground"> · last used</span>
+                              )}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {option.description}
+                            </span>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 )}
                 {card.adw_run_id && (
                   <Button size="sm" variant="outline" asChild>

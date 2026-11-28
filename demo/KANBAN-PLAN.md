@@ -262,6 +262,36 @@ Checks:
 
 **Done when:** you check the chooser's picks on 5–6 sample tasks of different kinds, and tune the rules in the prompt based on what you see.
 
+### Stage 4 — what was built
+
+Status: done. Its parts:
+
+| Part | Where |
+|---|---|
+| Chooser | `demo/kanban-worker/chooser.ts`: `AcpChooser` asks the agent at `KANBAN_CHOOSER_URL` (default Claude Code, `ws://localhost:3003/message`), on `KANBAN_CHOOSER_MODEL` if set (e.g. `haiku`) |
+| Prompt and parsing | `choosePrompt` builds the question from `ADWS` (id, description, the phases that always run) plus ordered selection rules and the card's title, labels and description. The reply must be `{adw, reason, confidence}`, checked by a zod schema that only accepts known ids (via the factory's `parseEnvelope`), with one "fix the JSON" retry |
+| Worker | A card without an override goes choosing → chooser → running, with `choice_reason` "<reason> (<confidence> confidence)". A card with an override never asks the chooser. A chooser failure fails the card with "Couldn't choose an ADW: … Pick one on the card and retry.", and never falls back to a default. A card moved out while its ADW is being chosen ends `cancelled`, with no run |
+| Pick ADW | `POST /kanban/cards/:id/retry {adw_override?}`. Retrying a failed or cancelled card with an ADW keeps it as the card's override (activity: "ADW set to X for the retry"). The sheet's Retry button gets a "Retry with ADW" menu listing every ADW with its description, the last one used marked |
+
+Two decisions:
+- **Retry is the only way to change the override outside Backlog.** Card edits stay Backlog-only, so a failed card can be fixed in one step without moving it back.
+- **The chooser never sees the card's repo.** Its session opens in an empty folder of its own (`$TMPDIR/kanban-chooser`), because `AcpMember` approves every permission request by itself. A chooser that reads the repo before picking is still the optional later item in Stage 5.
+
+Checks:
+- 9 chooser tests (prompt, parsing, retry, give-up, unreachable hub) and 5 new worker tests (chooser pick, override skips the chooser, chooser failure, cancel while choosing, no chooser).
+- 2 new backend checks: Pick ADW in the rules, and in the API including an unknown ADW.
+- 54 demo/worker and 43 backend kanban/migration tests pass. Lint is clean and both typechecks pass.
+- `git diff` since Stage 1 shows nothing under the factory, the hub, `workspace-path`, `teams-acp` or newio.
+- **The real chooser** (Claude on :3003, default model) on 6 sample tasks: it picked the expected ADW for all 6, in 8–11s each.
+  - "where is X" → scout
+  - "design … no code yet" → plan
+  - a README typo → prompt
+  - "CSV export … include tests" → plan_build_test
+  - Stripe payments → simple_sdlc
+  - "write up changes since v0.3.0" → document
+- **End to end, chooser path.** A card with no ADW, "Where are the math helpers tested?", went to choosing, then scout (high confidence), then factory run `caa10dbd`, then Review, about 36s in all. The repo was unchanged and the chooser's folder stayed empty.
+- **End to end, Pick ADW.** In headless Chrome, a failed card's "Retry with ADW" menu showed every ADW. Picking Scout retried the card with `adw_override: scout`, and the worker ran it. The test cards were deleted afterwards.
+
 ## Stage 5 — Live progress and polish
 
 - **Progress on the card.** Show completed phases out of planned phases for the run. Use `use-factory-run`/`factory-api` data with `remainingPlanned`. This fills the template's progress bar, with a compact current-phase line under the title.

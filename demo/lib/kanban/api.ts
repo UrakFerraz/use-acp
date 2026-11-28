@@ -1,6 +1,7 @@
 import type {
   CreateCardBody,
   KanbanActivityResponse,
+  KanbanAdwId,
   KanbanCard,
   KanbanCardResponse,
   KanbanCardsResponse,
@@ -28,7 +29,8 @@ export interface KanbanClient {
   update(id: string, body: UpdateCardBody): Promise<KanbanCard>;
   remove(id: string): Promise<void>;
   move(id: string, body: MoveCardBody): Promise<KanbanCard>;
-  retry(id: string): Promise<KanbanCard>;
+  /** Retries a failed or cancelled card, optionally with the ADW to run this time */
+  retry(id: string, adwOverride?: KanbanAdwId): Promise<KanbanCard>;
   activity(id: string, signal?: AbortSignal): Promise<KanbanActivityResponse["activity"]>;
 }
 
@@ -75,7 +77,14 @@ export function createKanbanClient(options: KanbanClientOptions = {}): KanbanCli
     },
     move: async (id, body) =>
       (await call<KanbanCardResponse>("POST", `${card(id)}/move`, body)).card,
-    retry: async (id) => (await call<KanbanCardResponse>("POST", `${card(id)}/retry`)).card,
+    retry: async (id, adwOverride) =>
+      (
+        await call<KanbanCardResponse>(
+          "POST",
+          `${card(id)}/retry`,
+          adwOverride ? { adw_override: adwOverride } : {},
+        )
+      ).card,
     activity: async (id, signal) =>
       (await call<KanbanActivityResponse>("GET", `${card(id)}/activity`, undefined, signal))
         .activity,

@@ -155,6 +155,10 @@ export const moveCardSchema = z.object({
 });
 export type MoveCardBody = z.input<typeof moveCardSchema>;
 
+/** Retry, optionally with the ADW to run this time (what "Pick ADW" sends) */
+export const retryCardSchema = z.object({ adw_override: adwSchema.optional() });
+export type RetryCardBody = z.input<typeof retryCardSchema>;
+
 export const claimSchema = z.object({ worker_id: z.string().trim().min(1).max(200) });
 
 /** What the worker may report: the states a run moves through once a card is claimed */

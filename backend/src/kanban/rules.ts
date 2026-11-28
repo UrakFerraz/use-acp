@@ -1,5 +1,6 @@
 import {
   ACTIVE_RUN_STATES,
+  type KanbanAdwId,
   type KanbanCard,
   type KanbanColumn,
   type RunState,
@@ -115,13 +116,25 @@ export function moveTransition(card: KanbanCard, to: KanbanColumn, now: string):
   return { patch: {}, activity: [moved] };
 }
 
-/** Retry: a failed or cancelled card goes back to In Progress with a fresh run request */
-export function retryTransition(card: KanbanCard, now: string): Transition {
+/**
+ * Retry: a failed or cancelled card goes back to In Progress with a fresh run request. Given an
+ * ADW, the card keeps it as its override from then on (the "Pick ADW" fix for a card the chooser
+ * couldn't route): that is the one way to set the override outside Backlog.
+ */
+export function retryTransition(
+  card: KanbanCard,
+  now: string,
+  adwOverride?: KanbanAdwId,
+): Transition & { patch: CardPatch & { adw_override?: KanbanAdwId } } {
   if (card.run_state !== "failed" && card.run_state !== "cancelled") {
     throw conflict("not_retryable", `A ${card.run_state} card can't be retried`);
   }
-  const patch = freshRun(now);
+  const patch: CardPatch & { adw_override?: KanbanAdwId } = freshRun(now);
   const activity: Array<[string, string]> = [["run", "retry requested"]];
+  if (adwOverride && adwOverride !== card.adw_override) {
+    patch.adw_override = adwOverride;
+    activity.push(["adw", `ADW set to ${adwOverride} for the retry`]);
+  }
   if (card.column_id !== "in_progress") {
     patch.column_id = "in_progress";
     patch.position = "end";

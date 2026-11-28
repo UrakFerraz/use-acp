@@ -5,6 +5,7 @@ import {
   createCardSchema,
   type KanbanCard,
   moveCardSchema,
+  retryCardSchema,
   updateCardSchema,
   workerStateSchema,
 } from "../kanban/contract.ts";
@@ -132,8 +133,9 @@ export function kanbanRouter(db: Queryable): Router {
   });
 
   router.post("/kanban/cards/:id/retry", async (req, res) => {
+    const body = retryCardSchema.parse(req.body ?? {});
     const card = await transition(param(req.params.id), (card, now) => {
-      const { patch, activity } = retryTransition(card, now);
+      const { patch, activity } = retryTransition(card, now, body.adw_override);
       return { write: patch, activity };
     });
     res.json({ card });

@@ -136,6 +136,16 @@ describe("retryTransition", () => {
     expect(patch.column_id).toBeUndefined();
   });
 
+  test("can set the ADW to run (Pick ADW), keeping it as the override", () => {
+    const { patch, activity } = retryTransition(
+      card({ column_id: "in_progress", run_state: "failed" }),
+      NOW,
+      "plan_build_test",
+    );
+    expect(patch).toMatchObject({ run_state: "pending", adw_override: "plan_build_test" });
+    expect(activity.map(([, text]) => text)).toContain("ADW set to plan_build_test for the retry");
+  });
+
   test("refuses anything not failed or cancelled", () => {
     expect(code(() => retryTransition(card({ run_state: "running" }), NOW))).toBe("not_retryable");
   });
