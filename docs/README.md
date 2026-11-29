@@ -31,7 +31,7 @@ Esta documentação descreve como cada parte funciona hoje, com fluxogramas, e t
 | [04-software-factory](04-software-factory/README.md) | ADWs, fases, gates, rosters e o waterfall | pronto |
 | [05-observability](05-observability/README.md) | Eventos, contextos, tokens, custo e dashboard | pronto |
 | [06-kanban](06-kanban/README.md) | Board, worker, chooser e o ciclo do card | pronto |
-| [07-newio](07-newio/README.md) | Contas, DMs, grupos, Work Sessions, agentes e connector | a escrever (estágio 8) |
+| [07-newio](07-newio/README.md) | Contas, DMs, grupos, Work Sessions, agentes e connector | pronto |
 | [08-memoria-e-contexto](08-memoria-e-contexto/README.md) | Memória, janelas de contexto, persistência de sessões e handoffs | a escrever (estágio 9) |
 | [09-producao-aws](09-producao-aws/README.md) | Arquitetura alvo na AWS e plano de migração em estágios | a escrever (estágio 10) |
 
