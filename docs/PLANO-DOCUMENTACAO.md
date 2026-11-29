@@ -1,5 +1,39 @@
 # Plano da documentação completa do projeto
 
+## Situação
+
+**Concluído.** Os 12 estágios foram entregues, um commit cada, no branch `docs/projeto`:
+
+| # | Estágio | Commit | Páginas | Diagramas |
+|---|---|---|---|---|
+| 0 | Índice, glossário e convenções | `19854a4` | `README.md` | 1 |
+| 1 | Visão geral e arquitetura | `e2c568c` | 5 | 12 |
+| 2 | Chat | `f4f32e0` | 4 | 7 |
+| 3 | Harness | `b0085e5` | 4 | 5 |
+| 4 | Agents Teams | `ac12a22` | 4 | 5 |
+| 5 | Software Factory | `e749fbd` | 5 | 9 |
+| 6 | Observability | `8d2ad1d` | 5 | 6 |
+| 7 | Kanban | `c3c8745` | 4 | 5 |
+| 8 | Newio | `5441775` | 5 | 6 |
+| 9 | Memória e contexto | `2dd774c` | 4 | 6 |
+| 10 | Produção na AWS | `ef3dcb0` | 5 | 5 |
+| 11 | Revisão final | este commit | — | — |
+
+### O que mudou em relação ao plano
+
+- **O doc de ADW e SDLC** foi absorvido pelo tópico do Software Factory, como `04-software-factory/adws.md`.
+- **Decisões do estágio 10,** tomadas com você: time pequeno; agentes em containers no ECS sobre EC2; chaves de API no Secrets Manager; um clone do GitHub por tarefa; AWS CDK em TypeScript. O rascunho da seção seguinte foi substituído pelas páginas de `09-producao-aws/`.
+- **Onde o código e os planos antigos discordavam, a documentação segue o código.** Exemplos:
+  - o papel do agente do Newio existe só no backend;
+  - os modos de permissão vêm do que o agente informou, não de um catálogo;
+  - o agy calcula o uso do turno pelos próprios passos.
+
+### Revisão final (estágio 11)
+
+- **Links:** 108 links relativos e âncoras entre as páginas conferidos com um verificador que segue a regra de âncoras do GitHub. Nenhum quebrado.
+- **Caminhos:** os 148 caminhos de arquivo citados entre crases foram conferidos no repositório. Só não existem os exemplos de propósito (`specs/x.md`) e os relativos à pasta `backend/` na tabela que a descreve.
+- **Diagramas:** todos validados de novo, de uma vez, com o `mermaid-cli`.
+
 ## Objetivo
 
 Documentar o projeto inteiro, tópico por tópico, em Markdown e em português. Cada tópico ganha fluxogramas em Mermaid, que o GitHub renderiza direto no `.md`. A última parte é um plano em estágios para levar o projeto à produção na AWS.
@@ -66,7 +100,7 @@ Cada pasta tem um `README.md` com a visão do tópico e links para páginas meno
 | 10 | **Produção na AWS** | `09-producao-aws/`: o diagnóstico do que hoje é só local (sem auth, CLIs de agente no host, pastas locais, tmux), a arquitetura alvo e um **plano de migração em estágios granulares**, cada um com entrega, critério de pronto e rollback | Você aprova a arquitetura alvo e a ordem dos estágios |
 | 11 | **Revisão final** | Links entre docs conferidos, todos os blocos Mermaid validados e tudo commitado | `mermaid-cli` valida todos os diagramas sem erro e nenhum link quebrado |
 
-### O que o estágio 10 vai propor (rascunho, para discutir lá)
+### O que o estágio 10 ia propor (rascunho, substituído por `09-producao-aws/`)
 
 - **Frontend:** build do Vite servido por S3 + CloudFront.
 - **Backend:** Express em ECS Fargate atrás de um ALB, que também aceita WebSocket.
