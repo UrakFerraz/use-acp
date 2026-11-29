@@ -32,7 +32,7 @@ Esta documentação descreve como cada parte funciona hoje, com fluxogramas, e t
 | [05-observability](05-observability/README.md) | Eventos, contextos, tokens, custo e dashboard | pronto |
 | [06-kanban](06-kanban/README.md) | Board, worker, chooser e o ciclo do card | pronto |
 | [07-newio](07-newio/README.md) | Contas, DMs, grupos, Work Sessions, agentes e connector | pronto |
-| [08-memoria-e-contexto](08-memoria-e-contexto/README.md) | Memória, janelas de contexto, persistência de sessões e handoffs | a escrever (estágio 9) |
+| [08-memoria-e-contexto](08-memoria-e-contexto/README.md) | Memória, janelas de contexto, persistência de sessões e handoffs | pronto |
 | [09-producao-aws](09-producao-aws/README.md) | Arquitetura alvo na AWS e plano de migração em estágios | a escrever (estágio 10) |
 
 Os links das pastas passam a funcionar à medida que cada estágio é entregue.
