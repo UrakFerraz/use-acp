@@ -28,7 +28,7 @@ Esta documentação descreve como cada parte funciona hoje, com fluxogramas, e t
 | [01-chat](01-chat/README.md) | Biblioteca `use-acp` e a tela de chat | pronto |
 | [02-harness](02-harness/README.md) | Hubs ACP, agentes e configuração de modelo e esforço | pronto |
 | [03-agents-teams](03-agents-teams/README.md) | Supervisor, membros, times e notas | pronto |
-| [04-software-factory](04-software-factory/README.md) | ADWs, fases, gates, rosters e o waterfall | a escrever (estágio 5); por ora, [ADW e SDLC](software-factory-adw-sdlc.md) |
+| [04-software-factory](04-software-factory/README.md) | ADWs, fases, gates, rosters e o waterfall | pronto |
 | [05-observability](05-observability/README.md) | Eventos, contextos, tokens, custo e dashboard | a escrever (estágio 6) |
 | [06-kanban](06-kanban/README.md) | Board, worker, chooser e o ciclo do card | a escrever (estágio 7); por ora, [demo/KANBAN-PLAN.md](../demo/KANBAN-PLAN.md) |
 | [07-newio](07-newio/README.md) | Contas, DMs, grupos, Work Sessions, agentes e connector | a escrever (estágio 8) |
@@ -78,7 +78,7 @@ Estes arquivos registram como cada parte foi construída: decisões, problemas e
 | **Time** | Um conjunto fixo de membros, como `pair` ou `full-team`. |
 | **AcpMember** | Cliente ACP reutilizável (`demo/teams-acp/acp-member.ts`) com que o Teams, o Factory e o Kanban falam com outros agentes. |
 | **Software Factory** | Agente ACP (`demo/software-factory-acp`, porta 3009) que executa ADWs. |
-| **ADW (AI Developer Workflow)** | Receita fixa de **fases** para um tipo de tarefa, como `plan_build_test`. Ver [ADW e SDLC](software-factory-adw-sdlc.md). |
+| **ADW (AI Developer Workflow)** | Receita fixa de **fases** para um tipo de tarefa, como `plan_build_test`. Ver [ADWs](04-software-factory/adws.md). |
 | **SDLC** | *Software Development Life Cycle*: planejar → construir → testar → revisar → documentar. Também é o nome do ADW mais completo, `simple_sdlc`. |
 | **Fase (phase, stage)** | Um passo de um ADW, de um destes tipos: `agent` (turno de IA), `code` (determinístico, como testes ou git) ou `engineer` (o pedido humano). |
 | **Papel (role)** | Quem faz uma fase de agente: planner, builder, reviewer, documenter ou scout. |
