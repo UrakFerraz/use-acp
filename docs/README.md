@@ -24,7 +24,7 @@ Esta documentação descreve como cada parte funciona hoje, com fluxogramas, e t
 
 | Pasta | Tópico | Estado |
 |---|---|---|
-| [00-visao-geral](00-visao-geral/README.md) | Arquitetura, processos, portas, dados, como rodar | a escrever (estágio 1) |
+| [00-visao-geral](00-visao-geral/README.md) | Arquitetura, processos, portas, dados, como rodar | pronto |
 | [01-chat](01-chat/README.md) | Biblioteca `use-acp` e a tela de chat | a escrever (estágio 2) |
 | [02-harness](02-harness/README.md) | Hubs ACP, agentes e configuração de modelo e esforço | a escrever (estágio 3) |
 | [03-agents-teams](03-agents-teams/README.md) | Supervisor, membros, times e notas | a escrever (estágio 4) |
