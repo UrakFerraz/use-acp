@@ -355,7 +355,7 @@ Por que o workflow é assim:
 | **O token do GitHub App** em vez do `GITHUB_TOKEN` | Ele lê os repositórios de código e de skills. E um PR aberto com o `GITHUB_TOKEN` não dispara os workflows de checagem |
 | **As skills copiadas para `.claude/skills/`** | O plugin da organização é privado. Copiar as skills do commit atual é simples, e o SHA vai para a descrição do PR: é o registro de **quais versões das políticas** estavam em vigor |
 | **O código clonado em `code/`, só para leitura** | O spec precisa conhecer os arquivos e os padrões existentes. A guarda depois do `claude -p` garante que nada além do `spec.md` mudou |
-| **`/spec-from-intent` sem o prefixo do plugin** | No CI, a skill entra como skill do projeto (`.claude/skills/`), e não pelo plugin. Por isso o nome não leva o `politicas:`. Se a versão instalada não aceitar o comando no modo `-p`, troque o prompt por "Use a skill spec-from-intent para a pasta $d" |
+| **`/spec-from-intent` sem o prefixo do plugin** | No CI, a skill entra como skill do projeto (`.claude/skills/`), e não pelo plugin. Por isso o nome não leva o `politicas:`. O modo `-p` expande o `/nome-da-skill` antes de rodar, segundo a [documentação do modo headless](https://code.claude.com/docs/en/headless) |
 | **`--permission-mode dontAsk`** | Num job sem pessoa, toda ação fora do `--allowedTools` é negada em vez de ficar esperando |
 
 Antes de usar, confira os nomes das opções do `claude` e o formato de `--allowedTools` na [referência do CLI](https://code.claude.com/docs/en/cli-reference) da versão instalada.
