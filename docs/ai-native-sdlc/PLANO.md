@@ -21,7 +21,7 @@ Guia para implementar o *The AI-native SDLC playbook* nos projetos Next.js + Str
 | 3 | Build | `03-build/`: plan mode e auto mode, fonte da verdade, `CLAUDE.md`, skills e hooks de build, sessões paralelas e subagentes | pronto |
 | 4 | Test | `04-test/`: loop de verificação, evals contínuas no CI | pronto |
 | 5 | Deploy | `05-deploy/`: revisão de PR, hooks como portões, managed settings, CI/CD e deploy | pronto |
-| 6 | Maintain | `06-maintain/fechando-o-loop.md` | a fazer |
+| 6 | Maintain | `06-maintain/fechando-o-loop.md` | pronto |
 | 7 | Implantação e revisão | `07-implantacao/`: plano de adoção nos 4 projetos, papéis e métricas, recursos; revisão de links e diagramas | a fazer |
 
 ## Como cada estágio termina
