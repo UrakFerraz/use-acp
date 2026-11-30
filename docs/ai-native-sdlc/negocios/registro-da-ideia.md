@@ -50,17 +50,17 @@ Cada etapa deixa um **registro**: o pedido, o design e a especificação, o plan
 Os exemplos são tarefas da rotina dos portais:
 - **criação de páginas:** a página de uma coleção;
 - **alteração de páginas:** os ambientes indicados nas páginas de produto;
-- **criação de features:** os filtros e a calculadora de caixas;
+- **criação de features:** os filtros por acabamento, tamanho e ambiente;
 - **criação de landing pages:** o lançamento de uma coleção;
 - **criação de formulários:** o pedido de orçamento;
 - **criação de galerias:** a galeria de ambientes.
 
 | Etapa | O que o negócio faz | O que o agente faz | Quem aprova |
 |---|---|---|---|
-| **Planejar** | Descreve o pedido com as próprias palavras, por exemplo a landing page de lançamento | Faz as perguntas de um analista e escreve o registro do pedido. Também sugere pedidos a partir dos dados disponíveis para tirar insights, como as buscas por "quantas caixas", que sugerem a calculadora | O product owner |
+| **Planejar** | Descreve o pedido com as próprias palavras, por exemplo a landing page de lançamento | Faz as perguntas de um analista e escreve o registro do pedido. Também sugere pedidos a partir dos dados disponíveis para tirar insights, como as buscas por "porcelanato para área externa", que sugerem um filtro por ambiente | O product owner |
 | **Desenhar** | O **time de UX cria o design**, e o product owner revisa | Escreve a especificação seguindo o design do UX e as regras da empresa, por exemplo o formulário de orçamento com os campos do design. Quando duas regras não combinam, mostra a situação e sugere um caminho | O product owner, com o time de UX e os donos de cada regra |
 | **Construir** | Acompanha o andamento | Escreve um plano e constrói depois de aprovado: os campos no painel de conteúdo, a página da coleção e os filtros | O engenheiro, e o líder técnico nas mudanças maiores |
-| **Testar** | Recebe a entrega já conferida | Confere o próprio trabalho. Por exemplo, a calculadora dá 11 caixas para 20 m² com 10% de perda e caixas de 2,16 m², e a galeria fica igual ao design do UX | A prova vai anexada à entrega |
+| **Testar** | Recebe a entrega já conferida | Confere o próprio trabalho. Por exemplo, cada filtro mostra só os produtos certos, e a galeria fica igual ao design do UX | A prova vai anexada à entrega |
 | **Publicar** | A pessoa responsável libera a publicação | Faz uma primeira revisão de cada mudança, atende aos ajustes pedidos pela equipe e confere a entrega num portal de teste | Um engenheiro da equipe aprova a mudança, e a pessoa responsável libera |
 | **Acompanhar** | Decide o que fazer quando um indicador merece atenção | Acompanha os indicadores com os dados disponíveis para tirar insights. Quando algo muda, explica o que viu e pergunta ao responsável se prefere **manter, ajustar ou reverter**, e segue a decisão | O responsável pela página |
 

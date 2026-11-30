@@ -12,7 +12,7 @@ Ao longo do documento, usamos seis tipos de tarefa que fazem parte da rotina dos
 |---|---|
 | **Criação de páginas** | A página de uma coleção nova de porcelanatos |
 | **Alteração de páginas** | Incluir os ambientes indicados (sala, cozinha, banheiro, área externa) nas páginas de produto que já existem |
-| **Criação de features** | Os filtros por acabamento e tamanho na lista de produtos, e uma calculadora de quantas caixas comprar |
+| **Criação de features** | Os filtros por acabamento, tamanho e ambiente na lista de produtos |
 | **Criação de landing pages** | A landing page de lançamento de uma coleção |
 | **Criação de formulários** | O formulário de pedido de orçamento |
 | **Criação de galerias** | A galeria de ambientes, com fotos dos revestimentos aplicados |
@@ -88,7 +88,7 @@ O registro sai pronto, e o marketing confirma.
 
 **Os dados ajudam a planejar.** Os agentes contam com os **dados disponíveis para tirarem insights**: as páginas mais visitadas, as buscas feitas no portal, os filtros mais usados e as páginas que levam a pedidos de orçamento. Com isso, eles podem **sugerir** pedidos. Exemplo:
 
-> As buscas por "quantas caixas" cresceram nas páginas de porcelanato. Sugerimos uma calculadora de caixas nessas páginas.
+> As buscas por "porcelanato para área externa" cresceram. Sugerimos um filtro por ambiente na lista de produtos.
 
 A sugestão vira um registro como qualquer outro, e o product owner decide.
 
@@ -121,7 +121,7 @@ O padrão das páginas pede um prazo de retorno, e a marca prefere não prometer
 **Exemplo: a página da coleção e os filtros.** O plano prevê, nesta ordem:
 1. os campos novos no **painel de conteúdo**, onde o marketing cadastra os produtos: formato, acabamento e ambientes indicados;
 2. a página da coleção, seguindo o design do UX;
-3. os filtros por acabamento e tamanho na lista de produtos.
+3. os filtros por acabamento, tamanho e ambiente na lista de produtos.
 
 O agente segue o **manual dos agentes** (a seção 5), então a página sai no mesmo padrão das outras do portal.
 
@@ -146,7 +146,7 @@ Um subagente confere cada entrega antes de ela voltar ao engenheiro.
 | **O que o agente faz** | Confere o próprio trabalho, quantas vezes for preciso, antes de entregar: a página abre, os filtros funcionam, os números estão certos e a tela está igual ao design do UX |
 | **Quem aprova** | A prova da conferência vai anexada à entrega, para quem revisa no passo seguinte |
 
-**Exemplo: a calculadora de caixas,** uma criação de feature. Ela é testada com casos conhecidos. Para 20 m², com 10% de perda no corte, e caixas de 2,16 m², o resultado tem de ser **11 caixas**: são 22 m² divididos por 2,16, arredondados para cima.
+**Exemplo: os filtros,** uma criação de feature. Eles são testados com casos conhecidos: o filtro "acabamento acetinado" mostra só os porcelanatos acetinados, o filtro "90x90" só os desse formato, e a combinação dos dois só os que atendem aos dois.
 
 **Exemplo: a galeria de ambientes.** O agente abre a página, tira uma foto da tela e compara com o design do UX. Se algo estiver diferente, ajusta e confere de novo.
 
