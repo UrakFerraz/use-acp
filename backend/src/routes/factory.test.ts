@@ -9,7 +9,7 @@ import type {
 import { migrate } from "../db/migrate.ts";
 import { createTestSchema, DATABASE_URL } from "../db/test-db.ts";
 import type { Db, Queryable } from "../db.ts";
-import { upsertSql } from "../queries/factory.ts";
+import { sweepStaleRuns, upsertSql } from "../queries/factory.ts";
 import { post, request } from "../test-utils.ts";
 
 const ISO = "2026-09-20T10:00:00.000Z";
@@ -142,8 +142,10 @@ describe("POST /api/factory/ingest: validation", () => {
       inserted: { events: 1, envelopes: 1, gates: 1 },
       upserted: { runs: 1, phases: 1, agents: 1, prompts: 1 },
     });
-    // one upsert/insert statement per non-empty array
-    expect(calls).toHaveLength(7);
+    // one upsert/insert statement per non-empty array, then the heartbeat
+    expect(calls).toHaveLength(8);
+    expect(calls[7]?.text).toContain("heartbeat_at = now()");
+    expect(calls[7]?.values).toEqual([["adw-1"]]);
   });
 
   test("accepts a partial phase row (a phase end carries only what changed)", async () => {
@@ -300,6 +302,86 @@ describe.skipIf(!DATABASE_URL)("Software factory (needs OBSERVABILITY_DATABASE_U
       "SELECT status, archived, total_tokens FROM factory_runs WHERE adw_id = 'adw-arch'",
     );
     expect(rows).toEqual([{ status: "success", archived: true, total_tokens: "1200" }]);
+  });
+
+  test("ingest stamps the heartbeat of every run its rows belong to", async () => {
+    await ingest({ runs: [runRow({ adw_id: "adw-beat", rev: 1 })] });
+    await db.query("UPDATE factory_runs SET heartbeat_at = NULL WHERE adw_id = 'adw-beat'");
+    // an event alone is enough to show the process is alive
+    await ingest({ events: [eventRow({ event_id: "evt-beat", adw_id: "adw-beat" })] });
+    const { rows } = await db.query(
+      "SELECT heartbeat_at FROM factory_runs WHERE adw_id = 'adw-beat'",
+    );
+    expect(rows[0].heartbeat_at).toBeInstanceOf(Date);
+  });
+
+  test("the sweep fails a silent running run and its running phases, and nothing else", async () => {
+    await ingest({
+      runs: [
+        runRow({ adw_id: "adw-dead", rev: 1 }),
+        runRow({ adw_id: "adw-live", rev: 1 }),
+        runRow({ adw_id: "adw-done", status: "success", ended_at: LATER, rev: 1 }),
+      ],
+      phases: [
+        phaseRow({ phase_id: "adw-dead_01", adw_id: "adw-dead", status: "success", rev: 1 }),
+        phaseRow({ phase_id: "adw-dead_02", adw_id: "adw-dead", status: "running", rev: 1 }),
+        phaseRow({ phase_id: "adw-dead_03", adw_id: "adw-dead", status: "queued", rev: 1 }),
+        phaseRow({ phase_id: "adw-live_01", adw_id: "adw-live", status: "running", rev: 1 }),
+      ],
+    });
+    await db.query(
+      `UPDATE factory_runs SET heartbeat_at = now() - interval '2 minutes'
+       WHERE adw_id IN ('adw-dead', 'adw-done')`,
+    );
+
+    const ended = await sweepStaleRuns(db, 60_000);
+    expect(ended.map((r) => r.adwId)).toEqual(["adw-dead"]);
+    expect(ended[0]?.lastSeen).not.toBeNull();
+
+    const runs = await db.query(
+      `SELECT adw_id, status, ended_at IS NOT NULL AS ended, error FROM factory_runs
+       WHERE adw_id IN ('adw-dead', 'adw-live', 'adw-done') ORDER BY adw_id`,
+    );
+    expect(runs.rows.map((r) => [r.adw_id, r.status, r.ended])).toEqual([
+      ["adw-dead", "fail", true],
+      ["adw-done", "success", true],
+      ["adw-live", "running", false],
+    ]);
+    expect(runs.rows[0].error).toMatch(/factory process stopped reporting \(last seen /);
+
+    const phases = await db.query(
+      `SELECT phase_id, status FROM factory_phases
+       WHERE adw_id IN ('adw-dead', 'adw-live') ORDER BY phase_id`,
+    );
+    expect(phases.rows).toEqual([
+      { phase_id: "adw-dead_01", status: "success" },
+      { phase_id: "adw-dead_02", status: "fail" },
+      { phase_id: "adw-dead_03", status: "queued" },
+      { phase_id: "adw-live_01", status: "running" },
+    ]);
+
+    // a second sweep has nothing left to do
+    expect((await sweepStaleRuns(db, 60_000)).map((r) => r.adwId)).not.toContain("adw-dead");
+
+    // the process was alive after all: its next heartbeat (a higher rev) brings the run back
+    await ingest({ runs: [runRow({ adw_id: "adw-dead", rev: 2 })] });
+    const revived = await db.query("SELECT status FROM factory_runs WHERE adw_id = 'adw-dead'");
+    expect(revived.rows).toEqual([{ status: "running" }]);
+  });
+
+  test("a run from before heartbeats is judged by its last update", async () => {
+    await ingest({ runs: [runRow({ adw_id: "adw-legacy", rev: 1 })] });
+    await db.query(
+      `UPDATE factory_runs SET heartbeat_at = NULL, updated_at = now() - interval '1 day'
+       WHERE adw_id = 'adw-legacy'`,
+    );
+    const ended = await sweepStaleRuns(db, 60_000);
+    expect(ended).toContainEqual({ adwId: "adw-legacy", lastSeen: null });
+    const { rows } = await db.query(
+      "SELECT status, error FROM factory_runs WHERE adw_id = 'adw-legacy'",
+    );
+    expect(rows[0]).toMatchObject({ status: "fail" });
+    expect(rows[0].error).toMatch(/no heartbeat/);
   });
 
   test("detail embeds phases, agents and the read/written usage", async () => {

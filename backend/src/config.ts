@@ -4,6 +4,8 @@ export interface Config {
   databaseUrl: string;
   /** How long a kanban worker may go without calling before the cards it holds are ended */
   kanbanWorkerStaleMs: number;
+  /** How long a running factory run may go without any ingest before it is failed */
+  factoryRunStaleMs: number;
 }
 
 /** Reads the environment once, at startup, so a bad setup fails before anything listens. */
@@ -28,6 +30,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  // The factory's tracer re-sends a running run every 15 s; a minute of silence is 4 missed beats
+  const factoryRunStaleMs = Number(env.FACTORY_RUN_STALE_MS ?? 60_000);
+  if (!Number.isFinite(factoryRunStaleMs) || factoryRunStaleMs < 10_000) {
+    throw new Error(
+      `FACTORY_RUN_STALE_MS must be a number of milliseconds, at least 10000, got "${env.FACTORY_RUN_STALE_MS}"`,
+    );
+  }
+
   // Loopback by default: the Vite dev server proxies to it, nothing else should reach it.
-  return { port, host: env.HOST ?? "127.0.0.1", databaseUrl, kanbanWorkerStaleMs };
+  return {
+    port,
+    host: env.HOST ?? "127.0.0.1",
+    databaseUrl,
+    kanbanWorkerStaleMs,
+    factoryRunStaleMs,
+  };
 }

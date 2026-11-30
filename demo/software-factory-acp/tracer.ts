@@ -52,6 +52,11 @@ export interface CreateTracerOptions {
   now?: () => Date;
   backoffStartMs?: number;
   backoffMaxMs?: number;
+  /**
+   * While the run is `running`, re-send its row after this long without any successful send, so
+   * the backend can tell a quiet run (a long agent call) from a dead process. Default 15 s.
+   */
+  heartbeatMs?: number;
 }
 
 export const DEFAULT_API_URL = "http://127.0.0.1:3010/api/factory/ingest";
@@ -59,6 +64,8 @@ const DEFAULT_MAX_QUEUE = 2000;
 const DEFAULT_INTERVAL_MS = 500;
 const DEFAULT_BACKOFF_START_MS = 250;
 const DEFAULT_BACKOFF_MAX_MS = 10_000;
+/** Well under the backend's FACTORY_RUN_STALE_MS (60 s by default) */
+const DEFAULT_HEARTBEAT_MS = 15_000;
 /** The ingest route's per-array caps */
 const BATCH_LIMITS = { events: 500, envelopes: 100, gates: 200 } as const;
 /** An event that ends something the UI waits on is sent at once, not on the next tick. */
@@ -101,6 +108,8 @@ export function createTracer(opts: CreateTracerOptions): FactoryTracer {
   const adwId = opts.adwId;
   const backoffStartMs = opts.backoffStartMs ?? DEFAULT_BACKOFF_START_MS;
   const backoffMaxMs = opts.backoffMaxMs ?? DEFAULT_BACKOFF_MAX_MS;
+  const heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+  let lastSentMs = now().getTime();
 
   let rev = 0;
   const state: Record<UpsertKind, Map<string, Record<string, unknown>>> = {
@@ -203,6 +212,7 @@ export function createTracer(opts: CreateTracerOptions): FactoryTracer {
           throw new Error(`ingest failed with status ${res.status}`);
         }
         backoffMs = backoffStartMs;
+        lastSentMs = now().getTime();
       } catch (error) {
         batch.restore();
         const message = error instanceof Error ? error.message : String(error);
@@ -214,7 +224,14 @@ export function createTracer(opts: CreateTracerOptions): FactoryTracer {
     }
   }
 
+  /** Re-sends a running run's row once nothing has gone out for `heartbeatMs`. */
+  function beat(): void {
+    if (closed || state.runs.get(adwId)?.status !== "running") return;
+    if (now().getTime() - lastSentMs >= heartbeatMs) upsert("runs", adwId, {});
+  }
+
   function flush(): Promise<void> {
+    beat();
     if (flushing) {
       // Rows queued while a send is in flight go out right after it, not a tick later.
       again = true;

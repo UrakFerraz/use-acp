@@ -29,8 +29,18 @@ flowchart LR
 | Agrupamento | Linhas com a mesma chave são juntadas antes do envio: o mais novo vence campo a campo, e o `rev` maior vence |
 | No backend | Runs, fases, sessões de agente e prompts são gravados por **upsert com `rev`**: uma linha fora de ordem nunca volta atrás, e um campo nulo não apaga o que já foi gravado. Eventos, envelopes e gates só são inseridos |
 | Fim do run | `tracer.close(5000)`: esvazia a fila com prazo de 5 s antes de o prompt responder |
+| Batimento | Enquanto o run está `running`, o tracer reenvia a linha do run depois de 15 s sem nenhum envio. Assim uma chamada longa a um agente não parece um processo morto |
 
 O destino é `FACTORY_API_URL`, ou o `observability.api` do roster.
+
+### Run cujo processo sumiu
+
+Só o processo da fábrica encerra um run. Se ele morre de vez (reboot, `kill -9`, o hub derrubou o processo), ninguém manda o status final. Por isso o backend cuida disso:
+
+- Todo lote de `/factory/ingest` grava `factory_runs.heartbeat_at = now()` nos runs a que suas linhas pertencem (migração 019).
+- A cada 15 s, o backend procura runs `running` sem nenhum envio há mais de `FACTORY_RUN_STALE_MS` (padrão 60 s). Um run de antes da migração conta a partir do `updated_at`. Esses runs viram `fail`, com `ended_at` e o erro "the factory process stopped reporting", e suas fases ainda `running` também viram `fail`. As fases `queued` ficam como estão.
+- A busca só começa depois que o backend está no ar há mais que esse limite, para que um restart não falhe runs vivos.
+- O `rev` não muda. Se o processo estava vivo, o próximo batimento dele tem `rev` maior e devolve o run a `running`.
 
 ### Eventos do trace
 
