@@ -233,7 +233,7 @@ export function AppSidebar( {
             </svg>
           </div>
           <div className="min-w-0 flex-1 leading-tight">
-            <h1 className="truncate text-sm font-semibold">Vastness of Agents</h1>
+            <h1 className="truncate text-sm font-semibold">Agents OS</h1>
             <p className="text-xs text-muted-foreground">
               AI-driven development system · by{ " " }
               <a
