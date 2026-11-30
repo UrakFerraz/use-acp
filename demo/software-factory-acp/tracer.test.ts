@@ -208,4 +208,39 @@ describe("createTracer", () => {
     await tracer.close();
     expect(bodies).toHaveLength(1);
   });
+
+  it("re-sends a running run's row as a heartbeat after a quiet stretch, and stops once it ends", async () => {
+    const { bodies, fetchImpl } = recordingFetch();
+    let clock = Date.parse(ISO);
+    const now = () => new Date(clock);
+    const tracer = createTracer({
+      adwId: "a",
+      eventsLogPath,
+      fetchImpl,
+      now,
+      heartbeatMs: 15_000,
+      ...quiet,
+    });
+    tracer.run({ adw_name: "adw_scout", status: "running", started_at: ISO });
+    await tracer.flush();
+    expect(bodies).toHaveLength(1);
+
+    // quiet, but not for long enough
+    clock += 10_000;
+    await tracer.flush();
+    expect(bodies).toHaveLength(1);
+
+    clock += 5_000;
+    await tracer.flush();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]?.runs?.[0]).toMatchObject({ adw_id: "a", status: "running", started_at: ISO });
+    expect(Number(bodies[1]?.runs?.[0]?.rev)).toBeGreaterThan(Number(bodies[0]?.runs?.[0]?.rev));
+
+    tracer.run({ status: "success", ended_at: ISO });
+    await tracer.flush();
+    expect(bodies).toHaveLength(3);
+    clock += 60_000;
+    await tracer.flush();
+    expect(bodies).toHaveLength(3);
+  });
 });

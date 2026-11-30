@@ -55,6 +55,7 @@ describe("loadConfig", () => {
       host: "127.0.0.1",
       databaseUrl: "postgresql://x",
       kanbanWorkerStaleMs: 60_000,
+      factoryRunStaleMs: 60_000,
     });
   });
 
@@ -65,6 +66,14 @@ describe("loadConfig", () => {
     );
     expect(() => loadConfig({ ...env, KANBAN_WORKER_STALE_MS: "2000" })).toThrow(
       /KANBAN_WORKER_STALE_MS/,
+    );
+  });
+
+  test("reads the factory run stale limit, and refuses one too short to be safe", () => {
+    const env = { OBSERVABILITY_DATABASE_URL: "postgresql://x" };
+    expect(loadConfig({ ...env, FACTORY_RUN_STALE_MS: "90000" }).factoryRunStaleMs).toBe(90_000);
+    expect(() => loadConfig({ ...env, FACTORY_RUN_STALE_MS: "5000" })).toThrow(
+      /FACTORY_RUN_STALE_MS/,
     );
   });
 

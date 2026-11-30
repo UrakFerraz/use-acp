@@ -236,7 +236,7 @@ export async function ingestFactory(
     prompts?: FactoryPromptRow[];
   },
 ): Promise<IngestCounts> {
-  return {
+  const counts = {
     runs: await run(db, RUN_SQL, body.runs),
     phases: await run(db, PHASE_SQL, body.phases),
     agents: await run(db, AGENT_SESSION_SQL, body.agents),
@@ -245,6 +245,60 @@ export async function ingestFactory(
     gates: await run(db, GATE_SQL, body.gates),
     prompts: await run(db, PROMPT_SQL, body.prompts),
   };
+  // Any row from a run's process shows that process is alive (see sweepStaleRuns)
+  const adwIds = new Set<string>();
+  for (const rows of Object.values(body)) {
+    for (const row of rows ?? []) adwIds.add((row as { adw_id: string }).adw_id);
+  }
+  if (adwIds.size > 0) {
+    await db.query(`UPDATE factory_runs SET heartbeat_at = now() WHERE adw_id = ANY($1::text[])`, [
+      [...adwIds],
+    ]);
+  }
+  return counts;
+}
+
+export interface StaleRun {
+  adwId: string;
+  /** When its process last sent anything, or null if it never did since heartbeats began */
+  lastSeen: string | null;
+}
+
+/**
+ * Fails the runs still `running` whose factory process has sent nothing for longer than `staleMs`
+ * (it was killed, or the machine rebooted), along with their phases still `running`. A run from
+ * before heartbeats existed counts from its last update. `rev` is left alone: if the process was
+ * alive after all, its next heartbeat carries a higher rev and puts the run back to `running`.
+ */
+export async function sweepStaleRuns(db: Queryable, staleMs: number): Promise<StaleRun[]> {
+  const { rows } = await db.query(
+    `WITH stale AS (
+       SELECT adw_id, heartbeat_at FROM factory_runs
+       WHERE (status = 'running' OR status IS NULL)
+         AND COALESCE(heartbeat_at, updated_at) < now() - make_interval(secs => $1)
+       FOR UPDATE
+     ), runs AS (
+       UPDATE factory_runs r
+       SET status = 'fail', ended_at = COALESCE(r.ended_at, now()), updated_at = now(),
+           error = COALESCE(r.error, 'the factory process stopped reporting (' ||
+             COALESCE('last seen ' || to_char(s.heartbeat_at AT TIME ZONE 'UTC',
+               'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'no heartbeat') || '), which ended the run')
+       FROM stale s WHERE r.adw_id = s.adw_id
+       RETURNING r.adw_id, s.heartbeat_at
+     ), phases AS (
+       UPDATE factory_phases p
+       SET status = 'fail', ended_at = COALESCE(p.ended_at, now()), updated_at = now(),
+           error = COALESCE(p.error, 'the factory process stopped reporting, which ended the run')
+       FROM runs WHERE p.adw_id = runs.adw_id AND p.status = 'running'
+       RETURNING p.phase_id
+     )
+     SELECT adw_id, heartbeat_at FROM runs ORDER BY adw_id`,
+    [staleMs / 1000],
+  );
+  return (rows as Array<{ adw_id: string; heartbeat_at: Date | null }>).map((row) => ({
+    adwId: row.adw_id,
+    lastSeen: row.heartbeat_at?.toISOString() ?? null,
+  }));
 }
 
 export async function setRunArchived(
