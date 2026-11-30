@@ -54,7 +54,18 @@ describe("loadConfig", () => {
       port: 3010,
       host: "127.0.0.1",
       databaseUrl: "postgresql://x",
+      kanbanWorkerStaleMs: 60_000,
     });
+  });
+
+  test("reads the kanban worker stale limit, and refuses one too short to be safe", () => {
+    const env = { OBSERVABILITY_DATABASE_URL: "postgresql://x" };
+    expect(loadConfig({ ...env, KANBAN_WORKER_STALE_MS: "120000" }).kanbanWorkerStaleMs).toBe(
+      120_000,
+    );
+    expect(() => loadConfig({ ...env, KANBAN_WORKER_STALE_MS: "2000" })).toThrow(
+      /KANBAN_WORKER_STALE_MS/,
+    );
   });
 
   test("rejects a bad port", () => {

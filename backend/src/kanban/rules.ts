@@ -248,3 +248,30 @@ export function workerTransition(card: KanbanCard, body: WorkerStateBody, now: s
   }
   return { patch, activity };
 }
+
+/**
+ * Ends a card whose worker went silent (no call to /kanban/worker/* for a while: the machine
+ * rebooted, the process was killed). The factory process went down with the worker's connection,
+ * so a run it held is over: cancelling becomes cancelled, choosing/running becomes failed. Null when
+ * the card is no longer that worker's to end. `claimed_by` stays, to show whose run it was; a late
+ * report from that worker is then refused as not_held.
+ */
+export function expireTransition(
+  card: KanbanCard,
+  worker: { id: string; lastSeen: string | null },
+  now: string,
+): Transition | null {
+  if (card.claimed_by !== worker.id || !WORKER_HELD.includes(card.run_state)) return null;
+  const seen = worker.lastSeen ? `last seen ${worker.lastSeen}` : "never seen since it claimed";
+  if (card.run_state === "cancelling") {
+    return {
+      patch: { run_state: "cancelled", finished_at: now },
+      activity: [["run", `worker ${worker.id} stopped reporting (${seen}), run cancelled`]],
+    };
+  }
+  const error = `the kanban worker ${worker.id} stopped reporting (${seen}), which ended the run -- retry the card`;
+  return {
+    patch: { run_state: "failed", finished_at: now, error },
+    activity: [["run", `run failed: ${error}`]],
+  };
+}

@@ -6,6 +6,7 @@ import { migrate } from "../db/migrate.ts";
 import { createTestSchema, DATABASE_URL } from "../db/test-db.ts";
 import type { Db } from "../db.ts";
 import type { KanbanActivity, KanbanCard } from "../kanban/contract.ts";
+import { sweepStaleClaims } from "./kanban.ts";
 
 describe.skipIf(!DATABASE_URL)("Kanban API (needs OBSERVABILITY_DATABASE_URL)", () => {
   let db: Db;
@@ -30,6 +31,7 @@ describe.skipIf(!DATABASE_URL)("Kanban API (needs OBSERVABILITY_DATABASE_URL)", 
   beforeEach(async () => {
     await db.query("DELETE FROM kanban_cards");
     await db.query("DELETE FROM kanban_card_activity");
+    await db.query("DELETE FROM kanban_workers");
   });
 
   async function call<T = Record<string, unknown>>(
@@ -272,5 +274,77 @@ describe.skipIf(!DATABASE_URL)("Kanban API (needs OBSERVABILITY_DATABASE_URL)", 
       "ADW plan: spec only",
       "run started",
     ]);
+  });
+
+  test("a worker's calls are its heartbeat; the sweep ends the cards of a silent one", async () => {
+    // w1 runs one card and is cancelling another; w2 runs a third and keeps calling
+    const running = await create({ folder: "/repo/run" });
+    const cancelling = await create({ folder: "/repo/cancel" });
+    const alive = await create({ folder: "/repo/alive" });
+    for (const card of [running, cancelling]) {
+      await move(card.id, "in_progress");
+      expect((await claim("w1")).body.card?.id).toBe(card.id);
+    }
+    await report(running.id, { run_state: "running", adw_run_id: "r1" });
+    await report(cancelling.id, { run_state: "running", adw_run_id: "r2" });
+    await move(cancelling.id, "backlog");
+    await move(alive.id, "in_progress");
+    expect((await claim("w2")).body.card?.id).toBe(alive.id);
+
+    const seen = await db.query("SELECT worker_id FROM kanban_workers ORDER BY worker_id");
+    expect(seen.rows.map((r) => r.worker_id)).toEqual(["w1", "w2"]);
+
+    // nobody is stale yet
+    expect(await sweepStaleClaims(db, 60_000)).toEqual([]);
+
+    // w1 went silent two minutes ago
+    await db.query(
+      "UPDATE kanban_workers SET last_seen = now() - interval '2 minutes' WHERE worker_id = 'w1'",
+    );
+    const ended = await sweepStaleClaims(db, 60_000);
+    expect(ended.map((c) => [c.id, c.run_state]).sort()).toEqual(
+      [
+        [running.id, "failed"],
+        [cancelling.id, "cancelled"],
+      ].sort(),
+    );
+    const failed = (await call<{ card: KanbanCard }>("GET", `/cards/${running.id}`)).body.card;
+    expect(failed).toMatchObject({
+      run_state: "failed",
+      claimed_by: "w1",
+      column_id: "in_progress",
+    });
+    expect(failed.error).toMatch(/w1 stopped reporting/);
+    expect(failed.finished_at).not.toBeNull();
+    const activity = await call<{ activity: KanbanActivity[] }>(
+      "GET",
+      `/cards/${running.id}/activity`,
+    );
+    expect(activity.body.activity.at(-1)?.text).toMatch(/run failed: .*w1 stopped reporting/);
+
+    // w2's card is untouched, and a second sweep finds nothing
+    expect(
+      (await call<{ card: KanbanCard }>("GET", `/cards/${alive.id}`)).body.card.run_state,
+    ).toBe("choosing");
+    expect(await sweepStaleClaims(db, 60_000)).toEqual([]);
+
+    // w1 comes back late: its report is refused, and it is alive again
+    expect((await report(running.id, { run_state: "succeeded" })).status).toBe(409);
+    const back = await db.query(
+      "SELECT last_seen > now() - interval '5 seconds' AS fresh FROM kanban_workers WHERE worker_id = 'w1'",
+    );
+    expect(back.rows[0].fresh).toBe(true);
+  });
+
+  test("a card claimed by a worker with no heartbeat row counts from its claim", async () => {
+    const card = await create();
+    await move(card.id, "in_progress");
+    await claim("w1");
+    await db.query("DELETE FROM kanban_workers");
+    expect(await sweepStaleClaims(db, 60_000)).toEqual([]);
+    await db.query("UPDATE kanban_cards SET claimed_at = now() - interval '2 minutes'");
+    const [ended] = await sweepStaleClaims(db, 60_000);
+    expect(ended).toMatchObject({ id: card.id, run_state: "failed" });
+    expect(ended?.error).toMatch(/never seen since it claimed/);
   });
 });

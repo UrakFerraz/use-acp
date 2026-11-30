@@ -76,6 +76,8 @@ Quando o card sai de In Progress, o backend o marca `cancelling`, e o próximo `
 | O registro ainda diz `running` | `failed`: o run morreu com a conexão |
 | O card estava `cancelling` | `cancelled` |
 
+Se o worker não voltar, o backend resolve sozinho: depois de 1 minuto sem nenhuma chamada do worker, os cards que ele segurava ficam `failed` (ou `cancelled`, se estavam `cancelling`). Veja "O worker sumiu" em [ciclo-do-card.md](ciclo-do-card.md).
+
 ## O chooser
 
 `demo/kanban-worker/chooser.ts`. Para um card sem ADW, o worker abre uma **sessão curta** num agente ACP, Claude Code pelo hub 3003 por padrão, e pergunta qual ADW usar.

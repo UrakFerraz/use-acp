@@ -3,6 +3,7 @@ import type { KanbanCard } from "./contract.ts";
 import {
   checkDelete,
   checkEdit,
+  expireTransition,
   KanbanError,
   moveTransition,
   retryTransition,
@@ -296,5 +297,39 @@ describe("workerTransition", () => {
     );
     expect(patch).toMatchObject({ run_state: "failed", error: "tests red after 3 rounds" });
     expect(patch.column_id).toBeUndefined();
+  });
+});
+
+describe("expireTransition", () => {
+  const worker = { id: "w1", lastSeen: "2026-11-28T11:58:00.000Z" };
+  const held = (run_state: KanbanCard["run_state"]) =>
+    card({ column_id: "in_progress", run_state, claimed_by: "w1" });
+
+  test("a running or choosing card of a silent worker fails, naming the worker", () => {
+    for (const state of ["running", "choosing"] as const) {
+      const t = expireTransition(held(state), worker, NOW);
+      expect(t?.patch).toMatchObject({ run_state: "failed", finished_at: NOW });
+      expect(t?.patch.error).toMatch(/w1 stopped reporting \(last seen 2026-11-28T11:58:00/);
+      expect(t?.patch.claimed_by).toBeUndefined();
+      expect(t?.activity[0]?.[0]).toBe("run");
+    }
+  });
+
+  test("a cancelling card is cancelled", () => {
+    expect(expireTransition(held("cancelling"), worker, NOW)?.patch).toEqual({
+      run_state: "cancelled",
+      finished_at: NOW,
+    });
+  });
+
+  test("says when the worker was never seen", () => {
+    const t = expireTransition(held("running"), { id: "w1", lastSeen: null }, NOW);
+    expect(t?.patch.error).toMatch(/never seen since it claimed/);
+  });
+
+  test("leaves a card that is no longer that worker's", () => {
+    expect(expireTransition(held("failed"), worker, NOW)).toBeNull();
+    expect(expireTransition(held("pending"), worker, NOW)).toBeNull();
+    expect(expireTransition({ ...held("running"), claimed_by: "w2" }, worker, NOW)).toBeNull();
   });
 });
