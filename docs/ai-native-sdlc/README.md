@@ -30,7 +30,7 @@ O playbook descreve **o que** muda em cada estágio do ciclo de desenvolvimento.
 | [04-test](04-test/README.md) | Stage 4 · Test | O loop de verificação; evals contínuas no CI | pronto |
 | [05-deploy](05-deploy/README.md) | Stage 5 · Deploy | IA na revisão de PR; hooks como portões de aprovação; managed settings; CI/CD e deploy | pronto |
 | [06-maintain](06-maintain/fechando-o-loop.md) | Stage 6 · Maintain | Fechando o loop com métricas | pronto |
-| `07-implantacao/` | — | Plano de adoção nos 4 projetos, papéis e métricas, recursos oficiais | a escrever (estágio 7) |
+| [07-implantacao](07-implantacao/README.md) | — | Plano de adoção nos 4 projetos, papéis e métricas, recursos oficiais | pronto |
 
 ## Como cada página de play está organizada
 

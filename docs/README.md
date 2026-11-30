@@ -35,7 +35,7 @@ Esta documentação descreve como cada parte funciona hoje, com fluxogramas, e t
 | [08-memoria-e-contexto](08-memoria-e-contexto/README.md) | Memória, janelas de contexto, persistência de sessões e handoffs | pronto |
 | [09-producao-aws](09-producao-aws/README.md) | Arquitetura alvo na AWS e plano de migração em estágios | pronto |
 | [apresentacao](apresentacao/README.md) | Para o time de negócios: registro da ideia de AI-native SDLC e as fontes de slides e podcast para o NotebookLM | pronto |
-| [ai-native-sdlc](ai-native-sdlc/README.md) | Guia para implementar o AI-native SDLC nos projetos Next.js + Strapi na AWS (fora deste repositório) | em andamento |
+| [ai-native-sdlc](ai-native-sdlc/README.md) | Guia para implementar o AI-native SDLC nos projetos Next.js + Strapi na AWS (fora deste repositório) | pronto |
 
 Os links das pastas passam a funcionar à medida que cada estágio é entregue.
 

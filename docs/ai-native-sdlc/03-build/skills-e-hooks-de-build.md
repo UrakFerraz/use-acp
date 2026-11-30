@@ -130,7 +130,7 @@ O que cada pessoa e cada admin precisa saber:
   ```bash
   claude plugin install portal-stack@empresa-plugins --scope project
   ```
-- **A atualização automática** em segundo plano vem **desligada** num marketplace próprio. Ela é ligada pelo usuário em `/plugin`, ou para todos pelo admin, com `"autoUpdate": true` nas managed settings ([estágio 5](../README.md#mapa-do-guia)).
+- **A atualização automática** em segundo plano vem **desligada** num marketplace próprio. Ela é ligada pelo usuário em `/plugin`, ou para todos pelo admin, com `"autoUpdate": true` nas managed settings ([estágio 5](../05-deploy/managed-settings.md)).
 - **Acesso ao git:** a atualização usa as credenciais git da própria pessoa, sem pedir nada. Para um repositório privado por HTTPS, rode `gh auth login` e `gh auth setup-git`.
 
 ### Quem é dono de cada skill: `claude-plugins/CODEOWNERS`
@@ -392,7 +392,7 @@ jobs:
       - run: node scripts/check-api-policy.mjs
 ```
 
-**Pedidos de aprovação não são hooks de build.** Um hook que pede a aprovação de uma pessoa pertence aos portões do [estágio 5](../README.md#mapa-do-guia). Uma pergunta durante o build põe uma pessoa no caminho crítico de cada sessão paralela.
+**Pedidos de aprovação não são hooks de build.** Um hook que pede a aprovação de uma pessoa pertence aos portões do [estágio 5](../05-deploy/hooks-como-portoes.md). Uma pergunta durante o build põe uma pessoa no caminho crítico de cada sessão paralela.
 
 ```mermaid
 flowchart LR
@@ -414,7 +414,7 @@ flowchart LR
 | **A skill garante a política?** | Não: é um controle consultivo. O que tem de valer sempre ganha hook e check no PR |
 | **Onde fica o registro?** | O uso de cada skill aparece no histórico da sessão. As mudanças nas skills ficam no git do `claude-plugins` |
 | **Quem aprova uma mudança na skill?** | O dono da política, como revisor de código, pelo CODEOWNERS |
-| **Um hook de projeto pode ser desligado?** | Sim. Um hook em `.claude/settings.json` ou num plugin pode ser desligado pelo engenheiro, por exemplo com `disableAllHooks` nas configurações locais. O que não pode ser desligado vai para as managed settings ([estágio 5](../README.md#mapa-do-guia)). Por isso o check obrigatório no PR continua necessário |
+| **Um hook de projeto pode ser desligado?** | Sim. Um hook em `.claude/settings.json` ou num plugin pode ser desligado pelo engenheiro, por exemplo com `disableAllHooks` nas configurações locais. O que não pode ser desligado vai para as managed settings ([estágio 5](../05-deploy/managed-settings.md)). Por isso o check obrigatório no PR continua necessário |
 
 ## Como medir
 

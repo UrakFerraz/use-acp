@@ -22,7 +22,23 @@ Guia para implementar o *The AI-native SDLC playbook* nos projetos Next.js + Str
 | 4 | Test | `04-test/`: loop de verificação, evals contínuas no CI | pronto |
 | 5 | Deploy | `05-deploy/`: revisão de PR, hooks como portões, managed settings, CI/CD e deploy | pronto |
 | 6 | Maintain | `06-maintain/fechando-o-loop.md` | pronto |
-| 7 | Implantação e revisão | `07-implantacao/`: plano de adoção nos 4 projetos, papéis e métricas, recursos; revisão de links e diagramas | a fazer |
+| 7 | Implantação e revisão | `07-implantacao/`: plano de adoção nos 4 projetos, papéis e métricas, recursos; revisão de links e diagramas | pronto |
+
+## Revisão final (estágio 7)
+
+- **Tamanho:** 26 páginas.
+- **Links:** os links provisórios para o mapa do guia foram trocados pelas páginas reais. Os 235 links relativos e âncoras de `docs/` foram conferidos com um verificador que segue a regra de âncoras do GitHub, sem nenhum quebrado.
+- **Diagramas:** os 18 diagramas Mermaid do guia foram validados de uma vez com o `mermaid-cli`, sem falhas.
+- **Trechos de código:** os 45 trechos passaram, sem falhas.
+  - JSON e YAML passam por um parser;
+  - os `run:` dos workflows e os scripts de shell passam por `bash -n`;
+  - o JavaScript passa por `node --check`;
+  - o detector do estágio 6 foi executado com os testes.
+- **O que não foi testado:**
+  - os workflows, os hooks e os servidores MCP de deploy não rodaram num repositório real;
+  - o TypeScript dos exemplos não foi compilado.
+
+  O piloto (onda 0 a 5 do plano de adoção) é o teste de verdade.
 
 ## Como cada estágio termina
 

@@ -182,7 +182,7 @@ if (files.includes(rel)) {
 }
 ```
 
-Como os outros hooks de `Edit|Write`, este não vê um comando de shell. Por isso o [`REVIEW.md`](../README.md#mapa-do-guia) do estágio 5 traz a outra metade da regra: um PR de correção que altera um teste já comitado no próprio PR é um achado **Importante**.
+Como os outros hooks de `Edit|Write`, este não vê um comando de shell. Por isso o [`REVIEW.md`](../05-deploy/revisao-de-pr.md) do estágio 5 traz a outra metade da regra: um PR de correção que altera um teste já comitado no próprio PR é um achado **Importante**.
 
 ### O navegador para o loop visual: `portal-web/.mcp.json`
 
@@ -197,7 +197,7 @@ Como os outros hooks de `Edit|Write`, este não vê um comando de shell. Por iss
 }
 ```
 
-Fixe a versão do pacote, em vez de `@latest`: troque `<versao-aprovada>` pela versão que o time de plataforma aprovou. O servidor também precisa estar na lista de servidores MCP aprovados das managed settings ([estágio 5](../README.md#mapa-do-guia)).
+Fixe a versão do pacote, em vez de `@latest`: troque `<versao-aprovada>` pela versão que o time de plataforma aprovou. O servidor também precisa estar na lista de servidores MCP aprovados das managed settings ([estágio 5](../05-deploy/managed-settings.md)).
 
 Com ele, o Claude abre a página local, tira o print e compara com o mock. O mock é o export do Claude Design ou o PNG do Figma, comitado em `tests/visual/mocks/`.
 

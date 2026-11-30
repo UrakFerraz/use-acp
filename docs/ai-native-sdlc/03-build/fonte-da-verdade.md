@@ -41,7 +41,7 @@ Para quem já usa o Jira como registro oficial, a recomendação do playbook é 
 2. Um passo do workflow que gera o spec ([estágio 2](../02-design/requisitos-e-design.md)) grava no ticket o link e o SHA do commit do `spec.md`. Pode ser a API do Jira, ou o Claude com o conector do Atlassian.
 3. Se depois o Jira tiver de ser a fonte, o Claude passa a ler o ticket no início da sessão e a gravar o resultado no próprio ticket, pelo conector MCP, na mesma sessão.
 
-O conector MCP de um sistema externo deve estar na lista de servidores aprovados das managed settings ([estágio 5](../README.md#mapa-do-guia)).
+O conector MCP de um sistema externo deve estar na lista de servidores aprovados das managed settings ([estágio 5](../05-deploy/managed-settings.md)).
 
 ## Armadilhas
 

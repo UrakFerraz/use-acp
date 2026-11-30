@@ -14,7 +14,7 @@ Um engenheiro roda **várias sessões do Claude ao mesmo tempo**, cada uma na su
 ## Pré-requisitos
 
 - **O [`CLAUDE.md`](claude-md.md),** porque todas as sessões o leem.
-- **O loop de verificação do [estágio 4](../README.md#mapa-do-guia):** uma sessão que verifica o próprio trabalho precisa de menos supervisão.
+- **O loop de verificação do [estágio 4](../04-test/loop-de-verificacao.md):** uma sessão que verifica o próprio trabalho precisa de menos supervisão.
 
 ## O que montar
 
@@ -167,7 +167,7 @@ flowchart TB
 |---|---|
 | **Mais sessões, mais saída. Quem controla?** | A configuração do repositório e da organização: os hooks e as permissões valem para todas as sessões |
 | **Quem fez o quê?** | As ações de cada sessão ficam registradas e atribuídas ao engenheiro que a rodou |
-| **Como registrar isso centralmente?** | Pela exportação de OpenTelemetry do Claude Code (`CLAUDE_CODE_ENABLE_TELEMETRY=1` e um exportador OTLP), definida nas managed settings ([estágio 5](../README.md#mapa-do-guia)) |
+| **Como registrar isso centralmente?** | Pela exportação de OpenTelemetry do Claude Code (`CLAUDE_CODE_ENABLE_TELEMETRY=1` e um exportador OTLP), definida nas managed settings ([estágio 5](../05-deploy/managed-settings.md)) |
 
 ## Como medir
 

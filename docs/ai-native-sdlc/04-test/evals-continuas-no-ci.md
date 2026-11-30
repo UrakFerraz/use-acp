@@ -32,7 +32,7 @@ A suíte é viva: os casos que deixam de diferenciar uma configuração boa de u
 
    Essa configuração é código e precisa de teste de regressão.
 4. **As mudanças de configuração ficam presas ao resultado.** Uma mudança de skill que baixa a taxa de acerto é revisada antes do merge.
-5. **Cada incidente em produção ganha uma eval,** escrita pelo time dono do incidente, e ela fica na suíte como teste de regressão. Veja o exemplo no [estágio 6](../README.md#mapa-do-guia).
+5. **Cada incidente em produção ganha uma eval,** escrita pelo time dono do incidente, e ela fica na suíte como teste de regressão. Veja o exemplo no [estágio 6](../06-maintain/fechando-o-loop.md).
 
 ```mermaid
 flowchart TD

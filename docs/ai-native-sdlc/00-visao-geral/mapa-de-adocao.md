@@ -45,7 +45,7 @@ As setas cheias são pré-requisitos e as tracejadas são plays que ajudam, mas 
 
 ## Ordem sugerida para os 4 projetos
 
-O desenho é **um projeto piloto primeiro**. Os outros três entram depois, reaproveitando o que o piloto produziu: o plugin da organização, os modelos de arquivo e os workflows. O plano completo, com os prazos e os critérios de saída de cada onda, está no estágio 7 deste guia.
+O desenho é **um projeto piloto primeiro**. Os outros três entram depois, reaproveitando o que o piloto produziu: o plugin da organização, os modelos de arquivo e os workflows. O plano completo, com os prazos e os critérios de saída de cada onda, está no [plano de adoção](../07-implantacao/plano-de-adocao.md).
 
 | Onda | Plays | Por que nesta ordem |
 |---|---|---|
@@ -63,4 +63,4 @@ Cada play só conta como adotado quando:
 - **o indicador antecipado dele está sendo medido;**
 - o time sabe quem aprova o quê.
 
-Os indicadores de cada play estão na seção "Como medir" da página dele, e o painel consolidado fica no estágio 7.
+Os indicadores de cada play estão na seção "Como medir" da página dele, e o painel consolidado fica em [papéis e métricas](../07-implantacao/papeis-e-metricas.md).

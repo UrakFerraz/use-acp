@@ -29,7 +29,7 @@ A separação tradicional existe por causa da responsabilização. O preço é s
 
 Cada política vira uma skill com um dono. Elas valem nas duas pontas:
 - **no design,** limitam o spec;
-- **no build** ([estágio 3](../README.md#mapa-do-guia)), o Claude as aplica ao escrever o código.
+- **no build** ([estágio 3](../03-build/README.md)), o Claude as aplica ao escrever o código.
 
 | Skill | Dono | Sobre o quê |
 |---|---|---|
@@ -130,7 +130,7 @@ Essas duas regras **se contradizem** de propósito, e é isso que o exemplo de s
    - dado pessoal novo;
    - integração com o ERP.
 
-   **Uma pessoa sempre toma essa decisão.** O merge do PR do spec é o aceite, e ele inicia o plan mode ([estágio 3](../README.md#mapa-do-guia)).
+   **Uma pessoa sempre toma essa decisão.** O merge do PR do spec é o aceite, e ele inicia o plan mode ([estágio 3](../03-build/plan-mode-e-auto-mode.md)).
 
 ```mermaid
 flowchart TD
@@ -153,7 +153,7 @@ Quando a mudança é sobretudo de tela, o product owner pode, depois do aceite d
 2. iterar no mock;
 3. exportar o mock para o Claude Code.
 
-O mock exportado vai junto do `spec.md` e serve de alvo no loop de verificação visual do [estágio 4](../README.md#mapa-do-guia).
+O mock exportado vai junto do `spec.md` e serve de alvo no loop de verificação visual do [estágio 4](../04-test/loop-de-verificacao.md).
 
 ## Arquivos de exemplo
 

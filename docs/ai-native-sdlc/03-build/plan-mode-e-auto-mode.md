@@ -46,7 +46,7 @@ Durante a sessão, `Shift+Tab` alterna entre os modos, e um prompt que começa c
    - os testes que provam a mudança.
 3. **Interrogue o plano:** o que essa mudança pode quebrar? Qual é o passo mais arriscado? Que alternativas você descartou, e por quê?
 4. **Itere até que um engenheiro que nunca viu a conversa consiga implementar só com o plano.**
-5. **Comite o plano aprovado** como `changes/<id>/plan.md`, num PR no `-specs`. Ele entra na trilha de auditoria, e a revisão de PR do [estágio 5](../README.md#mapa-do-guia) compara o diff final com ele.
+5. **Comite o plano aprovado** como `changes/<id>/plan.md`, num PR no `-specs`. Ele entra na trilha de auditoria, e a revisão de PR do [estágio 5](../05-deploy/revisao-de-pr.md) compara o diff final com ele.
 6. **Aceite o plano e deixe o Claude implementar,** um repositório por vez: **o CMS primeiro**, porque o web depende da rota nova. Com um plano sólido, a implementação muitas vezes sai numa passada só. Cada PR nos repositórios de código leva o id da mudança no título e o link do `plan.md` na descrição.
 7. **Quando a implementação se afastar do plano, atualize o `plan.md`.**
    - Num repositório único, isso iria no mesmo commit. Aqui o plano está em outro repositório, então a atualização vai num PR no `-specs`, citado no PR do código.

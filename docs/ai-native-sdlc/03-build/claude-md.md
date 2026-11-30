@@ -137,7 +137,7 @@ Ela só entra no contexto quando o Claude lê ou edita um arquivo da API. Assim,
 | **O que é aplicado?** | As convenções, pelo arquivo que o Claude lê em toda sessão |
 | **Onde fica o registro?** | No histórico do git do `CLAUDE.md` e de `.claude/rules/` |
 | **Quem aprova uma mudança?** | Os code owners do repositório, na revisão do PR. Ponha `CLAUDE.md` e `.claude/` no CODEOWNERS com o tech lead |
-| **O que mais testa o arquivo?** | As evals do [estágio 4](../README.md#mapa-do-guia) rodam de novo a cada mudança no `CLAUDE.md` e pegam quando um corte remove uma regra importante |
+| **O que mais testa o arquivo?** | As evals do [estágio 4](../04-test/evals-continuas-no-ci.md) rodam de novo a cada mudança no `CLAUDE.md` e pegam quando um corte remove uma regra importante |
 
 ## Como medir
 
