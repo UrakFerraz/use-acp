@@ -28,7 +28,7 @@ O playbook descreve **o que** muda em cada estágio do ciclo de desenvolvimento.
 | [02-design](02-design/requisitos-e-design.md) | Stage 2 · Design | Requisitos e design | pronto |
 | [03-build](03-build/README.md) | Stage 3 · Build | Plan mode e auto mode; a fonte da verdade; o `CLAUDE.md`; skills e hooks de build; sessões paralelas e subagentes | pronto |
 | [04-test](04-test/README.md) | Stage 4 · Test | O loop de verificação; evals contínuas no CI | pronto |
-| `05-deploy/` | Stage 5 · Deploy | IA na revisão de PR; hooks como portões de aprovação; managed settings; CI/CD e deploy | a escrever (estágio 5) |
+| [05-deploy](05-deploy/README.md) | Stage 5 · Deploy | IA na revisão de PR; hooks como portões de aprovação; managed settings; CI/CD e deploy | pronto |
 | `06-maintain/` | Stage 6 · Maintain | Fechando o loop com métricas | a escrever (estágio 6) |
 | `07-implantacao/` | — | Plano de adoção nos 4 projetos, papéis e métricas, recursos oficiais | a escrever (estágio 7) |
 
