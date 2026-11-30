@@ -5,6 +5,7 @@ Este é o material para apresentar o AI-native SDLC ao time de negócios no **No
 | Arquivo | Para quê |
 |---|---|
 | [implementacao-ai-native-sdlc.md](implementacao-ai-native-sdlc.md) | A fonte principal. Explica, sem jargão, como vamos implementar o AI-native SDLC nos nossos sites. Acompanha dois pedidos do começo ao fim: a série de posts *Como escolher o porcelanato certo para cada ambiente*, com a calculadora de caixas, e as páginas de porcelanato com as especificações técnicas e os filtros |
+| [registro-da-ideia.md](registro-da-ideia.md) | O registro formal da ideia na empresa: problema, proposta, como funciona, o que já existe, benefícios a medir, implantação e o que se pede. Os campos `[a preencher]` são seus |
 | Este README | Como gerar no NotebookLM, e os textos de personalização dos slides e do vídeo |
 
 ## As fontes do notebook
