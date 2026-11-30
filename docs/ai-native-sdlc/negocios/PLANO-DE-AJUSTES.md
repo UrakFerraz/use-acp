@@ -1,8 +1,9 @@
 # Plano de ajustes do material de negócios (AI-native SDLC)
 
-Este arquivo registra as regras de tom e de conteúdo aplicadas aos três arquivos desta pasta:
+Este arquivo registra as regras de tom e de conteúdo aplicadas aos arquivos desta pasta:
 - os prompts do NotebookLM, no `README.md`;
 - a fonte principal, `implementacao-ai-native-sdlc.md`;
+- o guia do podcast, `fonte-podcast-notebooklm.md`;
 - o `registro-da-ideia.md`.
 
 As regras valem também para qualquer material novo para o time de negócios.

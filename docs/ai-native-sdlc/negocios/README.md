@@ -1,34 +1,39 @@
 # AI-native SDLC para o time de negócios
 
-Este é o material para apresentar o AI-native SDLC ao time de negócios no **NotebookLM**, com uma **apresentação de slides** e um **vídeo**. A linguagem é de negócios, e os exemplos vêm dos vários segmentos dos portais: revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF.
+Este é o material para apresentar o AI-native SDLC ao time de negócios no **NotebookLM**, com uma **apresentação de slides**, um **podcast** e um **vídeo**. A linguagem é de negócios, e os exemplos vêm dos vários segmentos dos portais: revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF.
 
 | Arquivo | Para quê |
 |---|---|
 | [implementacao-ai-native-sdlc.md](implementacao-ai-native-sdlc.md) | A fonte principal. Explica, em linguagem simples, como vamos implementar o AI-native SDLC nos nossos portais. Usa seis tipos de tarefa como exemplo, cada um num segmento: criação de páginas, alteração de páginas, criação de features, landing pages, formulários e galerias |
+| [fonte-podcast-notebooklm.md](fonte-podcast-notebooklm.md) | O guia do áudio no estilo podcast: o arco da conversa em 7 blocos (cerca de 15 min), as seis tarefas como fio condutor, as perguntas do anfitrião com as respostas e as analogias |
 | [registro-da-ideia.md](registro-da-ideia.md) | O registro formal da ideia na empresa: a oportunidade, a proposta, como funciona, o que já existe, os benefícios a medir, a implantação e o que se pede. Os campos `[a preencher]` são seus |
 | [PLANO-DE-AJUSTES.md](PLANO-DE-AJUSTES.md) | As regras de tom e de conteúdo aplicadas a este material, para usar também em material novo |
-| Este README | Como gerar no NotebookLM, e os textos de personalização dos slides e do vídeo |
+| Este README | Como gerar no NotebookLM, e os textos de personalização dos slides, do podcast e do vídeo |
 
 ## As fontes do notebook
 
 Suba no NotebookLM:
 1. **`implementacao-ai-native-sdlc.md`**, a fonte principal;
-2. **a URL do artigo**: https://claude.com/resources/articles/the-ai-native-sdlc-playbook.
+2. **a URL do artigo**: https://claude.com/resources/articles/the-ai-native-sdlc-playbook;
+3. **`fonte-podcast-notebooklm.md`**, o guia da conversa do podcast.
 
 **Não suba as outras páginas do guia** (`00-visao-geral` a `07-implantacao`). Elas são técnicas e trazem detalhes de configuração que não fazem parte desta apresentação. A fonte principal já traz o que importa delas, em linguagem de negócios.
+
+**Não suba o `PLANO-DE-AJUSTES.md`:** ele traz a lista do que não citar, e o NotebookLM poderia usá-la como conteúdo.
 
 ## Como gerar
 
 Os nomes dos botões podem mudar entre versões do NotebookLM.
 
 1. **Slides:** em **Studio**, escolha a apresentação de slides, abra a personalização e cole o texto abaixo.
-2. **Vídeo:** em **Studio**, escolha o **Video Overview** (resumo em vídeo) e abra a personalização. Escolha:
+2. **Podcast:** em **Studio**, escolha o **Audio Overview** (resumo em áudio), abra **Personalizar**, escolha o idioma português e a duração mais longa disponível, e cole o texto abaixo.
+3. **Vídeo:** em **Studio**, escolha o **Video Overview** (resumo em vídeo) e abra a personalização. Escolha:
    - o idioma português;
    - o formato de explicação, o mais completo;
    - se houver opção de estilo visual, um estilo limpo, como quadro branco ou ilustração.
 
    Depois cole o texto abaixo. Se o campo recusar o texto por ser longo, use a versão curta.
-3. **Revise o resultado.** Confira se o texto seguiu as regras de tom e de conteúdo. Se não seguiu, peça para gerar de novo, reforçando as regras.
+4. **Revise o resultado.** Confira se o texto seguiu as regras de tom e de conteúdo. Se não seguiu, peça para gerar de novo, reforçando as regras.
 
 ### Texto para personalizar os slides
 
@@ -52,6 +57,14 @@ Siga esta ordem:
 Regras de tom: seja cordial e conservador nas comparações. Não use palavras negativas para descrever o trabalho das equipes nem o processo convencional, e não diminua o trabalho da equipe de desenvolvimento: ela conduz, orienta, revisa e decide. Diga "processo convencional", nunca "processo antigo". O design é sempre criado pelo time de UX.
 
 Regras de conteúdo: não cite riscos, limitações ou pontos de atenção. Não fale de dados pessoais. Não cite nomes de ferramentas de dados: diga "dados disponíveis para os agentes tirarem insights". Diga "todos os portais", sem citar uma quantidade. Depois da publicação, nada é revertido sem a decisão do responsável. Não invente números de resultado, economia ou prazo. Use exemplos de criação de páginas, alteração de páginas, criação de features, landing pages, formulários e galerias, distribuídos entre os segmentos (revestimentos cerâmicos, pisos laminados, louças e metais, chapas de MDF), sem se limitar a um só.
+```
+
+### Texto para personalizar o podcast
+
+```text
+Siga o guia "fonte-podcast-notebooklm.md" e use "implementacao-ai-native-sdlc.md" para os fatos: cerca de 15 minutos, em português do Brasil, num tom leve e cordial de conversa, para o time de negócios de uma empresa com portais de revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF. Um anfitrião de negócios, curioso, faz as perguntas da tabela de perguntas. Uma especialista explica com as analogias do guia, sem jargão, e explica cada termo técnico na primeira vez. Siga os 7 blocos na ordem e acompanhe as seis tarefas pelas seis etapas: a landing page da linha de metais, o formulário de orçamento, o catálogo de chapas de MDF com filtros, a página da coleção de porcelanatos, a galeria de banheiros, cozinhas e áreas externas, e a alteração das páginas de pisos laminados. Em cada etapa, diga quem aprova.
+
+Regras: seja conservador nas comparações, sem palavras negativas sobre as equipes ou o processo convencional, e valorize a equipe de desenvolvimento, que conduz, orienta, revisa e decide. Diga "processo convencional", nunca "processo antigo" ou "tradicional". O design é sempre do time de UX. Não cite riscos, limitações, dados pessoais nem custos. Diga "dados disponíveis para os agentes tirarem insights", sem nomes de ferramentas, e "todos os portais", sem quantidade. Depois da publicação, o agente pergunta ao responsável se prefere manter, ajustar ou reverter. Não invente números: eles saem do piloto. Termine com a implantação por um portal piloto e a frase "as decisões continuam sendo nossas".
 ```
 
 ### Texto para personalizar o vídeo
