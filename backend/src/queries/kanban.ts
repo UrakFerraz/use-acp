@@ -261,3 +261,40 @@ export async function listCancels(db: Queryable, workerId: string): Promise<Kanb
   );
   return rows.map(toCard);
 }
+
+/** A worker's heartbeat: every call it makes to /kanban/worker/* says it is alive */
+export async function touchWorker(db: Queryable, workerId: string): Promise<void> {
+  await db.query(
+    `INSERT INTO kanban_workers (worker_id, last_seen) VALUES ($1, now())
+     ON CONFLICT (worker_id) DO UPDATE SET last_seen = now()`,
+    [workerId],
+  );
+}
+
+export interface StaleHeldCard {
+  card: KanbanCard;
+  /** When its worker last called, or null if it never has since heartbeats began */
+  lastSeen: string | null;
+}
+
+/**
+ * Cards held (choosing, running, cancelling) by a worker silent for longer than `staleMs`. A worker
+ * with no heartbeat row (it claimed before heartbeats existed) counts from its claim.
+ */
+export async function listStaleHeld(db: Queryable, staleMs: number): Promise<StaleHeldCard[]> {
+  const { rows } = await db.query(
+    `SELECT ${CARD_COLUMNS.replace(/^id,/, "c.id AS id,")}, w.last_seen AS worker_last_seen
+     FROM kanban_cards c LEFT JOIN kanban_workers w ON w.worker_id = c.claimed_by
+     WHERE c.run_state = ANY($1::text[])
+       AND COALESCE(w.last_seen, c.claimed_at, c.updated_at) < now() - make_interval(secs => $2)
+     ORDER BY c.claimed_at`,
+    [FOLDER_HOLDING_STATES, staleMs / 1000],
+  );
+  return rows.map((row) => {
+    const { worker_last_seen, ...card } = row as Record<string, unknown>;
+    return {
+      card: toCard(card),
+      lastSeen: worker_last_seen instanceof Date ? worker_last_seen.toISOString() : null,
+    };
+  });
+}

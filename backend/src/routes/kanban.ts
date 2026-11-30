@@ -13,6 +13,7 @@ import {
   COLUMN_NAMES,
   checkDelete,
   checkEdit,
+  expireTransition,
   KanbanError,
   moveTransition,
   notFound,
@@ -30,6 +31,8 @@ import {
   listCancels,
   listCards,
   listHeld,
+  listStaleHeld,
+  touchWorker,
   updateCard,
 } from "../queries/kanban.ts";
 
@@ -44,6 +47,60 @@ const kanbanErrorHandler: ErrorRequestHandler = (error, _req, res, next) => {
 const param = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value) ?? "";
 
+async function requireCardIn(db: Queryable, id: string): Promise<KanbanCard> {
+  const card = await getCard(db, id);
+  if (!card) throw notFound(`No card ${id}`);
+  return card;
+}
+
+type TransitionPlan = (
+  card: KanbanCard,
+  now: string,
+) => { write: CardWrite; activity: Array<[string, string]> } | null;
+
+/**
+ * Reads the card, works out what to write from what it read, and writes only if the card is
+ * still in that run state and column: a move racing a worker report is re-applied to the newer
+ * card instead of overwriting it. A plan that returns null leaves the card as it is.
+ */
+async function transitionCard(
+  db: Queryable,
+  id: string,
+  plan: TransitionPlan,
+): Promise<KanbanCard> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const card = await requireCardIn(db, id);
+    const planned = plan(card, new Date().toISOString());
+    if (!planned) return card;
+    const updated = await updateCard(db, card.id, planned.write, card);
+    if (updated) {
+      await addActivity(db, card.id, planned.activity);
+      return updated;
+    }
+  }
+  throw new KanbanError(409, "busy", "The card kept changing; try again");
+}
+
+/**
+ * Ends the runs of workers that went silent for longer than `staleMs` (see expireTransition).
+ * The worker's loop calls /worker/cancels every 2 s, so a minute of silence means it is gone.
+ * Returns the cards it ended.
+ */
+export async function sweepStaleClaims(db: Queryable, staleMs: number): Promise<KanbanCard[]> {
+  const ended: KanbanCard[] = [];
+  for (const { card, lastSeen } of await listStaleHeld(db, staleMs)) {
+    const worker = { id: card.claimed_by ?? "", lastSeen };
+    let changed = false;
+    const after = await transitionCard(db, card.id, (current, now) => {
+      const expired = expireTransition(current, worker, now);
+      changed = expired !== null;
+      return expired && { write: expired.patch, activity: expired.activity };
+    });
+    if (changed) ended.push(after);
+  }
+  return ended;
+}
+
 /**
  * The kanban board (see demo/KANBAN-PLAN.md): cards for the UI under /kanban/cards, and the
  * worker's side under /kanban/worker. Moves and worker reports go through the transitions in
@@ -54,35 +111,8 @@ const param = (value: string | string[] | undefined) =>
 export function kanbanRouter(db: Queryable): Router {
   const router = Router();
 
-  async function requireCard(id: string): Promise<KanbanCard> {
-    const card = await getCard(db, id);
-    if (!card) throw notFound(`No card ${id}`);
-    return card;
-  }
-
-  /**
-   * Reads the card, works out what to write from what it read, and writes only if the card is
-   * still in that run state and column: a move racing a worker report is re-applied to the newer
-   * card instead of overwriting it.
-   */
-  async function transition(
-    id: string,
-    plan: (
-      card: KanbanCard,
-      now: string,
-    ) => { write: CardWrite; activity: Array<[string, string]> },
-  ): Promise<KanbanCard> {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const card = await requireCard(id);
-      const { write, activity } = plan(card, new Date().toISOString());
-      const updated = await updateCard(db, card.id, write, card);
-      if (updated) {
-        await addActivity(db, card.id, activity);
-        return updated;
-      }
-    }
-    throw new KanbanError(409, "busy", "The card kept changing; try again");
-  }
+  const requireCard = (id: string) => requireCardIn(db, id);
+  const transition = (id: string, plan: TransitionPlan) => transitionCard(db, id, plan);
 
   router.get("/kanban/cards", async (_req, res) => {
     res.json({ cards: await listCards(db) });
@@ -150,6 +180,7 @@ export function kanbanRouter(db: Queryable): Router {
 
   router.post("/kanban/worker/claim", async (req, res) => {
     const { worker_id } = claimSchema.parse(req.body);
+    await touchWorker(db, worker_id);
     const card = await claimCard(db, worker_id);
     if (card) await addActivity(db, card.id, [["run", `claimed by ${worker_id}`]]);
     res.json({ card });
@@ -157,6 +188,7 @@ export function kanbanRouter(db: Queryable): Router {
 
   router.post("/kanban/worker/cards/:id/state", async (req, res) => {
     const body = workerStateSchema.parse(req.body);
+    await touchWorker(db, body.worker_id);
     const card = await transition(param(req.params.id), (card, now) => {
       const { patch, activity } = workerTransition(card, body, now);
       return { write: patch, activity };
@@ -166,11 +198,13 @@ export function kanbanRouter(db: Queryable): Router {
 
   router.get("/kanban/worker/held", async (req, res) => {
     const { worker_id } = claimSchema.parse(req.query);
+    await touchWorker(db, worker_id);
     res.json({ cards: await listHeld(db, worker_id) });
   });
 
   router.get("/kanban/worker/cancels", async (req, res) => {
     const { worker_id } = claimSchema.parse(req.query);
+    await touchWorker(db, worker_id);
     res.json({ cards: await listCancels(db, worker_id) });
   });
 

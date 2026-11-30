@@ -2,6 +2,8 @@ export interface Config {
   port: number;
   host: string;
   databaseUrl: string;
+  /** How long a kanban worker may go without calling before the cards it holds are ended */
+  kanbanWorkerStaleMs: number;
 }
 
 /** Reads the environment once, at startup, so a bad setup fails before anything listens. */
@@ -18,6 +20,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`PORT must be an integer between 0 and 65535, got "${env.PORT}"`);
   }
 
+  // The worker calls every 2 s; a minute of silence is 30 missed calls
+  const kanbanWorkerStaleMs = Number(env.KANBAN_WORKER_STALE_MS ?? 60_000);
+  if (!Number.isFinite(kanbanWorkerStaleMs) || kanbanWorkerStaleMs < 10_000) {
+    throw new Error(
+      `KANBAN_WORKER_STALE_MS must be a number of milliseconds, at least 10000, got "${env.KANBAN_WORKER_STALE_MS}"`,
+    );
+  }
+
   // Loopback by default: the Vite dev server proxies to it, nothing else should reach it.
-  return { port, host: env.HOST ?? "127.0.0.1", databaseUrl };
+  return { port, host: env.HOST ?? "127.0.0.1", databaseUrl, kanbanWorkerStaleMs };
 }

@@ -35,6 +35,9 @@ stateDiagram-v2
   running --> cancelling: saiu de In Progress
   cancelling --> cancelled: worker cancelou
   cancelling --> succeeded: o run terminou antes do cancelamento
+  choosing --> failed: o worker sumiu (1 min sem chamar)
+  running --> failed: o worker sumiu (1 min sem chamar)
+  cancelling --> cancelled: o worker sumiu (1 min sem chamar)
   failed --> pending: Retry / Retry with ADW / volta para In Progress
   cancelled --> pending: Retry / volta para In Progress
   succeeded --> pending: Run again (Review/Done → In Progress)
@@ -57,6 +60,15 @@ As regras ficam em `backend/src/kanban/rules.ts`, como funções puras com teste
 | **Editar** o ADW fora de Backlog | Recusado (`override_backlog_only`). A única exceção é o Retry com ADW |
 | **Editar** a pasta com o run ativo | Recusado (`run_active`) |
 | **Excluir** com `choosing`, `running` ou `cancelling` | Recusado (`run_active`) |
+| **Worker sumiu**: o card está `choosing`, `running` ou `cancelling` e o worker que o pegou não chama o backend há mais de 1 minuto | `failed`, com "the kanban worker … stopped reporting … retry the card" (`cancelling` vira `cancelled`). Quem faz isso é o próprio backend (`expireTransition`); veja abaixo |
+
+### O worker sumiu
+
+Toda chamada do worker a `/api/kanban/worker/*` grava um sinal de vida em `kanban_workers.last_seen` (migração `018`). O laço do worker chama `/worker/cancels` a cada 2 s, mesmo parado, então esse sinal nunca fica velho enquanto ele está vivo.
+
+A cada 15 s, o backend procura cards presos por um worker calado há mais de `KANBAN_WORKER_STALE_MS` (padrão 60 000) e os encerra (`sweepStaleClaims` em `backend/src/routes/kanban.ts`). Um worker sem linha em `kanban_workers` conta a partir do `claimed_at`. A busca só começa depois que o backend está no ar há mais que esse limite, porque logo depois de reiniciar (inclusive no `--watch`) todo sinal de vida parece velho.
+
+Sem isso, um card ficava `running` para sempre quando a máquina reiniciava no meio do run: o processo do factory morria com a conexão, mas só um worker com o **mesmo `--id`** voltando resolvia o card. Um informe atrasado do worker depois disso é recusado com `not_held`.
 
 ### O que o worker pode informar
 
