@@ -17,7 +17,7 @@ Guia para implementar o *The AI-native SDLC playbook* nos projetos Next.js + Str
 |---|---|---|---|
 | 0 | Índice e visão geral | `README.md`, `00-visao-geral/` (o que muda, a stack de referência, o mapa de adoção) | pronto |
 | 1 | Plan | `01-plan/capturar-intent.md` | pronto |
-| 2 | Design | `02-design/requisitos-e-design.md` | a fazer |
+| 2 | Design | `02-design/requisitos-e-design.md` | pronto |
 | 3 | Build | `03-build/`: plan mode e auto mode, fonte da verdade, `CLAUDE.md`, skills e hooks de build, sessões paralelas e subagentes | a fazer |
 | 4 | Test | `04-test/`: loop de verificação, evals contínuas no CI | a fazer |
 | 5 | Deploy | `05-deploy/`: revisão de PR, hooks como portões, managed settings, CI/CD e deploy | a fazer |
