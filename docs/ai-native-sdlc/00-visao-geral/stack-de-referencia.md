@@ -2,24 +2,64 @@
 
 Os cerca de 4 projetos usam a mesma stack. Esta página descreve essa stack como o guia a assume, e mostra onde cada peça do AI-native SDLC entra nela.
 
-## Premissas (confirme ou corrija)
+## O webapp de referência
 
-Os arquivos de exemplo partem destas premissas. Se algum projeto for diferente, o ajuste costuma estar só nos comandos e nos caminhos.
+Os quatro projetos não foram descritos em detalhe, então o guia usa um **webapp de referência** com os requisitos típicos dessa stack. Os arquivos de exemplo são escritos para ele. Para adaptar a um projeto real, normalmente basta trocar os comandos, os caminhos e os nomes.
+
+O webapp é o **Portal do Cliente** de uma empresa que vende pela internet:
+
+| Área | O que faz |
+|---|---|
+| **Site público** | Páginas institucionais, blog e páginas de produto, editadas pelo time de marketing no Strapi, com SEO e boa nota no Core Web Vitals |
+| **Área do cliente** | Login, dados da conta, pedidos e o status de cada um. Os pedidos vêm do **sistema de pedidos** (o ERP), que tem limite de requisições |
+| **Administração de conteúdo** | O painel do Strapi para os editores, com rascunho e publicação, mídia, papéis e permissões |
+| **Integrações** | O ERP (pedidos e status), o envio de e-mails e um webhook do Strapi que invalida o cache do Next.js quando um conteúdo é publicado |
+
+### Requisitos não funcionais
+
+| Requisito | Meta de referência |
+|---|---|
+| Dados pessoais | **LGPD**: nenhum dado pessoal em log, mensagem de erro ou resposta além do necessário; consentimento para cookies não essenciais; exclusão de conta atendida |
+| Segurança | Toda rota da API do Strapi fechada por padrão, liberada por papel; segredos só no Secrets Manager; dependências sem vulnerabilidade crítica conhecida |
+| Desempenho | Páginas públicas com geração estática ou ISR; o status do pedido pode ter até 60 segundos de atraso; nenhuma página chama o ERP diretamente |
+| Disponibilidade | 99,9% ao mês no site público e na área do cliente |
+| Acessibilidade | WCAG 2.1 nível AA |
+| Idiomas | Português do Brasil, com a estrutura pronta para outros idiomas (i18n do Strapi) |
+| Observabilidade | Logs estruturados em JSON no CloudWatch, com alarmes para 5xx, latência e falhas de task |
+
+## Premissas adotadas
 
 | Tema | Premissa |
 |---|---|
-| Frontend | Next.js com **App Router** e TypeScript, em modo `standalone` dentro de um container |
-| CMS | **Strapi 5**, em TypeScript, com os tipos de conteúdo em `src/api/<nome>/content-types/` |
+| Frontend | **Next.js com App Router** e TypeScript, em modo `standalone` dentro de um container. Renderização no servidor para a área do cliente; geração estática com revalidação para as páginas públicas |
+| CMS | **Strapi 5** em TypeScript, com os tipos de conteúdo em `src/api/<nome>/content-types/`. O login dos clientes usa o plugin **Users & Permissions**; a sessão no Next.js fica num cookie `httpOnly` |
+| Runtime | **Node.js** na versão LTS ativa, a mesma nos dois repositórios e nas imagens |
 | Pacotes | **npm**, com o `package-lock.json` versionado |
-| Testes | **Vitest** ou Jest para unidade, **Playwright** para ponta a ponta no Next.js, Jest com Supertest para a API do Strapi |
-| Banco | **PostgreSQL no RDS**, um banco por ambiente |
-| Mídia | **S3**, pelo provider de upload do Strapi (`@strapi/provider-upload-aws-s3`), um bucket por ambiente |
-| Hospedagem | **ECS Fargate** atrás de um **ALB**, com as imagens no **ECR**. Um serviço `web` e um serviço `cms` por ambiente |
-| Ambientes | `dev`, `staging` e `prod` |
-| CI/CD | **GitHub Actions**, autenticando na AWS por **OIDC**, sem chaves de acesso guardadas no GitHub |
-| Métricas e logs | **CloudWatch**: métricas do ALB, do ECS e do RDS; logs dos containers |
+| Qualidade | **ESLint** e **Prettier**; `tsc --noEmit` para os tipos |
+| Testes | No web: **Vitest** com Testing Library para unidade e **Playwright** para ponta a ponta. No CMS: **Jest** com **Supertest** contra um Postgres em container |
+| Comando único | `npm run verify` em cada repositório roda lint, tipos, testes e build e termina com código diferente de zero se algo falhar (estágio 4) |
+| Banco | **PostgreSQL no RDS**, um banco por ambiente, com backups automáticos. As migrations do Strapi rodam ao subir o serviço |
+| Mídia | **S3**, pelo provider `@strapi/provider-upload-aws-s3`, com um bucket por ambiente e CloudFront na frente |
+| Hospedagem | **ECS Fargate** atrás de um **ALB**, com as imagens no **ECR**. Um serviço `web` e um serviço `cms` por ambiente, com o *deployment circuit breaker* do ECS ligado |
+| Ambientes | `dev`, `staging` e `prod`, cada um numa conta AWS própria |
+| Branches | **Trunk-based**: `main` protegido, todo trabalho por PR e merge com *squash* |
+| CI/CD | **GitHub Actions**, autenticando na AWS por **OIDC**, sem chaves de acesso guardadas no GitHub. **Dev:** deploy de qualquer branch, sob demanda. **Staging:** deploy automático a cada merge em `main`. **Prod:** deploy de uma versão já testada em staging, liberado por aprovação no **GitHub Environment** `production` |
+| Segredos | **AWS Secrets Manager**, injetado nas task definitions do ECS |
+| Métricas e logs | **CloudWatch**: métricas do ALB, do ECS e do RDS, os logs dos containers e o Container Insights |
+| Infraestrutura | Descrita como código (Terraform ou CDK) num repositório próprio, mantido pelo time de plataforma. O guia só acrescenta os servidores MCP de deploy e as permissões de que eles precisam |
 | Claude | Plano **Claude Team ou Enterprise**: o Claude Code para o time, o Code Review gerenciado, as managed settings pelo console e uma chave da API Anthropic no CI |
-| Dados pessoais | Regidos pela **LGPD**. É a política de dados usada nos exemplos |
+| Gestão do trabalho | **GitHub Issues e Projects**. Um sistema externo, como o Jira, entra pela regra da "fonte da verdade" do estágio 3 |
+
+### Os papéis
+
+| Papel | Responsabilidade no AI-native SDLC |
+|---|---|
+| **Product owner** | Aceita o `intent.md` e o `spec.md`, e decide se a mudança segue para o build |
+| **Tech lead** | Escreve o `REVIEW.md`, aprova os planos de maior risco e ajusta a revisão todo mês |
+| **Engenheiros** | Conduzem as sessões do Claude, aprovam o `plan.md` e são code owners dos seus caminhos |
+| **Platform engineer** | Mantém o plugin da organização, os hooks, as managed settings, as evals, os workflows e os servidores MCP de deploy |
+| **Donos de política** | Segurança, encarregado de dados (LGPD), marca e UX. Cada um é dono de uma skill e resolve os pontos de atenção do spec |
+| **Release manager** | Aprova a liberação para produção no GitHub Environment `production` |
 
 ## Como um projeto está montado hoje
 
