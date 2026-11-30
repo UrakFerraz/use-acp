@@ -2,20 +2,20 @@
 
 Este documento explica, em linguagem simples, como a nossa empresa pode adotar o **AI-native SDLC**: uma forma de criar e evoluir os nossos portais em que agentes de inteligência artificial trabalham junto com as nossas equipes. Ele parte do guia *The AI-native SDLC playbook*, da Anthropic (https://claude.com/resources/articles/the-ai-native-sdlc-playbook), e do guia de implementação preparado pelo nosso time de tecnologia.
 
-Os exemplos vêm do dia a dia de um portal de **revestimentos cerâmicos**.
+Os exemplos vêm do dia a dia dos nossos portais, de vários segmentos: **revestimentos cerâmicos**, **pisos laminados**, **louças e metais** para banheiros, cozinhas e áreas externas, e **chapas de MDF**.
 
 ## As tarefas que vamos acompanhar
 
-Ao longo do documento, usamos seis tipos de tarefa que fazem parte da rotina dos nossos portais:
+Ao longo do documento, usamos seis tipos de tarefa que fazem parte da rotina dos nossos portais, cada um num segmento:
 
-| Tipo de tarefa | Exemplo |
-|---|---|
-| **Criação de páginas** | A página de uma coleção nova de porcelanatos |
-| **Alteração de páginas** | Incluir os ambientes indicados (sala, cozinha, banheiro, área externa) nas páginas de produto que já existem |
-| **Criação de features** | Os filtros por acabamento, tamanho e ambiente na lista de produtos |
-| **Criação de landing pages** | A landing page de lançamento de uma coleção |
-| **Criação de formulários** | O formulário de pedido de orçamento |
-| **Criação de galerias** | A galeria de ambientes, com fotos dos revestimentos aplicados |
+| Tipo de tarefa | Portal | Exemplo |
+|---|---|---|
+| **Criação de páginas** | Revestimentos cerâmicos | A página de uma coleção nova de porcelanatos |
+| **Alteração de páginas** | Pisos laminados | Incluir a classe de uso e os ambientes indicados (sala, quarto, escritório) nas páginas de produto que já existem |
+| **Criação de features** | Chapas de MDF | Os filtros por padrão (madeirado, unicolor), cor e espessura no catálogo de chapas |
+| **Criação de landing pages** | Louças e metais | A landing page de lançamento de uma linha de metais para cozinhas gourmet |
+| **Criação de formulários** | Todos os portais | O formulário de pedido de orçamento, com o tipo de produto, o ambiente e a quantidade |
+| **Criação de galerias** | Louças e metais, e revestimentos | A galeria de ambientes: banheiros, cozinhas e áreas externas prontos, com louças, metais e revestimentos aplicados |
 
 ## 1. O ciclo de desenvolvimento e a oportunidade
 
@@ -30,7 +30,7 @@ Todo portal passa pelo mesmo caminho, do pedido até a página no ar e acompanha
 | **Publicar** | Pôr no ar | A entrega das chaves |
 | **Acompanhar** | Continua bem? | A manutenção |
 
-**A oportunidade.** A inteligência artificial já ajuda muito na construção. O AI-native SDLC leva essa ajuda também para as outras etapas, para que o caminho inteiro acompanhe esse ritmo. O lançamento de uma coleção nova pode ganhar fluidez de ponta a ponta: a landing page, a página da coleção, a galeria de ambientes e o formulário de orçamento.
+**A oportunidade.** A inteligência artificial já ajuda muito na construção. O AI-native SDLC leva essa ajuda também para as outras etapas, para que o caminho inteiro acompanhe esse ritmo. Um lançamento pode ganhar fluidez de ponta a ponta, em qualquer segmento: a landing page da linha nova de metais, a página da coleção de porcelanatos, o catálogo de chapas de MDF com filtros, a galeria de ambientes e o formulário de orçamento.
 
 ## 2. Processo convencional e processo com agentes
 
@@ -79,7 +79,7 @@ Cada registro aceito leva ao passo seguinte. No começo, uma pessoa aciona cada 
 | **O que o agente faz** | Faz as perguntas que um analista faria e escreve o **registro de intenção** num modelo padrão: o objetivo, o resultado esperado, quem é envolvido, as regras a respeitar e as perguntas em aberto |
 | **Quem aprova** | O product owner |
 
-**Exemplo: a landing page de lançamento.** O time de marketing conta que vai lançar uma coleção de porcelanatos de grande formato e quer uma landing page com as fotos da coleção e um convite para pedir orçamento. O agente pergunta:
+**Exemplo: a landing page de lançamento, no portal de louças e metais.** O time de marketing conta que vai lançar uma linha de metais para cozinhas gourmet (torneiras, misturadores e cubas) e quer uma landing page com as fotos da linha em cozinhas prontas e um convite para encontrar uma revenda. O agente pergunta:
 - quais produtos entram;
 - qual é a chamada principal;
 - como saber se a página cumpriu o objetivo.
@@ -88,7 +88,7 @@ O registro sai pronto, e o marketing confirma.
 
 **Os dados ajudam a planejar.** Os agentes contam com os **dados disponíveis para tirarem insights**: as páginas mais visitadas, as buscas feitas no portal, os filtros mais usados e as páginas que levam a pedidos de orçamento. Com isso, eles podem **sugerir** pedidos. Exemplo:
 
-> As buscas por "porcelanato para área externa" cresceram. Sugerimos um filtro por ambiente na lista de produtos.
+> No portal de chapas de MDF, as buscas por "MDF branco 18 mm" cresceram. Sugerimos filtros por cor e espessura no catálogo.
 
 A sugestão vira um registro como qualquer outro, e o product owner decide.
 
@@ -101,9 +101,9 @@ A sugestão vira um registro como qualquer outro, e o product owner decide.
 | **O que o agente faz** | Escreve a **especificação** seguindo o design do UX e as regras da empresa: os requisitos numerados e como cada parte vai funcionar. Quando duas regras não combinam, mostra a situação e sugere um caminho |
 | **Quem aprova** | O product owner, junto com o time de UX e os donos de cada regra |
 
-**Exemplo: o formulário de orçamento.** O time de UX desenha o formulário com os campos de ambiente, metragem e coleção de interesse. O agente escreve a especificação a partir desse design:
+**Exemplo: o formulário de orçamento, usado em todos os portais.** O time de UX desenha o formulário com os campos de tipo de produto (revestimento, piso laminado, louças e metais ou chapas de MDF), ambiente e quantidade. O agente escreve a especificação a partir desse design:
 - **R1:** o formulário mostra os campos do design, na mesma ordem;
-- **R2:** a metragem aceita só números;
+- **R2:** a quantidade aceita só números, em metros quadrados para revestimentos e pisos, e em unidades para louças, metais e chapas;
 - **R3:** depois do envio, aparece a mensagem de confirmação no tom da marca.
 
 O padrão das páginas pede um prazo de retorno, e a marca prefere não prometer prazos. O agente sugere o texto "nossa equipe retorna o quanto antes", e o time de marca aprova.
@@ -118,10 +118,12 @@ O padrão das páginas pede um prazo de retorno, e a marca prefere não prometer
 | **O que o agente faz** | Primeiro escreve um **plano**: o que muda, em que ordem e como vai mostrar que funciona. Depois que o plano é aprovado, ele constrói |
 | **Quem aprova** | O engenheiro aprova o plano, e o líder técnico também, nas mudanças maiores |
 
-**Exemplo: a página da coleção e os filtros.** O plano prevê, nesta ordem:
-1. os campos novos no **painel de conteúdo**, onde o marketing cadastra os produtos: formato, acabamento e ambientes indicados;
-2. a página da coleção, seguindo o design do UX;
-3. os filtros por acabamento, tamanho e ambiente na lista de produtos.
+**Exemplo: o catálogo de chapas de MDF com filtros.** O plano prevê, nesta ordem:
+1. os campos novos no **painel de conteúdo**, onde o marketing cadastra os produtos: padrão, cor e espessura;
+2. a lista do catálogo, seguindo o design do UX;
+3. os filtros por padrão, cor e espessura.
+
+No portal de revestimentos cerâmicos, a página da coleção nova de porcelanatos segue o mesmo caminho, com os campos de formato, acabamento e ambientes indicados.
 
 O agente segue o **manual dos agentes** (a seção 5), então a página sai no mesmo padrão das outras do portal.
 
@@ -134,7 +136,7 @@ O agente segue o **manual dos agentes** (a seção 5), então a página sai no m
 **No nosso exemplo,** o mesmo engenheiro pode conduzir, em paralelo:
 - uma sessão para a galeria de ambientes;
 - outra para o formulário de orçamento;
-- outra para incluir os ambientes indicados nas páginas de produto.
+- outra para incluir a classe de uso e os ambientes nas páginas de pisos laminados.
 
 Um subagente confere cada entrega antes de ela voltar ao engenheiro.
 
@@ -146,9 +148,9 @@ Um subagente confere cada entrega antes de ela voltar ao engenheiro.
 | **O que o agente faz** | Confere o próprio trabalho, quantas vezes for preciso, antes de entregar: a página abre, os filtros funcionam, os números estão certos e a tela está igual ao design do UX |
 | **Quem aprova** | A prova da conferência vai anexada à entrega, para quem revisa no passo seguinte |
 
-**Exemplo: os filtros,** uma criação de feature. Eles são testados com casos conhecidos: o filtro "acabamento acetinado" mostra só os porcelanatos acetinados, o filtro "90x90" só os desse formato, e a combinação dos dois só os que atendem aos dois.
+**Exemplo: os filtros do catálogo de MDF,** uma criação de feature. Eles são testados com casos conhecidos: o filtro "madeirado" mostra só as chapas madeiradas, o filtro "18 mm" só as dessa espessura, e a combinação dos dois só as que atendem aos dois.
 
-**Exemplo: a galeria de ambientes.** O agente abre a página, tira uma foto da tela e compara com o design do UX. Se algo estiver diferente, ajusta e confere de novo.
+**Exemplo: a galeria de ambientes,** com banheiros e áreas externas prontos. O agente abre a página, tira uma foto da tela e compara com o design do UX. Se algo estiver diferente, ajusta e confere de novo.
 
 **O manual dos agentes também é conferido.** Uma lista de tarefas já feitas, como "criar a página de uma coleção", é refeita pelos agentes sempre que o manual muda. Assim, cada atualização do manual é confirmada antes de chegar aos portais.
 
@@ -162,7 +164,7 @@ Um subagente confere cada entrega antes de ela voltar ao engenheiro.
 
 **O caminho até o portal.** Antes de chegar ao portal, a entrega passa por um **portal de teste** igual ao real, onde é conferida mais uma vez.
 
-**Exemplo: a alteração das páginas de produto.** A revisão do agente confirma que os ambientes indicados aparecem em todas as páginas, com os ícones do design. O engenheiro aprova, a mudança passa pelo portal de teste, e a responsável libera a publicação.
+**Exemplo: a alteração das páginas de pisos laminados.** A revisão do agente confirma que a classe de uso e os ambientes indicados aparecem em todas as páginas, com os ícones do design. O engenheiro aprova, a mudança passa pelo portal de teste, e a responsável libera a publicação.
 
 ### Acompanhar
 
@@ -180,9 +182,9 @@ Um subagente confere cada entrega antes de ela voltar ao engenheiro.
 
 O agente sabe qual é o "normal" de cada indicador e só chama o responsável quando ele sai bem dessa faixa.
 
-**Exemplo: a landing page de lançamento.** Depois de uma atualização, os envios do formulário de orçamento ficam abaixo do normal. O agente escreve para a responsável:
+**Exemplo: a landing page da linha de metais.** Depois de uma atualização, os cliques em "encontrar uma revenda" ficam abaixo do normal. O agente escreve para a responsável:
 
-> Os envios do formulário caíram depois da atualização de ontem. A atualização mudou o botão "pedir orçamento" de lugar. Podemos **manter** e acompanhar mais alguns dias, **ajustar** o botão para a posição do design original, ou **reverter** a atualização.
+> Os cliques em "encontrar uma revenda" caíram depois da atualização de ontem. A atualização mudou o botão de lugar. Podemos **manter** e acompanhar mais alguns dias, **ajustar** o botão para a posição do design original, ou **reverter** a atualização.
 
 A responsável escolhe ajustar. O pedido de ajuste segue o mesmo caminho de qualquer outro, e o caso vira uma tarefa de conferência, para o próximo lançamento.
 
@@ -195,7 +197,7 @@ As regras de como fazemos as coisas viram um **manual que os agentes seguem semp
 | **A voz da marca** | Como falamos com o cliente, nas páginas, nos formulários e nas mensagens de confirmação |
 | **O padrão das páginas** | O que toda página de produto, de coleção e de landing page apresenta, e em que ordem |
 | **O design system do UX** | Os componentes, as cores e os espaçamentos definidos pelo time de UX |
-| **A forma de apresentar as especificações técnicas** | Os nomes e a ordem das especificações dos revestimentos, e como explicar cada uma em linguagem simples |
+| **A forma de apresentar as especificações técnicas** | Os nomes e a ordem das especificações de cada segmento (o formato e o acabamento dos revestimentos, a classe de uso dos pisos laminados, o acabamento e a vazão dos metais, a espessura e o padrão das chapas de MDF), e como explicar cada uma em linguagem simples |
 
 **Cada regra tem um dono,** como o time de marca, de produto ou de UX. Quando a regra muda, o dono aprova a versão nova, e **os agentes de todos os portais passam a seguir a regra nova ao mesmo tempo**. Escrevemos uma vez e usamos em todos os portais.
 

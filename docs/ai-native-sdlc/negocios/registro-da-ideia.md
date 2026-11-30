@@ -4,7 +4,7 @@
 |---|---|
 | Iniciativa | AI-native SDLC: criar e evoluir os nossos portais com agentes de inteligência artificial trabalhando junto com as nossas equipes |
 | Base | O guia *The AI-native SDLC playbook*, da Anthropic, e o guia de implementação do time de tecnologia (`docs/ai-native-sdlc/`) |
-| Alcance | Todos os portais da empresa, de revestimentos cerâmicos |
+| Alcance | Todos os portais da empresa: revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF |
 | Autor | [a preencher] |
 | Área | [a preencher] |
 | Patrocinador sugerido | [a preencher] |
@@ -30,10 +30,11 @@ Todo portal passa pelas mesmas seis etapas:
 
 No processo convencional, cada etapa é conduzida por uma equipe, com reuniões, documentos, conferências e aprovações. O AI-native SDLC acrescenta agentes a cada etapa, para que o caminho inteiro acompanhe o ritmo que a IA já trouxe à construção.
 
-Um exemplo do nosso dia a dia: o lançamento de uma **coleção nova de porcelanatos** envolve várias entregas:
-- a landing page;
-- a página da coleção;
-- a galeria de ambientes;
+Um exemplo do nosso dia a dia: um ciclo de lançamentos nos portais envolve várias entregas:
+- a landing page de uma linha nova de metais para cozinhas gourmet;
+- a página de uma coleção de porcelanatos;
+- o catálogo de chapas de MDF com filtros;
+- a galeria de banheiros e áreas externas prontos;
 - o formulário de orçamento;
 - a atualização das páginas de produto.
 
@@ -48,18 +49,18 @@ Cada etapa deixa um **registro**: o pedido, o design e a especificação, o plan
 ## 4. Como funciona
 
 Os exemplos são tarefas da rotina dos portais:
-- **criação de páginas:** a página de uma coleção;
-- **alteração de páginas:** os ambientes indicados nas páginas de produto;
-- **criação de features:** os filtros por acabamento, tamanho e ambiente;
-- **criação de landing pages:** o lançamento de uma coleção;
-- **criação de formulários:** o pedido de orçamento;
-- **criação de galerias:** a galeria de ambientes.
+- **criação de páginas:** a página de uma coleção de porcelanatos (revestimentos cerâmicos);
+- **alteração de páginas:** a classe de uso e os ambientes nas páginas de pisos laminados;
+- **criação de features:** os filtros por padrão, cor e espessura no catálogo de chapas de MDF;
+- **criação de landing pages:** o lançamento de uma linha de metais para cozinhas gourmet (louças e metais);
+- **criação de formulários:** o pedido de orçamento, em todos os portais;
+- **criação de galerias:** a galeria de banheiros, cozinhas e áreas externas prontos.
 
 | Etapa | O que o negócio faz | O que o agente faz | Quem aprova |
 |---|---|---|---|
-| **Planejar** | Descreve o pedido com as próprias palavras, por exemplo a landing page de lançamento | Faz as perguntas de um analista e escreve o registro do pedido. Também sugere pedidos a partir dos dados disponíveis para tirar insights, como as buscas por "porcelanato para área externa", que sugerem um filtro por ambiente | O product owner |
+| **Planejar** | Descreve o pedido com as próprias palavras, por exemplo a landing page da linha de metais | Faz as perguntas de um analista e escreve o registro do pedido. Também sugere pedidos a partir dos dados disponíveis para tirar insights, como as buscas por "MDF branco 18 mm", que sugerem filtros por cor e espessura | O product owner |
 | **Desenhar** | O **time de UX cria o design**, e o product owner revisa | Escreve a especificação seguindo o design do UX e as regras da empresa, por exemplo o formulário de orçamento com os campos do design. Quando duas regras não combinam, mostra a situação e sugere um caminho | O product owner, com o time de UX e os donos de cada regra |
-| **Construir** | Acompanha o andamento | Escreve um plano e constrói depois de aprovado: os campos no painel de conteúdo, a página da coleção e os filtros | O engenheiro, e o líder técnico nas mudanças maiores |
+| **Construir** | Acompanha o andamento | Escreve um plano e constrói depois de aprovado: os campos no painel de conteúdo, o catálogo de chapas de MDF e os filtros | O engenheiro, e o líder técnico nas mudanças maiores |
 | **Testar** | Recebe a entrega já conferida | Confere o próprio trabalho. Por exemplo, cada filtro mostra só os produtos certos, e a galeria fica igual ao design do UX | A prova vai anexada à entrega |
 | **Publicar** | A pessoa responsável libera a publicação | Faz uma primeira revisão de cada mudança, atende aos ajustes pedidos pela equipe e confere a entrega num portal de teste | Um engenheiro da equipe aprova a mudança, e a pessoa responsável libera |
 | **Acompanhar** | Decide o que fazer quando um indicador merece atenção | Acompanha os indicadores com os dados disponíveis para tirar insights. Quando algo muda, explica o que viu e pergunta ao responsável se prefere **manter, ajustar ou reverter**, e segue a decisão | O responsável pela página |
@@ -68,7 +69,7 @@ Os exemplos são tarefas da rotina dos portais:
 - a voz da marca;
 - o padrão das páginas;
 - o design system do UX;
-- a forma de apresentar as especificações técnicas dos revestimentos.
+- a forma de apresentar as especificações técnicas de cada segmento: revestimentos, pisos laminados, louças e metais, e chapas de MDF.
 
 Cada regra tem um dono, é escrita uma vez e vale em todos os portais ao mesmo tempo.
 
@@ -86,7 +87,7 @@ Cada regra tem um dono, é escrita uma vez e vale em todos os portais ao mesmo t
   - o plano de adoção em ondas;
   - os papéis de cada pessoa;
   - o painel de indicadores.
-- **O material para o time de negócios** (`docs/ai-native-sdlc/negocios/`): a explicação em linguagem simples, com os exemplos de revestimentos, e os textos para gerar a apresentação e o vídeo no NotebookLM.
+- **O material para o time de negócios** (`docs/ai-native-sdlc/negocios/`): a explicação em linguagem simples, com os exemplos dos vários segmentos, e os textos para gerar a apresentação e o vídeo no NotebookLM.
 
 ## 6. Benefícios esperados
 
@@ -96,7 +97,7 @@ Os benefícios abaixo são **hipóteses a confirmar no piloto**. O guia da Anthr
 - **Consistência em todos os portais:** o mesmo manual dos agentes e o mesmo design system.
 - **Rastreabilidade:** cada mudança mostra quem pediu, o que foi feito e quem aprovou.
 - **Decisões com base em dados:** as sugestões e o acompanhamento partem dos dados disponíveis para tirar insights.
-- **Lançamentos mais frequentes:** coleções, páginas, galerias e formulários chegam aos portais mais cedo.
+- **Lançamentos mais frequentes:** linhas e coleções novas, páginas, galerias e formulários chegam aos portais mais cedo.
 - **O resultado para quem desenvolve:**
 
   | Processo convencional | Processo com agentes |
