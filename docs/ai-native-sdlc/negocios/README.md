@@ -6,6 +6,7 @@ Este é o material para apresentar o AI-native SDLC ao time de negócios no **No
 |---|---|
 | [implementacao-ai-native-sdlc.md](implementacao-ai-native-sdlc.md) | A fonte principal. Explica, em linguagem simples, como vamos implementar o AI-native SDLC nos nossos portais. Usa seis tipos de tarefa como exemplo, cada um num segmento: criação de páginas, alteração de páginas, criação de features, landing pages, formulários e galerias |
 | [registro-da-ideia.md](registro-da-ideia.md) | O registro formal da ideia na empresa: a oportunidade, a proposta, como funciona, o que já existe, os benefícios a medir, a implantação e o que se pede. Os campos `[a preencher]` são seus |
+| [PLANO-DE-AJUSTES.md](PLANO-DE-AJUSTES.md) | As regras de tom e de conteúdo aplicadas a este material, para usar também em material novo |
 | Este README | Como gerar no NotebookLM, e os textos de personalização dos slides e do vídeo |
 
 ## As fontes do notebook
