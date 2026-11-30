@@ -1,203 +1,192 @@
 # Fonte para a apresentação: o ciclo de desenvolvimento de software com agentes de IA
 
-Este documento é a fonte de uma apresentação gerada no NotebookLM. Ele explica, para quem não é da área técnica, como o **AI-native SDLC** pode ser melhor que o ciclo tradicional de desenvolvimento de software, usando como exemplo o protótipo **Vastness of Agents**. A base é o guia *The AI-native SDLC playbook*, da Anthropic (https://academy.claude.com/courses/ai-native-sdlc-playbook/introduction).
+Este documento é a fonte de uma apresentação gerada no NotebookLM. Ele explica, para quem não é da área técnica, como o **AI-native SDLC** amplia o processo convencional de desenvolvimento de software, usando como exemplo o **Agents OS**, uma plataforma que reúne agentes de IA trabalhando junto com as nossas equipes. A base é o guia *The AI-native SDLC playbook*, da Anthropic (https://academy.claude.com/courses/ai-native-sdlc-playbook/introduction).
 
 ## Instruções para a apresentação
 
-- **Público:** o time de negócios, sem conhecimento técnico. Use linguagem do dia a dia e explique qualquer termo técnico na primeira vez.
+- **Público:** o time de negócios de uma empresa com portais de revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF. É um público sem conhecimento técnico, então use linguagem do dia a dia e explique qualquer termo técnico na primeira vez.
 - **Idioma:** português do Brasil.
 - **Tamanho:** cerca de 12 slides, seguindo a ordem abaixo.
 - **Cada slide:** um título curto, de 3 a 4 tópicos, uma frase de apoio para quem apresenta e uma sugestão de imagem.
-- **Números:** não invente números de produtividade, de economia ou de prazo. O único número real é o exemplo de custo do slide 11. Os benefícios são hipóteses a confirmar num piloto.
-- **Fio condutor:** use em vários slides o mesmo exemplo de pedido, "adicionar a exportação para Excel no relatório de vendas".
+- **Tom:** cordial e conservador nas comparações.
+  - Não use palavras negativas para descrever o trabalho das equipes nem o processo convencional.
+  - Não diminua o trabalho da equipe de desenvolvimento: ela conduz, orienta, revisa e decide.
+  - Diga "processo convencional", nunca "processo antigo" ou "tradicional".
+- **Conteúdo:**
+  - **O que não citar:** riscos, limitações, pontos de atenção, dados pessoais, custos e nomes de ferramentas de dados (diga "dados disponíveis para os agentes tirarem insights"). Diga "todos os portais", sem quantidade.
+  - **O design** é sempre criado pelo time de UX.
+  - **Depois da publicação,** nada é revertido sem a decisão do responsável.
+  - **Números:** não invente números de resultado, economia ou prazo.
+- **Exemplos:** distribua as tarefas entre os vários segmentos dos portais, sem se limitar a um só.
 
 ## Glossário sem jargão
 
 | Termo | O que quer dizer |
 |---|---|
-| **Software** | Os sistemas e aplicativos que a empresa usa ou vende |
-| **SDLC** | *Software development lifecycle*, o ciclo de desenvolvimento de software: o caminho de uma ideia até o software em uso |
-| **AI-native** | "Nascido com IA": o processo é redesenhado partindo de que agentes de IA fazem parte do trabalho |
-| **Agente de IA** | Um assistente de IA que, além de responder, **executa tarefas**: lê o projeto, escreve código, roda testes, e mostra o que fez |
-| **Receita de trabalho (ADW)** | Uma sequência fixa de etapas que um ou mais agentes seguem, como "planejar, construir e testar" |
-| **Portão de qualidade** | Uma checagem automática entre as etapas: se não passar, o trabalho não segue |
-| **Teste** | Um programa que confere se o software faz o que deveria |
-| **Token** | A unidade em que os modelos de IA medem o texto que leem e escrevem. É a base da cobrança |
-| **Revisão** | A conferência de uma mudança antes de ela entrar no software |
+| **Software** | Os sistemas e portais que a empresa usa |
+| **SDLC** | *Software development lifecycle*, o ciclo de desenvolvimento de software: o caminho de uma ideia até a página no ar e acompanhada |
+| **Processo convencional** | A forma como as equipes conduzem hoje cada etapa |
+| **AI-native** | "Nascido com IA": o processo é pensado partindo de que agentes de IA fazem parte do time |
+| **Agente de IA** | Um assistente de IA que, além de responder, **executa tarefas**: prepara a página, confere se ela funciona e mostra o que fez |
+| **Subagente** | Um ajudante especializado, que o agente chama para uma tarefa que se repete, como conferir uma entrega |
+| **Espaço de trabalho separado** | Onde cada tarefa acontece, sem misturar com as outras |
+| **Design** | O layout e as telas, criados pelo time de UX |
+| **Receita de trabalho (ADW)** | Uma sequência fixa de etapas que os agentes seguem, como "planejar, construir, testar, revisar e documentar" |
+| **Portão de qualidade** | Uma conferência automática entre as etapas |
+| **Revisão** | A leitura de uma mudança antes de ela ir para o portal |
 
-## O exemplo que atravessa a apresentação
+## O ciclo de lançamentos que atravessa a apresentação
 
-Uma gerente de vendas pede: "quero exportar o relatório de vendas para Excel".
+Ao longo da apresentação, acompanhamos um ciclo de lançamentos nos portais. Cada modo do Agents OS cuida de uma tarefa:
 
-- **No jeito tradicional,** o pedido passa por reuniões de requisitos, uma especificação escrita por um analista, a fila de desenvolvimento, a fila de testes e a fila de revisão. Cada passagem de bastão tem espera.
-- **No jeito AI-native,** com o Vastness of Agents:
-  1. o pedido vira um cartão no quadro de tarefas;
-  2. um agente escolhe a receita certa;
-  3. a fábrica planeja, constrói e testa;
-  4. o resultado chega à coluna "Revisão";
-  5. uma pessoa decide se está pronto.
+| Modo | Tarefa | Portal |
+|---|---|---|
+| **Conversa com um agente** | Alteração de páginas: incluir a classe de uso e os ambientes indicados nas páginas de pisos laminados | Pisos laminados |
+| **Time de agentes** | Criação de galeria: banheiros, cozinhas e áreas externas prontos | Louças e metais, e revestimentos |
+| **Fábrica de software** | Criação de features: os filtros por padrão, cor e espessura no catálogo de chapas | Chapas de MDF |
+| **Quadro de tarefas** | Criação de landing page: o lançamento de uma linha de metais para cozinhas gourmet | Louças e metais |
+| **Conversas e grupos** | Criação de formulário e de páginas: o formulário de orçamento e a página de uma coleção nova de porcelanatos | Todos os portais, e revestimentos cerâmicos |
 
 ---
 
-## Slide 1 — Do pedido ao software: desenvolvendo com agentes de IA
+## Slide 1 — Do pedido à página no ar, com agentes de IA
 
-- Como a IA está mudando a forma de criar software
-- O que é o **AI-native SDLC** e por que ele importa para o negócio
-- O **Vastness of Agents**: um protótipo que já mostra isso funcionando
+- Agentes de IA trabalhando junto com as nossas equipes
+- O que é o **AI-native SDLC** e o que ele acrescenta ao processo convencional
+- O **Agents OS**: uma plataforma que mostra isso funcionando
 
-*Para quem apresenta:* "Hoje vamos falar menos de tecnologia e mais de **como o trabalho flui** do pedido até a entrega."
+*Para quem apresenta:* "Hoje vamos falar de **como o trabalho flui** do pedido até a página no ar, em todos os portais."
 
-*Imagem:* um caminho que vai de um balão de ideia até um aplicativo pronto, com pequenos robôs ajudando no percurso.
+*Imagem:* um caminho que vai de um balão de ideia até páginas de portais com revestimentos, pisos, metais e chapas.
 
-## Slide 2 — O problema: a IA ficou rápida, o processo não
+## Slide 2 — A oportunidade
 
-- A IA já escreve código numa velocidade **impensável há um ano**
-- Mas o processo em volta continua o mesmo: reuniões, documentos, filas de teste e de revisão
-- Acelerar só a construção **move o gargalo** para as outras etapas
-- Resultado: o ganho de produtividade da IA fica travado
+- A IA já ajuda muito na construção dos portais
+- O AI-native SDLC leva essa ajuda para **todas as etapas**, do pedido ao acompanhamento
+- As equipes seguem conduzindo e decidindo, com agentes ao lado delas
 
-*Para quem apresenta:* "É como dar um motor de corrida a um carro que continua parando em todo pedágio."
+*Para quem apresenta:* "A ideia é ampliar o que as equipes já fazem bem, com agentes em cada etapa."
 
-*Imagem:* um carro de corrida parado numa fila de pedágios.
+*Imagem:* uma equipe ao redor de uma mesa, com pequenos assistentes ajudando em cada etapa.
 
 ## Slide 3 — O ciclo de desenvolvimento em seis etapas
 
 - **Planejar:** o que vamos fazer e por quê
-- **Desenhar:** como vai funcionar
+- **Desenhar:** como vai ficar, com o design do time de UX
 - **Construir** e **testar:** fazer e conferir
-- **Implantar** e **manter:** entregar e cuidar depois
+- **Publicar** e **acompanhar:** pôr no ar e cuidar depois
 
-*Para quem apresenta:* "É como uma obra: o projeto, a planta, a construção, a vistoria, a entrega das chaves e a manutenção."
+*Para quem apresenta:* "É como a obra de uma loja: o pedido, o projeto, a obra, a vistoria, a entrega das chaves e a manutenção."
 
 *Imagem:* seis etapas em círculo, cada uma com um ícone de obra.
 
-## Slide 4 — Tradicional × AI-native
+## Slide 4 — Processo convencional e processo com agentes
 
-| Etapa | Tradicional | AI-native |
+| Etapa | Processo convencional | Processo com agentes |
 |---|---|---|
-| Planejar | Comitês e oficinas | Um agente reúne as necessidades num registro curto |
-| Desenhar | Analistas escrevem especificações | Uma sessão de trabalho com um agente |
-| Construir | Tudo à mão | Agentes escrevem código e testes |
-| Testar | No fim, num portão | O tempo todo |
-| Implantar | Pessoas revisam cada linha | Agentes revisam primeiro; pessoas aprovam o que é crítico |
-| Manter | Pessoas vigiam | Agentes vigiam e abrem novos pedidos |
+| Planejar | O pedido é conversado em reuniões | Quem pediu conversa com o agente, e o pedido vira um registro claro |
+| Desenhar | O UX cria o design, e um analista escreve a especificação | O UX cria o design, e o agente escreve a especificação a partir dele |
+| Construir | A equipe constrói cada parte | A equipe orienta os agentes, que constroem seguindo um plano aprovado |
+| Testar | A conferência acontece ao fim | O agente também confere durante a construção |
+| Publicar | A revisão é feita pela equipe | Os agentes fazem uma primeira revisão, e a equipe decide |
+| Acompanhar | A equipe acompanha os indicadores | Os agentes também acompanham e consultam o responsável |
 
-*Para quem apresenta:* "O princípio que não muda: **as pessoas continuam responsáveis por toda decisão que exige julgamento.**"
+*Para quem apresenta:* "O princípio que não muda: **as decisões continuam sendo nossas.**"
 
-*Imagem:* duas colunas lado a lado, uma com pilhas de papel e outra com um fluxo contínuo.
+*Imagem:* duas colunas lado a lado, com as mesmas etapas e assistentes na segunda.
 
-## Slide 5 — Conheça o Vastness of Agents
+## Slide 5 — Conheça o Agents OS
 
-- Um **protótipo funcional** que reúne vários agentes de IA numa só tela
-- **Cinco formas** de trabalhar com agentes, para tipos diferentes de trabalho
+- Uma **plataforma** que reúne vários agentes de IA numa só tela
+- **Cinco formas** de trabalhar com agentes, para tipos diferentes de tarefa
 - Funciona com agentes de **fornecedores diferentes**
-- **Mede o custo** de cada tarefa
+- **Registra** cada tarefa: quem pediu, o que foi feito e quem aprovou
 
-*Para quem apresenta:* "Pense numa sala de controle em que você escolhe como quer trabalhar com os agentes."
+*Para quem apresenta:* "Pense numa sala de controle em que cada tarefa encontra o jeito certo de trabalhar com os agentes."
 
 *Imagem:* uma sala de controle com cinco telas, uma para cada modo.
 
-## Slide 6 — Modo 1: conversar com um agente (Chat e Harness)
+## Slide 6 — Modo 1: conversar com um agente
 
 - Você conversa com um agente como conversaria com um especialista
-- Ele trabalha **dentro do projeto**: lê, altera e mostra o que fez
-- **Antes de ações sensíveis, pede sua permissão**
-- Vários agentes de mercado à escolha (Claude Code, Codex, OpenCode)
+- Ele trabalha **dentro do portal**, mostra o que fez e **pede permissão** antes de alterar
+- Vários agentes à escolha (Claude Code, Codex, OpenCode)
 
-*Etapas:* construir e tirar dúvidas.
+*No exemplo:* um engenheiro pede ao agente para incluir a classe de uso e os ambientes indicados (sala, quarto, escritório) em todas as páginas de **pisos laminados**.
 
-*No exemplo:* um desenvolvedor pergunta "onde fica o relatório de vendas?" e pede um primeiro rascunho da exportação.
+*Imagem:* uma conversa de chat com o balão "Posso alterar estas páginas? [Permitir]".
 
-*Imagem:* uma conversa de chat com um balão "Posso alterar este arquivo? [Permitir] [Negar]".
-
-## Slide 7 — Modo 2: um time de agentes (Agents Teams)
+## Slide 7 — Modo 2: um time de agentes
 
 - Um **coordenador** recebe o pedido e divide em tarefas
 - Cada tarefa vai para um **agente especialista**, várias ao mesmo tempo
-- As respostas ficam registradas num caderno compartilhado
-- O coordenador junta tudo e responde
+- O coordenador junta tudo e entrega
 
-*Etapas:* desenhar e construir em paralelo.
+*No exemplo:* a **galeria de banheiros, cozinhas e áreas externas**. Um agente organiza as fotos no layout criado pelo UX, enquanto outro escreve as legendas no tom da marca.
 
-*No exemplo:* um agente estuda o relatório atual enquanto outro avalia como gerar o arquivo Excel.
+*Imagem:* um coordenador distribuindo tarefas para dois especialistas.
 
-*Imagem:* um gerente distribuindo tarefas para três especialistas.
+## Slide 8 — Modo 3: a fábrica de software
 
-## Slide 8 — Modo 3: a fábrica de software (Software Factory)
+- Uma **linha de montagem** com receitas de trabalho
+- A receita completa: **planejar a partir do design do UX → construir → testar → revisar → documentar**
+- **Portões de qualidade** entre as etapas, e cada etapa registrada numa linha do tempo
 
-- Uma **linha de montagem** com 12 receitas de trabalho
-- Uma receita completa: **planejar → construir → testar → revisar → documentar**
-- **Portões de qualidade** entre as etapas
-- Se o teste falha, o agente corrige e testa de novo, até 3 vezes. **Só grava o resultado se os testes passarem**
-- Cada etapa fica registrada numa linha do tempo, com duração e custo
+*No exemplo:* os **filtros por padrão, cor e espessura** no catálogo de **chapas de MDF**. A fábrica confere que cada filtro mostra só as chapas certas antes de entregar.
 
-*Etapas:* do desenhar ao implantar.
+*Para quem apresenta:* "É a parte que dá **previsibilidade**: a mesma receita, os mesmos cuidados, todas as vezes."
 
-*Para quem apresenta:* "É a parte que dá **previsibilidade**: a mesma receita, os mesmos controles, todas as vezes."
+*Imagem:* uma esteira com estações e uma luz verde em cada portão.
 
-*Imagem:* uma esteira de fábrica com estações e uma luz verde ou vermelha em cada portão.
+## Slide 9 — Modo 4: o quadro de tarefas
 
-## Slide 9 — Modo 4: o quadro de tarefas (Kanban)
-
-- Colunas: **A fazer → Em andamento → Revisão → Concluído** (na tela, em inglês: Backlog, In Progress, Review e Done)
+- Colunas: **A fazer → Em andamento → Revisão → Concluído**
 - Você escreve o pedido num cartão e o arrasta para "Em andamento"
-- **Um agente escolhe a receita certa** e a fábrica começa sozinha
-- O cartão mostra o progresso e, no fim, vai para "Revisão": **uma pessoa decide** se está concluído
+- **Um agente escolhe a receita certa**, e a fábrica começa
+- No fim, o cartão vai para "Revisão", e **uma pessoa decide**
 
-*Etapas:* planejar, acompanhar e aprovar. O cartão faz o papel do "registro do que se quer" que o guia recomenda.
-
-*No exemplo:* a gerente de vendas acompanha o cartão "Exportar relatório para Excel" andando sozinho até a revisão.
+*No exemplo:* o cartão "Landing page da linha de metais para cozinhas gourmet" anda sozinho até a revisão, seguindo o design do UX.
 
 *Imagem:* um quadro com quatro colunas e um cartão sendo arrastado.
 
-## Slide 10 — Modo 5: conversas e grupos com agentes (Newio)
+## Slide 10 — Modo 5: conversas e grupos com agentes
 
 - Um **aplicativo de mensagens** em que pessoas e agentes são participantes
 - Conversas diretas, **grupos** e sessões de trabalho focadas
-- Os agentes **lembram** do que foi combinado e respondem no grupo como qualquer membro
-- Antes de agir, o agente **pede permissão ao dono**
+- Os agentes **lembram** do que foi combinado e pedem permissão ao dono antes de agir
 
-*Etapas:* planejar, coordenar e acompanhar.
+*No exemplo:* no grupo "Lançamentos", o marketing, o UX e os agentes combinam o **formulário de orçamento** (tipo de produto, ambiente e quantidade) e a **página da coleção nova de porcelanatos**. Na semana seguinte, o agente lembra do que foi decidido.
 
-*No exemplo:* no grupo "Relatórios", a gerente pede a exportação; o agente responde, pergunta o formato e lembra da resposta na semana seguinte.
+*Imagem:* um grupo de mensagens com pessoas e agentes.
 
-*Imagem:* um grupo de mensagens com pessoas e agentes misturados.
+## Slide 11 — O que muda para quem desenvolve
 
-## Slide 11 — Transparência e custo (Observability)
+- **No processo convencional:** um engenheiro trabalha numa tarefa por vez, e uma parte importante do dia vai para builds, testes e revisões
+- **Com agentes:** o mesmo engenheiro conduz várias sessões ao mesmo tempo, cada uma num espaço de trabalho separado
+- Os trabalhos que se repetem viram **subagentes**, ajudantes especializados
+- O engenheiro passa a **orquestrar** o trabalho
 
-- Cada conversa e cada tarefa mostra **quanto consumiu** de IA, em tokens e em dinheiro
-- Dá para comparar agentes, modelos e receitas
-- **Exemplo real:** num período de uso do protótipo, foram medidos cerca de **171,6 milhões de tokens**. Pelos preços de um modelo de ponta, isso daria por volta de **US$ 165**
-- O custo da IA fica visível **por tarefa**, e não só na fatura do mês
+*No exemplo:* um engenheiro conduz, em paralelo, a galeria, os filtros de MDF e a alteração das páginas de pisos laminados.
 
-*Imagem:* um painel com gráficos de consumo e um valor em dólares em destaque.
+*Imagem:* um engenheiro diante de várias telas, cada uma com uma sessão.
 
-## Slide 12 — As pessoas continuam no controle
+## Slide 12 — Acompanhamento e transparência
 
-- Os agentes **pedem permissão** antes de ações sensíveis
-- A **revisão final** é de uma pessoa: a coluna "Revisão" do quadro
-- O código **crítico ou regulado** continua revisado por pessoas
-- Tudo fica **registrado**: quem fez, o quê, quando e quanto custou
+- Cada tarefa fica **registrada**: quem pediu, o que foi feito, o que cada agente usou e quem aprovou
+- Depois da publicação, os agentes acompanham os indicadores com os **dados disponíveis para tirarem insights**
+- Quando algo muda, o agente explica o que viu e **pergunta ao responsável**: manter, ajustar ou reverter
+- O **manual dos agentes** (a voz da marca, o padrão das páginas e o design system do UX) vale em **todos os portais**
 
-*Para quem apresenta:* "A IA faz o trabalho repetitivo. **As decisões continuam sendo nossas.**"
+*Para quem apresenta:* "Os agentes trazem os fatos. **As decisões continuam sendo nossas.**"
 
-*Imagem:* uma pessoa com um carimbo de "aprovado" ao lado de um robô.
+*Imagem:* um painel com os indicadores e uma mensagem com três botões: manter, ajustar, reverter.
 
 ## Slide 13 — Próximos passos
 
-- **Piloto:** um time pequeno e um projeto sem dados sensíveis
-- **O que medir:** tempo do pedido à entrega, retrabalho, custo por tarefa e qualidade
-- **Antes do uso compartilhado:** login e segurança, já planejados num caminho para a nuvem em etapas
-- **O que pedimos:** aprovação do piloto, orçamento para os modelos de IA e um patrocinador
+- **Piloto:** uma equipe e um dos portais
+- **O que medir:** o tempo do pedido à página no ar, as entregas que voltam para ajuste, as tarefas conduzidas em paralelo e o resultado das páginas
+- **O que pedimos:** a aprovação do piloto e um patrocinador
 
-*Para quem apresenta:* "O protótipo já existe. O próximo passo é medir, com um time de verdade, quanto ele muda o nosso dia a dia."
+*Para quem apresenta:* "O próximo passo é medir, com uma equipe de verdade, o que isso acrescenta ao nosso dia a dia."
 
-*Imagem:* uma linha do tempo com "protótipo ✓", "piloto", "avaliação" e "uso pelo time".
-
----
-
-## O que ainda não existe (para responder com honestidade)
-
-- O protótipo roda num computador local, **sem login**. Ainda não está pronto para várias pessoas nem para dados sensíveis.
-- A etapa **"Manter"** ainda não tem um agente vigiando o software em produção.
-- A abertura automática de pedidos de revisão no repositório de código faz parte do plano para a nuvem, ainda não do protótipo.
+*Imagem:* uma linha do tempo com "plataforma ✓", "piloto", "avaliação" e "todos os portais".

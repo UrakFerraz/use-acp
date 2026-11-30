@@ -1,122 +1,115 @@
-# Registro de ideia de projeto: AI-native SDLC com o Vastness of Agents
+# Registro de ideia de projeto: AI-native SDLC com o Agents OS
 
 | Campo | Valor |
 |---|---|
-| Iniciativa | AI-native SDLC: o ciclo de desenvolvimento de software com agentes de IA |
-| Prova de conceito | **Vastness of Agents**, um protótipo funcional já construído |
+| Iniciativa | AI-native SDLC: o ciclo de desenvolvimento dos portais com agentes de IA trabalhando junto com as nossas equipes |
+| Plataforma | **Agents OS**, já construída |
+| Alcance | Todos os portais: revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF |
 | Autor | [a preencher] |
 | Área | [a preencher] |
 | Patrocinador sugerido | [a preencher] |
 | Data | [a preencher] |
-| Situação | Ideia com protótipo. Pede aprovação para um piloto |
+| Situação | Ideia com a plataforma construída. Pede a aprovação de um piloto |
 
 ## 1. Resumo
 
-A inteligência artificial já escreve código numa velocidade que era impensável há um ano. Ainda assim, as entregas de software não ficaram tão mais rápidas, porque **o processo em volta do código continua o mesmo**:
-- os requisitos ainda são levantados em reuniões;
-- as especificações ainda são escritas à mão;
-- os testes ainda acontecem só no fim;
-- a revisão ainda é feita linha por linha.
+A inteligência artificial já ajuda muito na construção dos portais. Esta iniciativa propõe levar essa ajuda para **todas as etapas** do ciclo de desenvolvimento, com o **AI-native SDLC**: agentes de IA trabalhando junto com as nossas equipes. Os papéis ficam assim:
+- o time de UX cria o design;
+- a equipe de desenvolvimento conduz e orienta os agentes;
+- as pessoas tomam todas as decisões que exigem julgamento.
 
-Esta iniciativa propõe adotar o **AI-native SDLC**, que leva agentes de IA para **todas as etapas** do ciclo de desenvolvimento. As pessoas continuam decidindo onde há julgamento. A base é o guia *The AI-native SDLC playbook*, da Anthropic.
+A base é o guia *The AI-native SDLC playbook*, da Anthropic.
 
-O **Vastness of Agents** é um protótipo já em funcionamento que mostra cinco formas de trabalhar com agentes: conversa direta, times de agentes, uma "fábrica" de software com etapas e controles de qualidade, um quadro de tarefas que dispara o trabalho sozinho, e conversas e grupos em que pessoas e agentes trabalham juntos. Ele também **mede o custo** de cada tarefa.
+O **Agents OS** é a plataforma que reúne esses agentes, com cinco formas de trabalhar:
+- a conversa direta com um agente;
+- os times de agentes;
+- uma "fábrica" de software com etapas e portões de qualidade;
+- um quadro de tarefas que dispara o trabalho;
+- conversas e grupos em que pessoas e agentes trabalham juntos.
 
-## 2. O problema
+## 2. A oportunidade
 
-O ciclo de desenvolvimento de software (SDLC, *software development lifecycle*) é o caminho que leva uma ideia até o software em uso. Quase toda empresa segue as mesmas seis etapas:
+O ciclo de desenvolvimento de software (SDLC, *software development lifecycle*) é o caminho que leva uma ideia até a página no ar e acompanhada. Ele tem seis etapas:
 
-**planejar → desenhar → construir → testar → implantar → manter**
+**planejar → desenhar → construir → testar → publicar → acompanhar**
 
-No modelo tradicional, cada etapa depende de pessoas passando o trabalho para outras pessoas: comitês, aprovações, especificações, filas de teste e de revisão. Quando a IA acelera só a etapa de "construir", o resto do processo vira o gargalo. Segundo o guia, muitas empresas mantêm os mesmos portões de aprovação, as mesmas revisões e as mesmas passagens de bastão, e é isso que **trava o ganho de produtividade** das ferramentas de IA.
+No processo convencional, cada etapa é conduzida por uma equipe, com conversas, documentos, conferências e aprovações. O AI-native SDLC acrescenta agentes a cada etapa, para o caminho inteiro acompanhar o ritmo que a IA já trouxe à construção. O guia da Anthropic descreve essa oportunidade: atualizar a forma de trabalhar em volta da construção, para aproveitar todo o potencial da IA.
 
 ## 3. A proposta
 
-Redesenhar cada etapa para que os agentes façam o trabalho repetitivo e as pessoas fiquem com as decisões. O princípio central do guia é: **"as pessoas continuam responsáveis por toda decisão que exige julgamento"**.
+As seis etapas passam a contar com agentes, e as decisões continuam com as pessoas. O princípio do guia: **"as pessoas continuam responsáveis por toda decisão que exige julgamento"**.
 
-Na prática:
-- **Planejar:** o pedido vira um registro curto e versionado do que se quer, por quê e com quais restrições. O guia chama esse registro de `intent.md`.
-- **Desenhar:** requisitos e desenho saem numa única sessão de trabalho com um agente, e não em semanas de documentos.
-- **Construir:** os agentes escrevem o código e os testes seguindo as regras do time, que ficam registradas para eles.
-- **Testar:** o teste acontece **durante** a construção, e não só no fim.
-- **Implantar:** agentes fazem a primeira revisão. As pessoas revisam o que é crítico ou regulado e aprovam a entrega.
-- **Manter:** as métricas de produção são acompanhadas. Quando saem do normal, abre-se um novo pedido, e o ciclo recomeça.
-
-## 4. O que já existe: o Vastness of Agents
-
-Um protótipo funcional, rodando hoje num computador local, com cinco modos de uso:
-
-| Modo | Em linguagem simples | Etapas que cobre |
+| Etapa | Processo convencional | Processo com agentes |
 |---|---|---|
-| **Conversa com um agente** (Chat e Harness) | Como conversar com um especialista: você pede, ele faz dentro do projeto e mostra o que fez. Há vários agentes de mercado à escolha (Claude Code, Codex, OpenCode). Antes de ações sensíveis, ele pede permissão | Construir, tirar dúvidas |
-| **Time de agentes** (Agents Teams) | Um coordenador recebe o pedido, divide em tarefas e as distribui entre agentes especialistas, várias ao mesmo tempo | Desenhar, construir em paralelo |
-| **Fábrica de software** (Software Factory) | Uma linha de montagem com 12 "receitas" de trabalho. Cada receita é uma sequência de etapas: planejar, construir, testar, revisar, documentar. Entre as etapas há **portões de qualidade**, e o resultado só é gravado se os testes passarem | Do desenhar ao implantar |
-| **Quadro de tarefas** (Kanban) | Você escreve um cartão com o pedido e o arrasta para "Em andamento". Um agente escolhe a receita certa e a fábrica começa. Quando termina, o cartão vai para "Revisão", e **uma pessoa** decide se está pronto | Planejar, acompanhar, aprovar |
-| **Conversas e grupos com agentes** (Newio) | Um aplicativo de mensagens em que pessoas e agentes são participantes. Os agentes respondem nos grupos, lembram do que foi combinado e pedem permissão ao dono antes de agir | Planejar, coordenar, acompanhar |
+| Planejar | O pedido é conversado em reuniões | Quem pediu conversa com o agente, e o pedido vira um registro claro |
+| Desenhar | O UX cria o design, e um analista escreve a especificação | O UX cria o design, e o agente escreve a especificação a partir dele |
+| Construir | A equipe constrói cada parte | A equipe orienta os agentes, que constroem seguindo um plano aprovado |
+| Testar | A conferência acontece ao fim | O agente também confere durante a construção |
+| Publicar | A revisão é feita pela equipe | Os agentes fazem uma primeira revisão, e a equipe decide |
+| Acompanhar | A equipe acompanha os indicadores | Os agentes também acompanham e, quando algo muda, perguntam ao responsável se prefere manter, ajustar ou reverter |
 
-Além dos modos, a **Observability** mostra quanto cada conversa e cada tarefa consumiu, em volume de texto processado pelos modelos (tokens) e em dinheiro. Assim, o custo da IA fica visível desde o primeiro dia.
+## 4. O que já existe: o Agents OS
 
-## 5. Como cada etapa fica
+| Modo | Em linguagem simples | Exemplo nos portais |
+|---|---|---|
+| **Conversa com um agente** (Chat e Harness) | Como conversar com um especialista que trabalha dentro do portal e pede permissão antes de alterar. Há vários agentes à escolha (Claude Code, Codex, OpenCode) | Alteração de páginas: a classe de uso e os ambientes indicados nas páginas de **pisos laminados** |
+| **Time de agentes** (Agents Teams) | Um coordenador divide o pedido em tarefas e as distribui entre agentes especialistas, várias ao mesmo tempo | Criação de galeria: banheiros, cozinhas e áreas externas prontos, com **louças, metais e revestimentos**. Um agente organiza as fotos no layout do UX e outro escreve as legendas |
+| **Fábrica de software** (Software Factory) | Uma linha de montagem com receitas de trabalho (planejar a partir do design do UX, construir, testar, revisar, documentar) e portões de qualidade entre as etapas | Criação de features: os filtros por padrão, cor e espessura no catálogo de **chapas de MDF** |
+| **Quadro de tarefas** (Kanban) | O pedido vira um cartão. Ao ir para "Em andamento", um agente escolhe a receita e a fábrica começa. No fim, o cartão vai para "Revisão", e uma pessoa decide | Criação de landing page: o lançamento de uma linha de **metais para cozinhas gourmet** |
+| **Conversas e grupos com agentes** (Newio) | Um aplicativo de mensagens em que pessoas e agentes são participantes. Os agentes lembram do que foi combinado e pedem permissão ao dono antes de agir | Criação de formulário e de páginas: o formulário de orçamento de **todos os portais** e a página de uma coleção nova de **porcelanatos** |
 
-| Etapa | Hoje (tradicional) | AI-native (o guia) | Onde o Vastness of Agents já ajuda |
-|---|---|---|---|
-| Planejar | Requisitos em comitês e oficinas | Um agente reúne as necessidades num registro curto do que se quer | Cartão no quadro de tarefas; grupos de conversa com agentes que lembram das decisões |
-| Desenhar | Analistas escrevem especificações | Requisitos e desenho numa sessão com o agente | Etapa de planejamento da fábrica, que gera uma especificação; time de agentes discutindo |
-| Construir | Código e testes à mão | Código e testes gerados, com as regras do time registradas | Conversa com o agente; time de agentes; etapa de construção da fábrica |
-| Testar | Testes num portão, no fim | Testes contínuos | Etapa de testes da fábrica, que corrige e testa de novo, até 3 vezes |
-| Implantar | Pessoas revisam cada linha | Agentes revisam primeiro e as pessoas aprovam o que é crítico | Etapa de revisão por agente; a coluna "Revisão" do quadro, decidida por uma pessoa; pedidos de permissão aprovados por pessoas |
-| Manter | Pessoas vigiam a produção | Agentes vigiam métricas e abrem novos pedidos | Medição de custo e uso. **O vigia da produção ainda não existe**: é um próximo passo |
+A plataforma também **registra** cada tarefa: quem pediu, o que foi feito, o que cada agente usou e quem aprovou.
 
-## 6. Benefícios esperados
+**O manual dos agentes.** As regras da empresa viram um manual que os agentes seguem sempre:
+- a voz da marca;
+- o padrão das páginas;
+- o design system do UX;
+- a forma de apresentar as especificações de cada segmento.
 
-Os benefícios abaixo são **hipóteses a confirmar no piloto**. O guia não traz números de resultado, e este documento também não promete números.
+Cada regra tem um dono e vale em todos os portais.
 
-- **Menos espera entre as etapas:** o pedido vira especificação, código e testes numa mesma corrida, sem filas entre áreas.
-- **Consistência:** as receitas da fábrica seguem sempre os mesmos passos e os mesmos controles de qualidade.
-- **Rastreabilidade:** cada tarefa deixa um histórico de quem fez o quê, quando e quanto custou.
-- **Custo visível:** o gasto com IA é medido por tarefa, e não só na fatura do mês.
-- **Pessoas no que importa:** os especialistas deixam de fazer o trabalho repetitivo e passam a decidir e revisar.
+**Os dados disponíveis para os agentes tirarem insights** ajudam a sugerir melhorias e a acompanhar os resultados de cada página.
+
+## 5. Benefícios esperados
+
+Os benefícios abaixo são **hipóteses a confirmar no piloto**. O guia da Anthropic não traz números de resultado, e este registro também não promete números.
+
+- **Mais fluidez entre as etapas:** o pedido vira design, especificação, plano, entrega conferida e revisão num caminho contínuo.
+- **Consistência em todos os portais:** as mesmas receitas, o mesmo manual dos agentes e o mesmo design system.
+- **Rastreabilidade:** cada tarefa mostra quem pediu, o que foi feito e quem aprovou.
+- **Decisões com base em dados:** o acompanhamento parte dos dados disponíveis para tirar insights, e a decisão é sempre do responsável.
+- **O resultado para quem desenvolve:**
+
+  | Processo convencional | Processo com agentes |
+  |---|---|
+  | Um engenheiro trabalha numa tarefa por vez, e uma parte importante do dia ou da semana vai para builds, testes e revisões. Dá para alternar entre tarefas enquanto espera, mas trocar de contexto exige esforço, e por isso poucas pessoas escolhem fazer isso | Um engenheiro conduz várias sessões do Claude ao mesmo tempo, cada uma na sua tarefa, num espaço de trabalho separado. Os trabalhos que se repetem viram ajudantes especializados, cada um com o seu contexto e as suas ferramentas. O trabalho do engenheiro passa a ser orquestrar e, com o tempo, construir e acompanhar ciclos de trabalho |
 
 ### Como medir no piloto
 
 | Indicador | Como medir |
 |---|---|
-| Tempo do pedido à entrega | Do cartão criado ao cartão aprovado na coluna "Revisão" |
-| Retrabalho | Quantas entregas voltam da revisão para correção |
-| Custo por tarefa | Já medido pela Observability do protótipo |
-| Qualidade | Entregas aprovadas sem mudança; defeitos encontrados depois |
-| Satisfação do time | Uma pesquisa curta antes e depois do piloto |
+| Tempo do pedido à página no ar | Do cartão criado ao cartão aprovado na coluna "Revisão" |
+| Entregas que voltam para ajuste | Quantas entregas voltam da revisão |
+| Tarefas conduzidas em paralelo por engenheiro | Os registros das sessões |
+| Qualidade | Entregas aprovadas sem mudança |
+| Resultado das páginas | Visitas, uso dos filtros e da galeria, envios do formulário de orçamento, com os dados disponíveis para insights |
+| Satisfação das equipes | Uma pesquisa curta antes e depois do piloto |
 
-Os números do piloto devem ser comparados com tarefas parecidas feitas do jeito tradicional.
+Os números do piloto são comparados com tarefas parecidas feitas no processo convencional.
 
-## 7. Estado atual e limites
+## 6. Próximos passos e o que se pede
 
-- **É um protótipo local:** roda num computador, sem login. Não está pronto para uso por várias pessoas nem para dados sensíveis.
-- **A etapa "Manter"** ainda não tem um agente vigiando a produção.
-- **O caminho para a nuvem** já está desenhado em estágios, com arquitetura, custo estimado e plano (`docs/09-producao-aws/`). O primeiro trabalho desse plano é a segurança.
+1. **Um piloto de 4 a 6 semanas** com uma equipe e um dos portais. [prazo a confirmar]
+2. **O plano Claude Team ou Enterprise** e um orçamento de uso dos modelos durante o piloto. [valor a definir]
+3. **Preparar o Agents OS para o piloto,** seguindo o plano de produção na nuvem (`docs/09-producao-aws/`).
+4. **Um patrocinador** da iniciativa.
+5. **Uma reunião de avaliação** no fim do piloto, com os indicadores da seção 5.
 
-## 8. Riscos e controles
-
-| Risco | Controle |
-|---|---|
-| **Segurança:** hoje o protótipo não tem autenticação, e um agente pode agir dentro do projeto | Antes de qualquer uso compartilhado: login, acesso restrito às pastas de trabalho e aprovação humana para ações sensíveis, como mostra o plano de produção |
-| **Custo dos modelos de IA** | Medição por tarefa, limites de gasto nos fornecedores e orçamento definido para o piloto |
-| **Qualidade do que a IA entrega** | Portões de qualidade, testes antes de gravar, revisão por agente e a decisão final por uma pessoa |
-| **Dados sensíveis e código regulado** | Revisão humana obrigatória nesses casos, como recomenda o guia. O piloto usa só um repositório sem dados sensíveis |
-| **Dependência de fornecedores** | O protótipo já funciona com agentes de fornecedores diferentes |
-
-## 9. Próximos passos e o que se pede
-
-1. **Um piloto de 4 a 6 semanas** com um time pequeno e um repositório sem dados sensíveis. [prazo a confirmar]
-2. **Chaves de API e um orçamento** para os modelos de IA durante o piloto. [valor a definir]
-3. **Aprovação para preparar o protótipo** para uso compartilhado. Os primeiros estágios do plano de produção mudam só o código e não têm custo de nuvem.
-4. **Uma reunião de avaliação** no fim do piloto, com os indicadores da seção 6.
-
-## 10. Referências
+## 7. Referências
 
 - *The AI-native SDLC playbook*, Claude Academy (Anthropic): https://academy.claude.com/courses/ai-native-sdlc-playbook/introduction
-- A documentação técnica do Vastness of Agents, na pasta `docs/` do repositório. Destaques:
-  - `04-software-factory/adws.md`: as 12 receitas;
+- A documentação do Agents OS, na pasta `docs/` do repositório. Destaques:
+  - `04-software-factory/adws.md`: as receitas;
   - `06-kanban/`: o quadro de tarefas;
   - `07-newio/`: as conversas com agentes;
-  - `09-producao-aws/`: o caminho para a produção.
+  - `09-producao-aws/`: o caminho para a nuvem.

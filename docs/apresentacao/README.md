@@ -1,74 +1,93 @@
-# Apresentação: AI-native SDLC com o Vastness of Agents
+# Apresentação: AI-native SDLC com o Agents OS
 
-Material para apresentar o projeto ao **time de negócios** e registrar a ideia na empresa. Ele mostra como o **AI-native SDLC** pode ser melhor que o ciclo tradicional de desenvolvimento de software, e como cada modo do Vastness of Agents entra nesse ciclo. A base é o guia [*The AI-native SDLC playbook*](https://academy.claude.com/courses/ai-native-sdlc-playbook/introduction), da Anthropic.
+Este é o material para apresentar o projeto ao **time de negócios** e registrar a ideia na empresa. Ele mostra:
+- como o **AI-native SDLC** amplia o processo convencional de desenvolvimento de software;
+- como cada modo do Agents OS entra nesse ciclo.
+
+A base é o guia [*The AI-native SDLC playbook*](https://academy.claude.com/courses/ai-native-sdlc-playbook/introduction), da Anthropic. Os exemplos vêm dos vários segmentos dos portais: revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF.
 
 | Arquivo | Para quê |
 |---|---|
-| [registro-da-ideia.md](registro-da-ideia.md) | O registro formal da ideia na empresa: problema, proposta, o que já existe, benefícios a medir, limites, riscos e o que se pede. Os campos `[a preencher]` são seus |
-| [fonte-slides-notebooklm.md](fonte-slides-notebooklm.md) | A fonte da apresentação no NotebookLM: 13 slides roteirizados, um glossário sem jargão e um exemplo que atravessa a apresentação |
+| [registro-da-ideia.md](registro-da-ideia.md) | O registro formal da ideia na empresa: a oportunidade, a proposta, o que já existe, os benefícios a medir e o que se pede. Os campos `[a preencher]` são seus |
+| [fonte-slides-notebooklm.md](fonte-slides-notebooklm.md) | A fonte da apresentação no NotebookLM: 13 slides roteirizados, um glossário sem jargão e um ciclo de lançamentos que atravessa a apresentação |
 | [fonte-podcast-notebooklm.md](fonte-podcast-notebooklm.md) | A fonte do áudio no estilo podcast: o arco da conversa em 7 blocos (cerca de 15 min), as perguntas do anfitrião com as respostas e as analogias |
-| Este README | Como gerar no NotebookLM os slides, o podcast e o **vídeo**, com os textos de personalização prontos para colar |
+| [PLANO-DE-AJUSTES.md](PLANO-DE-AJUSTES.md) | As regras de tom e de conteúdo aplicadas a este material |
+| Este README | Como gerar no NotebookLM, com os textos de personalização dos slides, do podcast e do **vídeo** |
 
-Os três documentos usam a mesma correspondência entre as etapas do ciclo e os recursos do projeto, e o mesmo exemplo ("exportar o relatório de vendas para Excel"). Cada um funciona sozinho, porque o NotebookLM lê cada arquivo como uma fonte separada.
+As fontes usam o mesmo ciclo de lançamentos, com uma tarefa para cada modo do Agents OS:
 
-O **vídeo** não tem uma fonte própria: usa as mesmas fontes, com o texto de personalização da seção [Texto para personalizar o vídeo](#texto-para-personalizar-o-vídeo).
+| Modo | Tarefa |
+|---|---|
+| Conversa com um agente | A alteração das páginas de **pisos laminados** |
+| Time de agentes | A galeria de ambientes com **louças, metais e revestimentos** |
+| Fábrica de software | Os filtros do catálogo de **chapas de MDF** |
+| Quadro de tarefas | A landing page da linha de **metais** |
+| Conversas e grupos | O formulário de orçamento e a página da coleção de **porcelanatos** |
+
+Cada fonte funciona sozinha, porque o NotebookLM lê cada arquivo como uma fonte separada. O **vídeo** não tem uma fonte própria: ele usa as mesmas fontes, com o texto de personalização da seção [Texto para personalizar o vídeo](#texto-para-personalizar-o-vídeo).
 
 ## Como gerar no NotebookLM
 
 Os nomes dos botões podem mudar entre versões do NotebookLM.
 
-1. **Crie um notebook** e suba como fontes os três arquivos `.md` desta pasta. Se quiser, acrescente a URL do guia.
+1. **Crie um notebook** e suba como fontes `registro-da-ideia.md`, `fonte-slides-notebooklm.md` e `fonte-podcast-notebooklm.md`. Se quiser, acrescente a URL do guia. **Não suba** o `PLANO-DE-AJUSTES.md`: ele traz a lista do que não citar, e o NotebookLM poderia usá-la como conteúdo.
 2. **Slides:** em **Studio**, escolha a apresentação de slides, abra a personalização e cole o texto abaixo.
 3. **Podcast:** em **Studio**, escolha o **Audio Overview** (resumo em áudio), abra **Personalizar**, escolha o idioma português e a duração mais longa disponível, e cole o texto abaixo.
 4. **Vídeo:** em **Studio**, escolha o **Video Overview** (resumo em vídeo) e abra a personalização. Escolha:
    - o idioma português;
-   - o formato de explicação, o mais completo, em vez do resumo curto;
+   - o formato de explicação, o mais completo;
    - se houver opção de estilo visual, um estilo limpo, como quadro branco ou ilustração.
 
    Depois cole o texto abaixo. Se a personalização recusar o texto por ser longo, use a versão curta.
-5. **Revise o resultado.** Se aparecer algum número que não está nas fontes, peça para gerar de novo, reforçando a regra dos números.
+5. **Revise o resultado.** Confira se o texto seguiu as regras de tom e de conteúdo. Se não seguiu, peça para gerar de novo, reforçando as regras.
 
 ### Texto para personalizar os slides
 
 ```text
-Crie uma apresentação de cerca de 12 slides, em português do Brasil, para o time de negócios, sem conhecimento técnico. Siga a ordem e o conteúdo de "fonte-slides-notebooklm.md". Use linguagem do dia a dia e explique cada termo técnico na primeira vez. Cada slide tem um título curto e de 3 a 4 tópicos. Use o exemplo do pedido "exportar o relatório de vendas para Excel" como fio condutor. Não invente números de produtividade, economia ou prazo: o único número real é o exemplo de custo (171,6 milhões de tokens, por volta de US$ 165). Termine com os próximos passos e o pedido de um piloto.
+Crie uma apresentação de cerca de 12 slides, em português do Brasil, para o time de negócios de uma empresa com portais de revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF. O público não conhece a linguagem técnica de desenvolvimento de software. Siga a ordem e o conteúdo de "fonte-slides-notebooklm.md". Use linguagem do dia a dia e um tom cordial, e explique cada termo técnico na primeira vez. Cada slide tem um título curto e de 3 a 4 tópicos. Use como fio condutor o ciclo de lançamentos: as páginas de pisos laminados, a galeria de ambientes, os filtros do catálogo de chapas de MDF, a landing page da linha de metais, o formulário de orçamento e a página da coleção de porcelanatos.
+
+Regras de tom: seja conservador nas comparações. Não use palavras negativas para descrever o trabalho das equipes nem o processo convencional, e não diminua o trabalho da equipe de desenvolvimento: ela conduz, orienta, revisa e decide. Diga "processo convencional", nunca "processo antigo" ou "tradicional". O design é sempre criado pelo time de UX.
+
+Regras de conteúdo: não cite riscos, limitações ou pontos de atenção. Não fale de dados pessoais nem de custos. Não cite nomes de ferramentas de dados: diga "dados disponíveis para os agentes tirarem insights". Diga "todos os portais", sem quantidade. Depois da publicação, nada é revertido sem a decisão do responsável, que escolhe manter, ajustar ou reverter. Não invente números de resultado, economia ou prazo. Inclua o slide "O que muda para quem desenvolve". Termine com os próximos passos, o pedido de um piloto e a frase "as decisões continuam sendo nossas".
 ```
 
 ### Texto para personalizar o podcast
 
 ```text
-Siga o guia "fonte-podcast-notebooklm.md": cerca de 15 minutos, em português do Brasil, num tom leve de conversa. Um anfitrião de negócios, curioso e um pouco cético, faz as perguntas da tabela de perguntas. Uma especialista explica com as analogias do guia, sem jargão. Siga os 7 blocos na ordem e acompanhe o pedido "exportar o relatório de vendas para Excel" no jeito tradicional e com o Vastness of Agents. Não invente números: o único número real é o exemplo de custo. Fale também do que ainda não existe (protótipo local, sem login, sem vigia da produção). Termine com o pedido de um piloto e a frase "a IA faz o trabalho repetitivo; as decisões continuam sendo nossas".
+Siga o guia "fonte-podcast-notebooklm.md": cerca de 15 minutos, em português do Brasil, num tom leve e cordial de conversa, para o time de negócios de uma empresa com portais de revestimentos cerâmicos, pisos laminados, louças e metais, e chapas de MDF. Um anfitrião de negócios, curioso, faz as perguntas da tabela de perguntas. Uma especialista explica com as analogias do guia, sem jargão. Siga os 7 blocos na ordem e acompanhe o ciclo de lançamentos nos cinco modos do Agents OS. Seja conservador nas comparações: nenhuma palavra negativa sobre as equipes ou o processo convencional, e valorize a equipe de desenvolvimento. Diga "processo convencional". O design é do time de UX. Não cite riscos, limitações, dados pessoais nem custos. Diga "dados disponíveis para os agentes tirarem insights" e "todos os portais". Depois da publicação, o agente pergunta ao responsável se prefere manter, ajustar ou reverter. Não invente números. Termine com o pedido de um piloto e a frase "as decisões continuam sendo nossas".
 ```
 
 ### Texto para personalizar o vídeo
 
 ```text
-Crie um vídeo explicativo de cerca de 6 a 8 minutos, em português do Brasil, para o time de negócios, sem conhecimento técnico. Um narrador explica com analogias do dia a dia, sem jargão, e explica cada termo técnico na primeira vez. Use "fonte-slides-notebooklm.md" como a ordem principal, pulando o slide 11 (custo), e "fonte-podcast-notebooklm.md" para as analogias e as respostas às dúvidas, sem o bloco 5 (custo). Acompanhe do começo ao fim o pedido de uma gerente de vendas: "exportar o relatório de vendas para Excel".
+Crie um vídeo explicativo de cerca de 6 a 8 minutos, em português do Brasil, para o time de negócios de uma empresa com portais de revestimentos cerâmicos, pisos laminados, louças e metais para banheiros, cozinhas e áreas externas, e chapas de MDF, sem conhecimento técnico. Um narrador cordial explica com analogias do dia a dia e explica cada termo técnico na primeira vez. Use "fonte-slides-notebooklm.md" como a ordem principal e "fonte-podcast-notebooklm.md" para as analogias e as respostas às dúvidas.
 
 Siga 6 cenas, nesta ordem:
-1. O gancho: a IA já escreve código muito rápido, mas o processo em volta continua igual. É um carro de corrida parado em todos os pedágios.
-2. As seis etapas do ciclo de desenvolvimento (planejar, desenhar, construir, testar, implantar, manter) como uma obra: projeto, planta, construção, vistoria, entrega das chaves e manutenção.
-3. O jeito tradicional ao lado do AI-native, etapa por etapa, com o princípio: as pessoas continuam responsáveis por toda decisão que exige julgamento.
-4. O Vastness of Agents como uma sala de controle de agentes de IA, com uma cena curta para cada um dos cinco modos, sempre no pedido do Excel: conversar com um agente que pede permissão antes de agir; um time de agentes com um coordenador; a fábrica de software com etapas, portões de qualidade e testes antes de gravar; o quadro de tarefas em que o cartão anda sozinho até a revisão, decidida por uma pessoa; e os grupos de conversa em que os agentes participam e lembram do que foi combinado.
-5. O que ainda falta, com honestidade: é um protótipo local, sem login, e ainda não tem um agente vigiando a produção.
-6. O fechamento: o pedido de um piloto com um time pequeno, medindo tempo, retrabalho e qualidade, e a frase "a IA faz o trabalho repetitivo; as decisões continuam sendo nossas".
+1. A oportunidade: a IA já ajuda muito na construção dos portais, e o AI-native SDLC leva essa ajuda para todas as etapas. As seis etapas aparecem como a obra de uma loja: o pedido, o projeto, a obra, a vistoria, a entrega das chaves e a manutenção.
+2. Processo convencional e processo com agentes, etapa por etapa, em termos neutros: o time de UX cria o design, a equipe orienta os agentes, e as decisões continuam com as pessoas.
+3. O Agents OS como uma sala de controle de agentes de IA, com uma cena curta para cada modo: a conversa com um agente, que pede permissão para alterar as páginas de pisos laminados; o time de agentes montando a galeria de banheiros, cozinhas e áreas externas no layout do UX; a fábrica de software criando os filtros do catálogo de chapas de MDF; o quadro de tarefas, em que o cartão da landing page da linha de metais anda até a revisão, decidida por uma pessoa; e o grupo de conversa em que o marketing, o UX e os agentes combinam o formulário de orçamento e a página da coleção de porcelanatos.
+4. O que muda para quem desenvolve: no processo convencional, um engenheiro trabalha numa tarefa por vez, e parte importante do dia vai para builds, testes e revisões. Com agentes, o mesmo engenheiro conduz várias sessões ao mesmo tempo, cada uma num espaço de trabalho separado, com ajudantes especializados, e passa a orquestrar o trabalho.
+5. Acompanhamento e transparência: cada tarefa fica registrada. Depois da publicação, os agentes acompanham os indicadores com os dados disponíveis para tirarem insights e, quando algo muda, perguntam ao responsável se prefere manter, ajustar ou reverter. O manual dos agentes vale em todos os portais.
+6. O fechamento: o pedido de um piloto com uma equipe e um portal, e a frase "as decisões continuam sendo nossas", com a imagem de um engenheiro orquestrando várias sessões.
 
-Visual: ícones e diagramas simples, o cartão andando pelas colunas do quadro, a fábrica como uma esteira com luzes verdes e vermelhas nos portões. Nada de código na tela. Não fale de custo, de preço nem de tokens, e não use números de produtividade, economia ou prazo.
+Visual: ícones e diagramas simples; o cartão andando pelas colunas do quadro; a fábrica como uma esteira com luzes verdes nos portões; o design do UX ao lado da página pronta; o catálogo de chapas de MDF com filtros; a galeria de ambientes com louças, metais, pisos e revestimentos; um engenheiro com várias telas de sessão. Nada de código na tela.
+
+Regras: tom cordial e conservador nas comparações, sem palavras negativas sobre as equipes ou o processo convencional, e valorizando a equipe de desenvolvimento. Diga "processo convencional". Não cite riscos, limitações, dados pessoais nem custos. Diga "dados disponíveis para os agentes tirarem insights", sem nomes de ferramentas, e "todos os portais", sem quantidade. Nada é revertido sem a decisão do responsável. Não invente números.
 ```
 
 **Versão curta**, se o campo de personalização tiver limite de tamanho:
 
 ```text
-Vídeo explicativo de 6 a 8 minutos, em português do Brasil, para o time de negócios, sem jargão. Mostre como o AI-native SDLC pode ser melhor que o ciclo tradicional, seguindo "fonte-slides-notebooklm.md" e o pedido "exportar o relatório de vendas para Excel" pelos cinco modos do Vastness of Agents. Não fale de custo nem use números, diga o que ainda falta (protótipo sem login) e termine com o pedido de um piloto.
+Vídeo explicativo de 6 a 8 minutos, em português do Brasil, para o time de negócios de uma empresa com portais de revestimentos, pisos laminados, louças e metais, e chapas de MDF, com tom cordial e sem jargão. Mostre como o AI-native SDLC amplia o processo convencional, seguindo "fonte-slides-notebooklm.md" e o ciclo de lançamentos pelos cinco modos do Agents OS. O design é do time de UX; um engenheiro conduz várias sessões com agentes ao mesmo tempo; depois da publicação, o agente pergunta ao responsável se deve manter, ajustar ou reverter. Não cite riscos, limitações, dados pessoais nem custos, não invente números, e termine com o pedido de um piloto e "as decisões continuam sendo nossas".
 ```
 
 ## De onde vêm os fatos
 
-Tudo o que os documentos dizem sobre o projeto está na documentação técnica desta pasta `docs/`:
+Tudo o que os documentos dizem sobre o projeto está na documentação técnica da pasta `docs/`:
 - [Chat](../01-chat/README.md) e [Harness](../02-harness/README.md): a conversa com um agente e os pedidos de permissão;
 - [Agents Teams](../03-agents-teams/README.md): o coordenador e os membros;
-- [Software Factory](../04-software-factory/README.md) e as [12 receitas (ADWs)](../04-software-factory/adws.md): as etapas, os portões de qualidade e a regra de só gravar com os testes passando;
+- [Software Factory](../04-software-factory/README.md) e as [receitas (ADWs)](../04-software-factory/adws.md): as etapas e os portões de qualidade;
 - [Kanban](../06-kanban/README.md): o cartão, o agente que escolhe a receita e a coluna de revisão;
 - [Newio](../07-newio/README.md) e [Memória e contexto](../08-memoria-e-contexto/README.md): os grupos com agentes, a memória e a permissão do dono;
-- [Observability](../05-observability/README.md): tokens e custo;
-- [Produção na AWS](../09-producao-aws/README.md): os limites atuais e o caminho para a nuvem.
+- [Observability](../05-observability/README.md): o registro do que cada tarefa usou;
+- [Produção na AWS](../09-producao-aws/README.md): o caminho para a nuvem.
