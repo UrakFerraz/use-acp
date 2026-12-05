@@ -28,7 +28,11 @@ Os papéis do factory e os membros de um time não rodam ferramentas nos hubs 30
 
 Uma origem que não seja uma dessas duas deixa a conexão sem guarda: um erro de digitação não vira vigilância por engano. O `/status` do hub lista as conexões guardadas em `guarded[]`, com o pid do agente, a sessão do último prompt e se o turno ainda corre.
 
-**Nunca são vigiados**, sob qualquer hub: o próprio agente (identificado pelo comando que o hub roda, sem lista fixa de nomes), o CLI do Claude Agent SDK, os binários do codex, opencode e agy, e os servidores MCP. Os processos que eles iniciam continuam vigiados. `GUARDIAN_PROTECT` acrescenta uma expressão regular, comparada com a linha de comando inteira.
+**Nunca são vigiados**, sob qualquer hub: o próprio agente (identificado pelo comando que o hub roda, sem lista fixa de nomes), o CLI do Claude Agent SDK, os binários do codex, opencode e agy, e os servidores MCP. Os processos que eles iniciam continuam vigiados.
+
+- **Pelo nome do programa, nunca pelas pastas em volta**: o nome do arquivo e os pacotes em que ele está (`…/node_modules/@scope/pkg/…`). Um `vitest` rodando numa pasta `rea-mcp`, ou um script em `/tmp/claude-1000/`, continua vigiado.
+- **Um servidor MCP** é reconhecido pelo nome (`mcp-server-…`, `@playwright/mcp`, `@modelcontextprotocol/…`) ou por um argumento que o inicia (`rea mcp`, `serena start-mcp-server`, `--mcp`). Um caminho ou um arquivo de teste não conta: `vitest run src/mcp/x.test.ts` é uma chamada de ferramenta.
+- **`GUARDIAN_PROTECT`** acrescenta uma expressão regular, comparada com a linha de comando inteira: para um servidor MCP que não se identifica assim, como um contêiner (`docker run … mcp/github`).
 
 ## Como mede
 

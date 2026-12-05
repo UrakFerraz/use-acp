@@ -12,6 +12,7 @@ import {
   type Owner,
   orphansOf,
   processKey,
+  programNames,
   protectedTokens,
   reasonsFor,
 } from "./classify.ts";
@@ -104,6 +105,22 @@ describe("protected processes", () => {
     ]);
     expect(executables(["bash", "-lc", "rg foo"])).toEqual(["bash", "rg"]);
     expect(executables(["rg", "foo"])).toEqual(["rg"]);
+    // A quoted first word, and a title npm rewrote into one string
+    expect(executables(["sh", "-c", '"rea"', "mcp"])).toEqual(["sh", "rea"]);
+    expect(executables(["npm exec rea-agents@6.5.0 mcp"])).toEqual(["npm", "rea-agents@6.5.0"]);
+  });
+
+  test("the names a program goes by", () => {
+    expect(programNames("@scope/pkg@1.2.3")).toEqual(["@scope/pkg"]);
+    expect(programNames("rea-agents@6.5.0")).toEqual(["rea-agents"]);
+    expect(programNames("rg")).toEqual(["rg"]);
+    expect(programNames("/n/node_modules/@anthropic-ai/claude-agent-sdk/cli.js")).toEqual([
+      "cli.js",
+      "@anthropic-ai/claude-agent-sdk",
+    ]);
+    expect(programNames("/x/node_modules/typescript/bin/tsc")).toEqual(["tsc", "typescript"]);
+    expect(programNames("/n/node_modules/.bin/claude-agent-acp")).toEqual(["claude-agent-acp"]);
+    expect(programNames("/tmp/claude-1000/x.ts")).toEqual(["x.ts"]);
   });
 
   test("tokens come from what the hub's command runs, never its arguments", () => {
@@ -131,6 +148,57 @@ describe("protected processes", () => {
     expect(isProtected(["rg", "claude-agent-acp", "."], tokens)).toBe(false);
     expect(isProtected(["node", "node_modules/.bin/tsc", "--noEmit"], tokens)).toBe(false);
     expect(isProtected(["bash", "-c", "pnpm test"], tokens)).toBe(false);
+  });
+
+  test("an MCP server is protected however it is started, each process of its chain", () => {
+    const tokens = protectedTokens(["opencode", "acp"]);
+    // REA's MCP server as it runs on a real machine: npm rewrote its title into one string
+    expect(isProtected(["npm exec rea-agents@6.5.0 mcp"], tokens)).toBe(true);
+    expect(isProtected(["sh", "-c", '"rea"', "mcp"], tokens)).toBe(true);
+    expect(isProtected(["node", "/h/.npm/_npx/ad9a/node_modules/.bin/rea", "mcp"], tokens)).toBe(
+      true,
+    );
+    expect(isProtected(["sh", "-c", "rea mcp"], tokens)).toBe(true);
+    expect(
+      isProtected(
+        ["uvx", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server"],
+        tokens,
+      ),
+    ).toBe(true);
+    expect(
+      isProtected(["/h/.pencil/mcp/ide/out/mcp-server-linux-x64", "--app", "ide"], tokens),
+    ).toBe(true);
+    expect(isProtected(["node", "/r/demo/newio-connector/mcp-server.ts"], tokens)).toBe(true);
+    expect(isProtected(["npx", "-y", "@playwright/mcp@latest"], tokens)).toBe(true);
+    expect(
+      isProtected(
+        ["node", "/n/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"],
+        tokens,
+      ),
+    ).toBe(true);
+  });
+
+  test("programs are matched by name, never by the folders around them", () => {
+    const opencode = protectedTokens(["opencode", "acp"]);
+    expect(isProtected(["/home/u/.opencode/bin/opencode", "acp"], opencode)).toBe(true);
+    expect(isProtected(["node", "/home/u/dev/opencode-plugin/build.js"], opencode)).toBe(false);
+    // A project folder named for MCP or Claude doesn't protect the tools run in it
+    expect(
+      isProtected(["node", "/home/u/dev/rea-mcp/node_modules/.bin/vitest", "run"], opencode),
+    ).toBe(false);
+    expect(isProtected(["/home/u/dev/claude-code-notes/node_modules/.bin/tsc"], opencode)).toBe(
+      false,
+    );
+    expect(isProtected(["node", "/tmp/claude-1000/s/x/script.ts"], opencode)).toBe(false);
+    // Arguments that are paths or test files aren't MCP servers
+    expect(isProtected(["vitest", "run", "src/mcp/server.test.ts"], opencode)).toBe(false);
+    expect(
+      isProtected(["node", "--test", "demo/newio-connector/mcp-server.test.ts"], opencode),
+    ).toBe(false);
+    // The agent's own script is matched by its path, wherever the hub was started
+    const agy = protectedTokens(["node", "demo/agy-acp/index.ts", "--workspace", "/repo"]);
+    expect(isProtected(["node", "/home/u/use-acp/demo/agy-acp/index.ts"], agy)).toBe(true);
+    expect(isProtected(["node", "/home/u/use-acp/demo/other/index.ts"], agy)).toBe(false);
   });
 
   test("the workspace path in the hub's command doesn't protect tools run there", () => {
