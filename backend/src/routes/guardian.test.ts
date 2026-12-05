@@ -193,6 +193,19 @@ describe("PUT /api/guardian/settings", () => {
     expect(await getGuardianSettings(db)).toEqual({ ...expected, minAgeMs: 60_000 });
   });
 
+  test("before anything is saved, a change keeps what the hubs run for the other settings", async () => {
+    const a = await fakeHub({ minAgeMs: 0, memoryLimitBytes: 1024 ** 2 });
+    const db = settingsDb();
+    const api = await backend([a.port], db);
+    const { body } = await api("/guardian/settings", {
+      method: "PUT",
+      body: { memoryLimitBytes: 2 * 1024 ** 3 },
+    });
+    const expected = { ...DEFAULT_GUARDIAN_SETTINGS, minAgeMs: 0, memoryLimitBytes: 2 * 1024 ** 3 };
+    expect(await getGuardianSettings(db)).toEqual(expected);
+    expect(body.settings).toEqual(expected);
+  });
+
   test("a hub that restarted is set again the next time it's asked; the others aren't", async () => {
     const a = await fakeHub();
     const b = await fakeHub();
