@@ -128,13 +128,34 @@ const LAUNCHERS = new Set([
 ]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
 
+/** A word as a shell reads it: `"rea"` is rea */
+const unquote = (word: string) => word.replace(/^(["'])(.*)\1$/, "$2");
+
+/**
+ * A command line as words. A process that rewrote its title (npm does) shows it as one string:
+ * `npm exec pkg@1.0.0 mcp` is four words, not one.
+ */
+function words(argv: string[]): string[] {
+  const [only] = argv;
+  return argv.length === 1 && only !== undefined && /\s/.test(only.trim())
+    ? only.trim().split(/\s+/)
+    : argv;
+}
+
+/** Where a shell's `-c` script is, also among other short flags: `bash -lc "rg foo"` */
+function shellScript(args: string[]): string | undefined {
+  const dashC = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/.test(arg));
+  if (dashC === -1) return undefined;
+  return args.slice(dashC + 1).find((arg) => !arg.startsWith("-"));
+}
+
 /**
  * What a command line runs: its program, plus the script or package a launcher runs, plus the
  * first word a shell's `-c` runs. `node /x/claude-agent-acp/dist/index.js` is claude-agent-acp,
  * not node.
  */
 export function executables(argv: string[]): string[] {
-  const [program, ...args] = argv;
+  const [program, ...args] = words(argv);
   if (program === undefined) return [];
   const found = [program];
   const name = basename(program);
@@ -142,13 +163,35 @@ export function executables(argv: string[]): string[] {
     const target = args.find((arg) => !arg.startsWith("-") && arg !== "exec" && arg !== "dlx");
     if (target !== undefined) found.push(target);
   } else if (SHELLS.has(name)) {
-    // -c, or -c among other short flags: `bash -lc "rg foo"`
-    const dashC = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/.test(arg));
-    const script = args.slice(dashC + 1).find((arg) => !arg.startsWith("-"));
-    const first = dashC === -1 ? undefined : script?.trim().split(/\s+/)[0];
-    if (first) found.push(first);
+    const first = shellScript(args)?.trim().split(/\s+/)[0];
+    if (first) found.push(unquote(first));
   }
   return found;
+}
+
+/**
+ * The names a program goes by: a package spec without its version (`@scope/pkg@1.2.3` is
+ * `@scope/pkg`), or a path's file name plus the packages it lies in
+ * (`/n/node_modules/@scope/pkg/dist/cli.js` is `cli.js` and `@scope/pkg`). Never the folders
+ * around it: a script under `/tmp/claude-1000/` is not named claude.
+ */
+export function programNames(exe: string): string[] {
+  if (/^(@[^/@\s]+\/)?[^/@\s]+(@[^/\s]*)?$/.test(exe)) return [exe.replace(/(.)@[^/@]*$/, "$1")];
+  const segments = exe.split("/").filter(Boolean);
+  const names = [segments.at(-1) ?? exe];
+  segments.slice(0, -1).forEach((segment, i) => {
+    const next = segments[i + 1];
+    if (segment.startsWith("@") && next !== undefined && i + 1 < segments.length - 1) {
+      names.push(`${segment}/${next}`);
+    } else if (
+      segments[i - 1] === "node_modules" &&
+      !segment.startsWith("@") &&
+      segment !== ".bin"
+    ) {
+      names.push(segment);
+    }
+  });
+  return names;
 }
 
 /**
@@ -167,22 +210,48 @@ export function protectedTokens(agentCommand: string[]): string[] {
     .filter((token) => token.length > 0);
 }
 
+/** A program the hub's agent token names: by name (`opencode`), or by path (`demo/x/index.ts`) */
+function runsToken(exe: string, token: string): boolean {
+  if (token.includes("/") && !token.startsWith("@")) {
+    return exe === token || exe.endsWith(`/${token.replace(/^\.\//, "")}`);
+  }
+  return programNames(exe).some((name) => name === token || name.endsWith(`/${token}`));
+}
+
+/** The agents' own programs, by name: the CLIs, the ACP adapters, the Claude Agent SDK */
+const AGENT_PROGRAMS =
+  /^(claude|codex|opencode|agy|claude-agent-acp|codex-acp|@anthropic-ai\/claude-(agent-sdk|code).*|@modelcontextprotocol\/.+)$/;
 /**
- * The agents' own programs and their tool servers, under whatever hub runs them: the Claude
- * Agent SDK's CLI, the codex/opencode/agy binaries, MCP servers.
+ * A program named for MCP: `mcp-server-linux-x64`, `mcp-server.ts`, `@playwright/mcp`. Not its
+ * tests: `node --test mcp-server.test.ts` is a tool call.
  */
-const BUILTIN_PROTECTED =
-  /claude-agent-acp|claude-agent-sdk|claude-code|codex-acp|mcp|modelcontextprotocol|(^|\/)(claude|codex|opencode|agy)$/;
+const MCP_PROGRAM = /(^|[^a-z0-9])mcp([^a-z0-9]|$)/i;
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+/**
+ * An argument that starts an MCP server: `rea mcp`, `serena start-mcp-server`, `--mcp`. A path or
+ * a file name (`src/mcp/x.ts`, `mcp-server.test.ts`) doesn't count.
+ */
+const MCP_ARGUMENT = /^-{0,2}([a-z0-9]+-)*mcp(-[a-z0-9]+)*$/i;
 
 /**
  * True for a process the guardian never flags nor kills: the agent itself, whatever runs it, and
  * its tool servers. The tool calls they start are their children and are still watched.
- * `extra` (GUARDIAN_PROTECT) is matched against the whole command line.
+ * Programs are matched by name, never by the folders they sit in. `extra` (GUARDIAN_PROTECT) is
+ * matched against the whole command line.
  */
 export function isProtected(argv: string[], tokens: string[], extra?: RegExp): boolean {
   if (extra?.test(argv.join(" "))) return true;
-  return executables(argv).some(
-    (exe) => BUILTIN_PROTECTED.test(exe) || tokens.some((token) => exe.includes(token)),
+  const all = words(argv);
+  const [program, ...args] = all;
+  if (program === undefined) return false;
+  const script = SHELLS.has(basename(program)) ? shellScript(args) : undefined;
+  const argumentWords = [...args, ...(script?.trim().split(/\s+/) ?? [])].map(unquote);
+  if (argumentWords.some((word) => MCP_ARGUMENT.test(word))) return true;
+  return executables(all).some(
+    (exe) =>
+      programNames(exe).some(
+        (name) => AGENT_PROGRAMS.test(name) || (MCP_PROGRAM.test(name) && !TEST_FILE.test(name)),
+      ) || tokens.some((token) => runsToken(exe, token)),
   );
 }
 
