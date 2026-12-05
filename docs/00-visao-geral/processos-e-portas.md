@@ -11,7 +11,7 @@ Num ambiente completo rodam **dez ou mais processos**, todos na mesma máquina e
 | **Postgres** | 5434 → 5432 no container | `pnpm db:up` (`docker compose`) | — |
 | **Hub Claude Code** | 3003 | `node demo/hub/cli.ts --port 3003 -- npx @agentclientprotocol/claude-agent-acp` | O processo `claude-agent-acp` |
 | **Hub Codex** | 3005 | `… --port 3005 -- npx @agentclientprotocol/codex-acp@1.13.0` | O processo `codex-acp` |
-| **Hub OpenCode** | 3006 | `… --port 3006 -- opencode acp` | O processo `opencode acp` |
+| **Hub OpenCode** | 3006 | `OPENCODE_CONFIG_CONTENT='{"mcp":{"rea":{"enabled":false}}}' … --port 3006 -- opencode acp` | O processo `opencode acp` |
 | **Hub Antigravity (agy)** | 3007 | `… --port 3007 -- node demo/agy-acp/index.ts --workspace $PWD` | A ponte `agy-acp`, que roda o binário `agy` (`AGY_BIN`) |
 | **Hub Agents Teams** | 3008 | `… --port 3008 --guard agents-teams -- node demo/teams-acp/index.ts --workspace $PWD` | O supervisor, que abre conexões com os hubs dos membros |
 | **Hub Software Factory** | 3009 | `… --port 3009 --guard software-factory -- node demo/software-factory-acp/index.ts --workspace $PWD` | Os hubs dos papéis do roster, e o backend (`/api/factory/ingest`, `/api/observability/events`) |
