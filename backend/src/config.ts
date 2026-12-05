@@ -6,7 +6,12 @@ export interface Config {
   kanbanWorkerStaleMs: number;
   /** How long a running factory run may go without any ingest before it is failed */
   factoryRunStaleMs: number;
+  /** The hubs whose process guardians /api/guardian puts together, by port */
+  guardianHubPorts: number[];
 }
+
+/** Every hub in demo/lib/agents.ts: the agents' (3003-3007) and Agents Teams' and the factory's */
+const DEFAULT_GUARDIAN_HUB_PORTS = "3003,3005,3006,3007,3008,3009";
 
 /** Reads the environment once, at startup, so a bad setup fails before anything listens. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -38,6 +43,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  const guardianHubPorts = (env.GUARDIAN_HUB_PORTS ?? DEFAULT_GUARDIAN_HUB_PORTS)
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .map(Number);
+  if (guardianHubPorts.some((p) => !Number.isInteger(p) || p <= 0 || p > 65535)) {
+    throw new Error(
+      `GUARDIAN_HUB_PORTS must be ports separated by commas, got "${env.GUARDIAN_HUB_PORTS}"`,
+    );
+  }
+
   // Loopback by default: the Vite dev server proxies to it, nothing else should reach it.
   return {
     port,
@@ -45,5 +61,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl,
     kanbanWorkerStaleMs,
     factoryRunStaleMs,
+    guardianHubPorts,
   };
 }
