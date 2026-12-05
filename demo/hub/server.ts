@@ -1,9 +1,14 @@
 import type { ChildProcess } from "node:child_process";
-import { createServer, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { CLIENT_PROTOCOL_PREFIX, clientIdFromProtocol, guardFromUrl } from "./args.ts";
 import type { GuardOrigin } from "./guardian/classify.ts";
-import { type GuardianOptions, guardianEnv, ProcessGuardian } from "./guardian/guardian.ts";
+import {
+  type GuardianOptions,
+  guardianEnv,
+  ProcessGuardian,
+  parseSettingsPatch,
+} from "./guardian/guardian.ts";
 import { AcpHub } from "./hub-core.ts";
 import { KILL_GRACE_MS, spawnAgent } from "./spawn.ts";
 import { formatTrace } from "./trace.ts";
@@ -26,7 +31,7 @@ export interface HubServerOptions {
    * The process guardian's options (settings, interval, test seams); read from GUARDIAN_* in the
    * environment when absent. It watches only guarded connections, so a hub without any never scans.
    */
-  guardian?: Partial<Omit<GuardianOptions, "guarded" | "agentCommand">>;
+  guardian?: Partial<Omit<GuardianOptions, "guarded" | "agentCommand" | "interrupt">>;
   /** Seconds between pings; a socket that misses one is dropped, which is what lets its agent idle out */
   pingMs?: number;
 }
@@ -61,37 +66,23 @@ export async function startHub(options: HubServerOptions): Promise<RunningHub> {
   const guardian = new ProcessGuardian({
     ...(options.guardian ?? guardianEnv(process.env)),
     guarded: () => hub.guarded(),
+    interrupt: (connection) => hub.interrupt(connection),
     agentCommand: options.command,
     log,
   });
   guardian.start();
 
-  const json = (response: ServerResponse, status: number, body: unknown) => {
-    response.writeHead(status, {
-      "content-type": "application/json",
-      "access-control-allow-origin": "*",
-    });
-    response.end(JSON.stringify(body));
-  };
-
   const server = createServer((request, response) => {
     const path = request.url?.split("?")[0];
     if (request.method === "GET" && path === "/status") {
-      json(response, 200, { command: options.command, ...hub.status() });
+      json(response, 200, { command: options.command, ...hub.status() }, true);
       return;
     }
-    // The guardian reports; it never ends a process on its own (see demo/hub/guardian)
-    if (request.method === "GET" && path === "/guardian") {
-      json(response, 200, guardian.report());
-      return;
-    }
-    if (request.method === "POST" && path === "/guardian/scan") {
-      // A failed read of /proc is an answer, not a crashed hub
-      try {
-        json(response, 200, guardian.scan());
-      } catch (error) {
-        json(response, 500, { error: (error as Error).message });
-      }
+    if (path === "/guardian" || path?.startsWith("/guardian/")) {
+      guardianRoute(guardian, request, response, path).catch((error: unknown) => {
+        const status = error instanceof HttpError ? error.status : 500;
+        if (!response.headersSent) json(response, status, { error: (error as Error).message });
+      });
       return;
     }
     response.writeHead(426, { "content-type": "text/plain" });
@@ -173,4 +164,95 @@ export async function startHub(options: HubServerOptions): Promise<RunningHub> {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Reads are open to any page, as /status is; changes are sent without CORS (see readJson) */
+function json(response: ServerResponse, status: number, body: unknown, cors = false) {
+  response.writeHead(status, {
+    "content-type": "application/json",
+    ...(cors ? { "access-control-allow-origin": "*" } : {}),
+  });
+  response.end(JSON.stringify(body));
+}
+
+/**
+ * A request's JSON body. Only `application/json`: a page on another site can't send that without a
+ * CORS preflight, which the hub never grants, so no page open in a browser can end processes here.
+ */
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  if (!request.headers["content-type"]?.startsWith("application/json")) {
+    throw new HttpError(415, "send the body as application/json");
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > 16 * 1024) throw new HttpError(413, "body too large");
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "the body is not JSON");
+  }
+}
+
+const KILL_REFUSALS = { "not-watched": 404, gone: 410 } as const;
+const INTERRUPT_REFUSALS = { "unknown-connection": 404, "no-turn": 409 } as const;
+
+/**
+ * The guardian over HTTP (see demo/hub/guardian):
+ *
+ *  - GET  /guardian            the last scan
+ *  - POST /guardian/scan       scan now
+ *  - POST /guardian/kill       {pid, startTicks}: end that process and everything under it
+ *  - POST /guardian/interrupt  {connection}: stop that guarded connection's turn
+ *  - PUT  /guardian/settings   any of {enabled, memoryLimitBytes, minAgeMs, autoKill}; then scans
+ */
+async function guardianRoute(
+  guardian: ProcessGuardian,
+  request: IncomingMessage,
+  response: ServerResponse,
+  path: string,
+): Promise<void> {
+  const route = `${request.method} ${path}`;
+  if (route === "GET /guardian") {
+    json(response, 200, guardian.report(), true);
+  } else if (route === "POST /guardian/scan") {
+    json(response, 200, guardian.scan());
+  } else if (route === "POST /guardian/kill") {
+    const body = (await readJson(request)) as { pid?: unknown; startTicks?: unknown } | null;
+    const pid = body?.pid;
+    const startTicks = body?.startTicks;
+    if (!Number.isInteger(pid) || !Number.isInteger(startTicks)) {
+      throw new HttpError(400, "send {pid, startTicks}, both integers");
+    }
+    const result = guardian.kill(pid as number, startTicks as number);
+    json(response, result.ok ? 200 : KILL_REFUSALS[result.reason], result);
+  } else if (route === "POST /guardian/interrupt") {
+    const body = (await readJson(request)) as { connection?: unknown } | null;
+    if (typeof body?.connection !== "string") throw new HttpError(400, "send {connection}");
+    const result = guardian.interrupt(body.connection);
+    json(response, result.ok ? 200 : INTERRUPT_REFUSALS[result.reason], result);
+  } else if (route === "PUT /guardian/settings") {
+    let patch: ReturnType<typeof parseSettingsPatch>;
+    try {
+      patch = parseSettingsPatch(await readJson(request));
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(400, (error as Error).message);
+    }
+    guardian.updateSettings(patch);
+    json(response, 200, guardian.scan());
+  } else {
+    throw new HttpError(404, `no ${route}`);
+  }
 }

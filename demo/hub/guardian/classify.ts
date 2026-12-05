@@ -291,3 +291,13 @@ export function flag(
   }
   return flagged;
 }
+
+/**
+ * What auto-kill may end without asking: a process that is stuck, or an orphan, and idle. Never
+ * one still using CPU (it may yet finish), and never one flagged only because the group is large
+ * (no single process is to blame).
+ */
+export function autoKillable(process: Pick<Flagged, "reasons" | "cpuPercent">): boolean {
+  const idle = process.cpuPercent !== null && process.cpuPercent < IDLE_CPU_PERCENT;
+  return idle && (process.reasons.includes("stuck") || process.reasons.includes("orphan"));
+}

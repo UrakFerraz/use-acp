@@ -113,6 +113,11 @@ export interface GuardedConnection {
   turnActive: boolean;
 }
 
+/** What asking a guarded connection's agent to stop its turn came to */
+export type InterruptResult =
+  | { ok: true; sessionId: string }
+  | { ok: false; reason: "unknown-connection" | "no-turn" };
+
 /** Which way a message crossed the agent's boundary */
 export type TraceDirection = "to-agent" | "from-agent";
 
@@ -275,6 +280,31 @@ export class AcpHub {
       ];
     });
     return [...ephemeral, ...persistent];
+  }
+
+  /**
+   * Ends a guarded connection's running turn, as a page's stop button would: a `session/cancel` to
+   * its agent. The agent stays up, with its context; the turn's prompt answers "cancelled" to
+   * whoever sent it. Only guarded connections: the guardian acts on nothing else.
+   */
+  interrupt(connection: string): InterruptResult {
+    const guard = this.#ephemeralGuards.get(connection);
+    if (guard) {
+      if (guard.promptId === null || guard.sessionId === null)
+        return { ok: false, reason: "no-turn" };
+      return this.#cancel(guard.child, connection, guard.sessionId);
+    }
+    const client = this.#clients.get(connection);
+    if (!client?.guard) return { ok: false, reason: "unknown-connection" };
+    const running = [...client.sessions.entries()].find(([, session]) => session.turn !== null);
+    if (!running) return { ok: false, reason: "no-turn" };
+    return this.#cancel(client.child, connection, running[0]);
+  }
+
+  #cancel(child: ChildLink, connection: string, sessionId: string): InterruptResult {
+    this.#log(`connection ${connection}: interrupting session ${sessionId}`);
+    child.send(frame({ method: "session/cancel", params: { sessionId } }));
+    return { ok: true, sessionId };
   }
 
   /** Stops every agent process and detaches every socket. */

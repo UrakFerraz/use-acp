@@ -1,6 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
 import type { GuardedConnection } from "../hub-core.ts";
-import { type GuardianOptions, guardianEnv, ProcessGuardian } from "./guardian.ts";
+import {
+  type GuardianOptions,
+  guardianEnv,
+  ProcessGuardian,
+  parseSettingsPatch,
+} from "./guardian.ts";
 import type { ProcInfo, Snapshot } from "./proc.ts";
 
 const GB = 1024 ** 3;
@@ -199,6 +204,183 @@ describe("ProcessGuardian.scan", () => {
     guardian.scan();
     m.tick(40);
     expect(guardian.scan().flagged.map((p) => [p.pid, p.reasons])).toEqual([[40, ["group"]]]);
+  });
+});
+
+describe("ending processes", () => {
+  /** A guardian whose signals are recorded, not sent; the kernel's part is played by `exit` */
+  function killable(options: Partial<GuardianOptions> = {}) {
+    const m = machine();
+    const signals: Array<[number, NodeJS.Signals]> = [];
+    // rg has a child of its own: 50, under 40
+    m.add(50, 40, 600, ["rg", "--files"]);
+    const guardian = m.make({
+      killGraceMs: 5000,
+      signal: (pid, signal) => {
+        signals.push([pid, signal]);
+      },
+      ...options,
+    });
+    return { m, guardian, signals };
+  }
+
+  test("kill ends the process and what's under it, deepest first, then SIGKILLs survivors", () => {
+    vi.useFakeTimers();
+    try {
+      const { m, guardian, signals } = killable();
+      guardian.scan();
+      const start = (m.procs.get(40) as ProcInfo).startTicks;
+      expect(guardian.kill(40, start)).toEqual({ ok: true, pids: [50, 40] });
+      expect(signals).toEqual([
+        [50, "SIGTERM"],
+        [40, "SIGTERM"],
+      ]);
+      expect(guardian.report().processes.find((p) => p.pid === 40)?.ending).toBe(true);
+      expect(guardian.report().events[0]).toMatchObject({
+        kind: "killed",
+        pid: 40,
+        command: "rg foo",
+        owner: { label: "geo" },
+      });
+
+      // 50 left on SIGTERM; 40 ignored it and gets SIGKILL once the grace period is over
+      m.procs.delete(50);
+      vi.advanceTimersByTime(5000);
+      expect(signals.slice(2)).toEqual([[40, "SIGKILL"]]);
+      expect(guardian.report().processes.find((p) => p.pid === 40)?.ending).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a pid the kernel gave to another process in the meantime is not SIGKILLed", () => {
+    vi.useFakeTimers();
+    try {
+      const { m, guardian, signals } = killable();
+      guardian.scan();
+      guardian.kill(40, (m.procs.get(40) as ProcInfo).startTicks);
+      m.procs.delete(40);
+      m.procs.delete(50);
+      m.add(40, 1, 1, ["vim"]);
+      vi.advanceTimersByTime(5000);
+      expect(signals.filter(([, signal]) => signal === "SIGKILL")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("only what it watches, and only while the pid is the same process", () => {
+    const { m, guardian, signals } = killable();
+    guardian.scan();
+    const start = (m.procs.get(40) as ProcInfo).startTicks;
+    // a start time that doesn't match: not this process
+    expect(guardian.kill(40, start + 1)).toEqual({ ok: false, reason: "not-watched" });
+    // the agent's own programs, and its root, are never watched
+    expect(guardian.kill(30, (m.procs.get(30) as ProcInfo).startTicks)).toEqual({
+      ok: false,
+      reason: "not-watched",
+    });
+    expect(guardian.kill(20, (m.procs.get(20) as ProcInfo).startTicks)).toMatchObject({
+      ok: false,
+    });
+    // watched once, gone now
+    m.procs.delete(40);
+    expect(guardian.kill(40, start)).toEqual({ ok: false, reason: "gone" });
+    expect(signals).toEqual([]);
+  });
+
+  test("auto-kill, when on, ends the idle stuck process and nothing busy", () => {
+    const { m, guardian, signals } = killable({ settings: { autoKill: true } });
+    m.memory.set(41, 4.5 * GB);
+    (m.procs.get(41) as ProcInfo).startTicks -= 600 * 100; // old enough to be judged
+    guardian.scan();
+    expect(signals).toEqual([]); // no CPU reading yet: nothing is known to be idle
+    m.tick(41); // tsc is busy, and holds over twice the limit: a hog, but not ended
+    const report = guardian.scan();
+    expect(report.flagged.map((p) => [p.pid, p.reasons])).toEqual([
+      [40, ["stuck"]],
+      [41, ["hog"]],
+    ]);
+    expect(signals).toEqual([
+      [50, "SIGTERM"],
+      [40, "SIGTERM"],
+    ]);
+    expect(report.events[0]).toMatchObject({ kind: "auto-killed", pid: 40 });
+    // the next scan doesn't end it twice
+    m.tick(41);
+    guardian.scan();
+    expect(signals).toHaveLength(2);
+  });
+
+  test("auto-kill leaves a process flagged only for the group alone", () => {
+    const { m, guardian, signals } = killable({
+      settings: { autoKill: true },
+      totalMemoryBytes: 4 * GB,
+    });
+    m.memory.set(40, 1.5 * GB);
+    m.memory.set(50, 1.5 * GB);
+    guardian.scan();
+    m.tick();
+    expect(guardian.scan().flagged.map((p) => p.reasons)).toEqual([["group"], ["group"]]);
+    expect(signals).toEqual([]);
+  });
+
+  test("off by default", () => {
+    const { m, guardian, signals } = killable();
+    guardian.scan();
+    m.tick();
+    expect(guardian.scan().flagged).toHaveLength(1);
+    expect(signals).toEqual([]);
+  });
+});
+
+describe("interrupt and settings", () => {
+  test("interrupt asks the hub to stop the connection's turn, and records it", () => {
+    const m = machine();
+    const interrupt = vi.fn(() => ({ ok: true as const, sessionId: "s1" }));
+    const guardian = m.make({ interrupt });
+    expect(guardian.interrupt("#1")).toEqual({ ok: true, sessionId: "s1" });
+    expect(interrupt).toHaveBeenCalledWith("#1");
+    expect(guardian.report().events[0]).toMatchObject({
+      kind: "interrupted",
+      pid: 20,
+      key: null,
+      owner: { origin: "agents-teams", label: "geo", connection: "#1" },
+    });
+    // a connection it doesn't guard never reaches the hub
+    expect(guardian.interrupt("#9")).toEqual({ ok: false, reason: "unknown-connection" });
+    expect(interrupt).toHaveBeenCalledTimes(1);
+  });
+
+  test("a refused interrupt isn't recorded", () => {
+    const m = machine();
+    const guardian = m.make({ interrupt: () => ({ ok: false, reason: "no-turn" }) });
+    expect(guardian.interrupt("#1")).toEqual({ ok: false, reason: "no-turn" });
+    expect(guardian.report().events).toEqual([]);
+  });
+
+  test("settings change what the next scan flags; off forgets the last scan", () => {
+    const m = machine();
+    const guardian = m.make();
+    guardian.scan();
+    m.tick();
+    expect(guardian.scan().flagged).toHaveLength(1);
+    guardian.updateSettings({ memoryLimitBytes: 8 * GB });
+    m.tick();
+    expect(guardian.scan().flagged).toEqual([]);
+    expect(guardian.updateSettings({ enabled: false })).toMatchObject({ enabled: false });
+    expect(guardian.report().processes).toEqual([]);
+  });
+
+  test("a settings change is checked field by field", () => {
+    expect(parseSettingsPatch({ autoKill: true, minAgeMs: 0 })).toEqual({
+      autoKill: true,
+      minAgeMs: 0,
+    });
+    expect(() => parseSettingsPatch({ autoKill: "yes" })).toThrow(/autoKill must be true or false/);
+    expect(() => parseSettingsPatch({ memoryLimitBytes: -1 })).toThrow(/0 or more/);
+    expect(() => parseSettingsPatch({ memoryLimit: 1 })).toThrow(/unknown setting "memoryLimit"/);
+    expect(() => parseSettingsPatch([])).toThrow(/JSON object/);
   });
 });
 

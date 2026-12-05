@@ -297,12 +297,22 @@ describe("the process guardian", () => {
   const guardian = async (method = "GET", path = "/guardian") =>
     (await (await fetch(`http://127.0.0.1:${hub.port}${path}`, { method })).json()) as Msg;
 
-  async function spawnUnder(page: Page) {
+  /** A change to the guardian, as the backend sends it: JSON, no CORS */
+  const send = async (path: string, body: unknown, method = "POST", type = "application/json") => {
+    const response = await fetch(`http://127.0.0.1:${hub.port}${path}`, {
+      method,
+      headers: { "content-type": type },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+    return { status: response.status, body: (await response.json()) as Msg };
+  };
+
+  async function spawnUnder(page: Page, text: "spawn" | "spawn-tree" = "spawn") {
     await ready(page);
     const { result } = await page.call("session/new", { cwd: "/", mcpServers: [] });
     await page.call("session/prompt", {
       sessionId: result.sessionId,
-      prompt: [{ type: "text", text: "spawn" }],
+      prompt: [{ type: "text", text }],
     });
     return Number(/spawned:(\d+)/.exec(page.text(result.sessionId))?.[1]);
   }
@@ -377,4 +387,84 @@ describe("the process guardian", () => {
   test("GET /guardian before any scan says so", async () => {
     expect(await guardian()).toMatchObject({ scannedAt: null, processes: [], flagged: [] });
   });
+
+  test.skipIf(process.platform !== "linux")(
+    "kill ends the process and its children; nothing else, and only for the right start time",
+    async () => {
+      const member = new Page(hub.port, null, "/message?guard=software-factory&label=tester");
+      const agentPid = (await ready(member)).result._meta.pid as number;
+      const shPid = await spawnUnder(member, "spawn-tree");
+      const report = await guardian("POST", "/guardian/scan");
+      const sh = report.processes.find((p: Msg) => p.pid === shPid);
+      const sleeper = report.processes.find((p: Msg) => p.ppid === shPid);
+      expect(sh.command).toBe("sh -c sleep 300 & wait");
+      expect(sleeper.command).toBe("sleep 300");
+
+      // Refused: another start time, the agent itself, a body that isn't JSON or isn't complete
+      expect(await send("/guardian/kill", { pid: shPid, startTicks: sh.startTicks + 1 })).toEqual({
+        status: 404,
+        body: { ok: false, reason: "not-watched" },
+      });
+      expect((await send("/guardian/kill", { pid: agentPid, startTicks: 0 })).status).toBe(404);
+      expect((await send("/guardian/kill", "pid=1", "POST", "text/plain")).status).toBe(415);
+      expect((await send("/guardian/kill", { pid: shPid })).status).toBe(400);
+      expect(alive(shPid) && alive(sleeper.pid)).toBe(true);
+
+      const killed = await send("/guardian/kill", { pid: shPid, startTicks: sh.startTicks });
+      expect(killed).toEqual({ status: 200, body: { ok: true, pids: [sleeper.pid, shPid] } });
+      await until(() => !alive(shPid) && !alive(sleeper.pid), "the tree to end");
+      expect(alive(agentPid)).toBe(true);
+      expect((await guardian()).events[0]).toMatchObject({ kind: "killed", pid: shPid });
+      await member.close();
+    },
+  );
+
+  test("interrupt stops a guarded connection's turn; the agent stays", async () => {
+    const member = new Page(hub.port, null, "/message?guard=agents-teams&label=geo");
+    const agentPid = (await ready(member)).result._meta.pid as number;
+    const { result } = await member.call("session/new", { cwd: "/", mcpServers: [] });
+    const [connection] = (await guardian()).guarded.map((g: Msg) => g.connection);
+    expect(await send("/guardian/interrupt", { connection })).toEqual({
+      status: 409,
+      body: { ok: false, reason: "no-turn" },
+    });
+
+    const turn = member.call("session/prompt", {
+      sessionId: result.sessionId,
+      prompt: [{ type: "text", text: "hold" }],
+    });
+    await until(() => member.text(result.sessionId).includes("chunk2"), "the turn to start");
+    expect((await guardian()).guarded[0]).toMatchObject({ turnActive: true });
+    expect(await send("/guardian/interrupt", { connection })).toEqual({
+      status: 200,
+      body: { ok: true, sessionId: result.sessionId },
+    });
+    expect((await turn).result.stopReason).toBe("cancelled");
+    expect(alive(agentPid)).toBe(true);
+    expect((await guardian()).events[0]).toMatchObject({ kind: "interrupted", pid: agentPid });
+    expect((await send("/guardian/interrupt", { connection: "#99" })).status).toBe(404);
+    await member.close();
+  });
+
+  test.skipIf(process.platform !== "linux")(
+    "settings are changed over HTTP, and auto-kill ends an idle child on its second scan",
+    async () => {
+      expect((await send("/guardian/settings", { autoKill: "yes" }, "PUT")).status).toBe(400);
+      expect((await send("/guardian/settings", { nope: 1 }, "PUT")).status).toBe(400);
+
+      const member = new Page(hub.port, null, "/message?guard=agents-teams&label=geo");
+      const pid = await spawnUnder(member);
+      const changed = await send("/guardian/settings", { autoKill: true }, "PUT");
+      expect(changed.status).toBe(200);
+      expect(changed.body.settings).toMatchObject({ autoKill: true, minAgeMs: 0 });
+      // That scan was the first: its CPU isn't known yet, so it isn't known to be idle
+      expect(alive(pid)).toBe(true);
+
+      await sleep(200);
+      const report = await guardian("POST", "/guardian/scan");
+      expect(report.events[0]).toMatchObject({ kind: "auto-killed", pid });
+      await until(() => !alive(pid), "the idle child to end");
+      await member.close();
+    },
+  );
 });
