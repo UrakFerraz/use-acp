@@ -56,7 +56,19 @@ describe("loadConfig", () => {
       databaseUrl: "postgresql://x",
       kanbanWorkerStaleMs: 60_000,
       factoryRunStaleMs: 60_000,
+      guardianHubPorts: [3003, 3005, 3006, 3007, 3008, 3009],
     });
+  });
+
+  test("reads the guardian's hub ports, and refuses anything but ports", () => {
+    const env = { OBSERVABILITY_DATABASE_URL: "postgresql://x" };
+    expect(loadConfig({ ...env, GUARDIAN_HUB_PORTS: "3003, 3009" }).guardianHubPorts).toEqual([
+      3003, 3009,
+    ]);
+    expect(loadConfig({ ...env, GUARDIAN_HUB_PORTS: "" }).guardianHubPorts).toEqual([]);
+    expect(() => loadConfig({ ...env, GUARDIAN_HUB_PORTS: "3003,hub" })).toThrow(
+      /GUARDIAN_HUB_PORTS/,
+    );
   });
 
   test("reads the kanban worker stale limit, and refuses one too short to be safe", () => {
