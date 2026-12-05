@@ -1,7 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import { CLIENT_PROTOCOL_PREFIX, clientIdFromProtocol } from "./args.ts";
+import { CLIENT_PROTOCOL_PREFIX, clientIdFromProtocol, guardFromUrl } from "./args.ts";
+import type { GuardOrigin } from "./guardian/classify.ts";
 import { AcpHub } from "./hub-core.ts";
 import { KILL_GRACE_MS, spawnAgent } from "./spawn.ts";
 import { formatTrace } from "./trace.ts";
@@ -18,6 +19,8 @@ export interface HubServerOptions {
   command: string[];
   idleTtlMs?: number;
   quiet?: boolean;
+  /** Guard every connection as this origin, even one whose URL doesn't say (see args.ts) */
+  guard?: GuardOrigin;
   /** Seconds between pings; a socket that misses one is dropped, which is what lets its agent idle out */
   pingMs?: number;
 }
@@ -39,6 +42,7 @@ export async function startHub(options: HubServerOptions): Promise<RunningHub> {
   const hub = new AcpHub({
     spawn: (handlers) => spawnAgent(options.command, handlers, log, running),
     idleTtlMs: options.idleTtlMs,
+    guard: options.guard,
     log,
     trace: options.quiet
       ? undefined
@@ -76,7 +80,7 @@ export async function startHub(options: HubServerOptions): Promise<RunningHub> {
   wss.on("error", () => {});
 
   const alive = new WeakMap<WebSocket, boolean>();
-  wss.on("connection", (socket) => {
+  wss.on("connection", (socket, request) => {
     const clientId = clientIdFromProtocol(socket.protocol);
     alive.set(socket, true);
     socket.on("pong", () => alive.set(socket, true));
@@ -89,6 +93,7 @@ export async function startHub(options: HubServerOptions): Promise<RunningHub> {
         close: (code, reason) => socket.close(code, reason),
       },
       clientId,
+      guardFromUrl(request.url),
     );
     socket.on("message", (data) => connection.message(data.toString()));
     socket.on("close", () => connection.close());

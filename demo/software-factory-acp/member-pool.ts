@@ -108,6 +108,7 @@ export class MemberPool {
             {
               logTag: "software-factory-acp",
               onUpdate: (update) => opts.onUpdate?.(agent.name, update),
+              guard: { origin: "software-factory", label: agent.name },
             },
           ),
         ));

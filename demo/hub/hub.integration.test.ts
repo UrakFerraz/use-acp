@@ -20,9 +20,9 @@ class Page {
   closed: Promise<void>;
   #open: Promise<void>;
 
-  constructor(port: number, clientId: string | null) {
+  constructor(port: number, clientId: string | null, path = "/message") {
     this.ws = new WebSocket(
-      `ws://127.0.0.1:${port}/message`,
+      `ws://127.0.0.1:${port}${path}`,
       clientId ? [`acp.client.${clientId}`] : [],
     );
     this.#open = new Promise<void>((resolve, reject) => {
@@ -269,6 +269,19 @@ describe("process lifetime", () => {
       command: [process.execPath, FAKE_AGENT],
       quiet: true,
     });
+  });
+
+  test("/status lists the connections tagged ?guard=, with their agents' pids", async () => {
+    const member = new Page(hub.port, null, "/message?guard=software-factory&label=builder");
+    const plain = new Page(hub.port, null);
+    const pid = (await ready(member)).result._meta.pid as number;
+    await ready(plain);
+    expect((await status()).guarded).toEqual([
+      expect.objectContaining({ origin: "software-factory", label: "builder", pid }),
+    ]);
+    await Promise.all([member.close(), plain.close()]);
+    await until(() => !alive(pid), "the member's agent to exit");
+    expect((await status()).guarded).toEqual([]);
   });
 
   test("/status describes the hub, and anything else asks for a WebSocket", async () => {
