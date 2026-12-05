@@ -1,8 +1,9 @@
 import type { ChildProcess } from "node:child_process";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { CLIENT_PROTOCOL_PREFIX, clientIdFromProtocol, guardFromUrl } from "./args.ts";
 import type { GuardOrigin } from "./guardian/classify.ts";
+import { type GuardianOptions, guardianEnv, ProcessGuardian } from "./guardian/guardian.ts";
 import { AcpHub } from "./hub-core.ts";
 import { KILL_GRACE_MS, spawnAgent } from "./spawn.ts";
 import { formatTrace } from "./trace.ts";
@@ -21,12 +22,18 @@ export interface HubServerOptions {
   quiet?: boolean;
   /** Guard every connection as this origin, even one whose URL doesn't say (see args.ts) */
   guard?: GuardOrigin;
+  /**
+   * The process guardian's options (settings, interval, test seams); read from GUARDIAN_* in the
+   * environment when absent. It watches only guarded connections, so a hub without any never scans.
+   */
+  guardian?: Partial<Omit<GuardianOptions, "guarded" | "agentCommand">>;
   /** Seconds between pings; a socket that misses one is dropped, which is what lets its agent idle out */
   pingMs?: number;
 }
 
 export interface RunningHub {
   hub: AcpHub;
+  guardian: ProcessGuardian;
   server: Server;
   port: number;
   close(): Promise<void>;
@@ -51,17 +58,44 @@ export async function startHub(options: HubServerOptions): Promise<RunningHub> {
         },
   });
 
+  const guardian = new ProcessGuardian({
+    ...(options.guardian ?? guardianEnv(process.env)),
+    guarded: () => hub.guarded(),
+    agentCommand: options.command,
+    log,
+  });
+  guardian.start();
+
+  const json = (response: ServerResponse, status: number, body: unknown) => {
+    response.writeHead(status, {
+      "content-type": "application/json",
+      "access-control-allow-origin": "*",
+    });
+    response.end(JSON.stringify(body));
+  };
+
   const server = createServer((request, response) => {
-    if (request.method === "GET" && request.url?.split("?")[0] === "/status") {
-      response.writeHead(200, {
-        "content-type": "application/json",
-        "access-control-allow-origin": "*",
-      });
-      response.end(JSON.stringify({ command: options.command, ...hub.status() }));
+    const path = request.url?.split("?")[0];
+    if (request.method === "GET" && path === "/status") {
+      json(response, 200, { command: options.command, ...hub.status() });
+      return;
+    }
+    // The guardian reports; it never ends a process on its own (see demo/hub/guardian)
+    if (request.method === "GET" && path === "/guardian") {
+      json(response, 200, guardian.report());
+      return;
+    }
+    if (request.method === "POST" && path === "/guardian/scan") {
+      // A failed read of /proc is an answer, not a crashed hub
+      try {
+        json(response, 200, guardian.scan());
+      } catch (error) {
+        json(response, 500, { error: (error as Error).message });
+      }
       return;
     }
     response.writeHead(426, { "content-type": "text/plain" });
-    response.end("ACP hub: connect with a WebSocket, or GET /status\n");
+    response.end("ACP hub: connect with a WebSocket, or GET /status or /guardian\n");
   });
 
   const wss = new WebSocketServer({
@@ -124,10 +158,12 @@ export async function startHub(options: HubServerOptions): Promise<RunningHub> {
 
   return {
     hub,
+    guardian,
     server,
     port,
     close: async () => {
       clearInterval(pinger);
+      guardian.stop();
       hub.shutdown();
       // Their SIGTERM went out; give them the grace period, after which the SIGKILL goes out too
       const deadline = Date.now() + KILL_GRACE_MS + 500;
