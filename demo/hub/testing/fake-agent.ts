@@ -7,7 +7,9 @@
  *    before streaming the rest, so a test can drop the page with the turn certain to be running
  *  - the prompt "permission": asks the client for permission first and streams `granted:<optionId>`
  *  - loadSession: streams `LOADED-BY-AGENT`, so a test can tell the agent was asked to load
+ *  - the prompt "spawn": starts a `sleep` child, as a tool call would, and streams `spawned:<pid>`
  */
+import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import {
   type Agent,
@@ -58,6 +60,12 @@ class FakeAgent implements Agent {
 
   async prompt(params: PromptRequest): Promise<PromptResponse> {
     const asked = params.prompt.some((b) => b.type === "text" && b.text === "permission");
+    if (params.prompt.some((b) => b.type === "text" && b.text === "spawn")) {
+      const child = spawn("sleep", ["300"], { stdio: "ignore" });
+      await new Promise((resolve) => child.once("spawn", resolve));
+      await this.#say(params.sessionId, `spawned:${child.pid}`);
+      return { stopReason: "end_turn" };
+    }
     if (asked) {
       const answer = await this.#connection.requestPermission({
         sessionId: params.sessionId,

@@ -290,3 +290,91 @@ describe("process lifetime", () => {
     expect((await fetch(`http://127.0.0.1:${hub.port}/`)).status).toBe(426);
   });
 });
+
+describe("the process guardian", () => {
+  // Everything counts: no minimum age, no memory limit, so a sleeping child is flagged at once
+  const watchAll = { settings: { minAgeMs: 0, memoryLimitBytes: 0 }, intervalMs: 3_600_000 };
+  const guardian = async (method = "GET", path = "/guardian") =>
+    (await (await fetch(`http://127.0.0.1:${hub.port}${path}`, { method })).json()) as Msg;
+
+  async function spawnUnder(page: Page) {
+    await ready(page);
+    const { result } = await page.call("session/new", { cwd: "/", mcpServers: [] });
+    await page.call("session/prompt", {
+      sessionId: result.sessionId,
+      prompt: [{ type: "text", text: "spawn" }],
+    });
+    return Number(/spawned:(\d+)/.exec(page.text(result.sessionId))?.[1]);
+  }
+
+  beforeEach(async () => {
+    await hub.close();
+    hub = await startHub({
+      port: 0,
+      host: "127.0.0.1",
+      command: [process.execPath, FAKE_AGENT],
+      quiet: true,
+      guardian: watchAll,
+    });
+  });
+
+  test.skipIf(process.platform !== "linux")(
+    "a guarded agent's child is listed and flagged; an unguarded one's never appears",
+    async () => {
+      const member = new Page(hub.port, null, "/message?guard=agents-teams&label=geo");
+      const plain = new Page(hub.port, null);
+      const guardedPid = await spawnUnder(member);
+      const plainPid = await spawnUnder(plain);
+      expect(guardedPid).toBeGreaterThan(0);
+
+      const report = await guardian("POST", "/guardian/scan");
+      expect(report.supported).toBe(true);
+      expect(report.processes.map((p: Msg) => p.pid)).toEqual([guardedPid]);
+      expect(report.flagged).toEqual([
+        expect.objectContaining({
+          pid: guardedPid,
+          command: "sleep 300",
+          owner: { origin: "agents-teams", label: "geo", connection: "#1" },
+          reasons: ["hog"],
+        }),
+      ]);
+      expect(report.events).toMatchObject([{ kind: "flagged", pid: guardedPid }]);
+      expect(JSON.stringify(report)).not.toContain(`"pid":${plainPid},`);
+
+      // GET is the last scan, without scanning again
+      expect((await guardian()).scannedAt).toBe(report.scannedAt);
+      await Promise.all([member.close(), plain.close()]);
+    },
+  );
+
+  test.skipIf(process.platform !== "linux")(
+    "a child that outlives its agent is reported as an orphan",
+    async () => {
+      const member = new Page(hub.port, null, "/message?guard=software-factory&label=builder");
+      const agentPid = (await ready(member)).result._meta.pid as number;
+      const childPid = await spawnUnder(member);
+      await guardian("POST", "/guardian/scan");
+
+      // Only the agent dies (not its process group), as when an agent crashes
+      process.kill(agentPid, "SIGKILL");
+      await member.closed;
+      try {
+        const report = await guardian("POST", "/guardian/scan");
+        expect(report.guarded).toEqual([]);
+        expect(report.flagged).toEqual([
+          expect.objectContaining({
+            pid: childPid,
+            orphan: true,
+            reasons: ["stuck", "hog", "orphan"],
+          }),
+        ]);
+      } finally {
+        process.kill(childPid, "SIGKILL");
+      }
+    },
+  );
+
+  test("GET /guardian before any scan says so", async () => {
+    expect(await guardian()).toMatchObject({ scannedAt: null, processes: [], flagged: [] });
+  });
+});
