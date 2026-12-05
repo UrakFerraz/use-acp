@@ -1,8 +1,10 @@
 import { totalmem } from "node:os";
 import { parseDuration } from "../args.ts";
-import type { GuardedConnection } from "../hub-core.ts";
+import type { GuardedConnection, InterruptResult } from "../hub-core.ts";
+import { KILL_GRACE_MS } from "../spawn.ts";
 import {
   ageMs,
+  autoKillable,
   type CpuSample,
   childrenIndex,
   cpuPercent,
@@ -21,6 +23,7 @@ import {
 } from "./classify.ts";
 import {
   PROC_SUPPORTED,
+  type ProcInfo,
   readCmdline,
   readMemoryBytes,
   readSnapshot,
@@ -30,7 +33,8 @@ import {
 /**
  * The process guardian of one hub. Once a minute it walks the process tree under every guarded
  * connection's agent (see hub-core.ts `guarded()`), measures what it finds and flags what looks
- * stuck. It only reports: nothing here ends a process.
+ * stuck. It reports; a process is ended only when someone asks (`kill`), or by auto-kill, which is
+ * off unless turned on and then ends only idle processes that are stuck or orphaned.
  *
  * It remembers every process it has seen under a guarded agent (adoption), so one left running
  * after its agent went away is still found, as an orphan, on the next scans.
@@ -46,7 +50,12 @@ export interface GuardianOptions {
   protect?: RegExp;
   intervalMs?: number;
   log?: (line: string) => void;
+  /** Stops a guarded connection's turn (hub-core.ts `interrupt`) */
+  interrupt?: (connection: string) => InterruptResult;
+  /** Between SIGTERM and SIGKILL, for a process asked to end */
+  killGraceMs?: number;
   // Seams for tests
+  signal?: (pid: number, signal: NodeJS.Signals) => void;
   supported?: boolean;
   readSnapshot?: () => Snapshot;
   readCmdline?: (pid: number) => string[] | null;
@@ -69,6 +78,8 @@ export interface ProcessView {
   memoryBytes: number | null;
   orphan: boolean;
   reasons: FlagReason[];
+  /** Asked to end, and not yet past its grace period */
+  ending: boolean;
 }
 
 export type GuardianEventKind = "flagged" | "killed" | "auto-killed" | "interrupted";
@@ -76,12 +87,18 @@ export type GuardianEventKind = "flagged" | "killed" | "auto-killed" | "interrup
 export interface GuardianEvent {
   at: number;
   kind: GuardianEventKind;
-  key: string;
-  pid: number;
-  command: string;
   owner: Owner;
+  /** The process, or for an interrupt the connection's agent */
+  pid: number | null;
+  /** The process's key and command; null for an interrupt */
+  key: string | null;
+  command: string | null;
   reasons: FlagReason[];
 }
+
+export type KillResult =
+  | { ok: true; pids: number[] }
+  | { ok: false; reason: "not-watched" | "gone" };
 
 export interface GuardianReport {
   /** False off Linux: nothing is watched */
@@ -118,6 +135,8 @@ export class ProcessGuardian {
   #samples = new Map<string, CpuSample>();
   #flaggedKeys = new Set<string>();
   #events: GuardianEvent[] = [];
+  /** Processes sent SIGTERM whose SIGKILL is still to come */
+  #ending = new Set<string>();
   #last: { at: number; ms: number; processes: ProcessView[] } | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
 
@@ -158,9 +177,20 @@ export class ProcessGuardian {
     this.#timer = null;
   }
 
+  /** Changes some settings; the next scan judges by them. Off forgets the last scan. */
+  updateSettings(patch: Partial<GuardianSettings>): GuardianSettings {
+    this.#settings = { ...this.#settings, ...patch };
+    if (!this.#settings.enabled) this.#last = null;
+    this.#log(`settings: ${JSON.stringify(this.#settings)}`);
+    return this.settings;
+  }
+
   /** The last scan's findings, with the guarded connections as they are now. */
   report(): GuardianReport {
-    const processes = this.#last?.processes ?? [];
+    const processes = (this.#last?.processes ?? []).map((p) => ({
+      ...p,
+      ending: this.#ending.has(p.key),
+    }));
     return {
       supported: this.#supported,
       settings: this.settings,
@@ -259,7 +289,102 @@ export class ProcessGuardian {
     }
 
     this.#last = { at: snapshot.at, ms: Math.round(performance.now() - started), processes };
+
+    if (this.#settings.autoKill) {
+      for (const process of processes) {
+        if (!autoKillable(process) || this.#ending.has(process.key)) continue;
+        const proc = snapshot.processes.get(process.pid);
+        if (proc) this.#end(proc, snapshot, process.owner, "auto-killed");
+      }
+    }
     return this.report();
+  }
+
+  /**
+   * Ends a watched process and everything under it: SIGTERM now, deepest first, then SIGKILL to
+   * whatever is still there after the grace period. Only a process the guardian adopted, and only
+   * while the pid still names that same process (same start time): a pid the kernel has handed to
+   * something else since is never signalled. Its tool call fails; the agent goes on.
+   */
+  kill(pid: number, startTicks: number): KillResult {
+    const key = processKey({ pid, startTicks });
+    const owner = this.#adopted.get(key);
+    if (!owner) return { ok: false, reason: "not-watched" };
+    const snapshot = this.#readSnapshot();
+    const proc = snapshot.processes.get(pid);
+    if (!proc || processKey(proc) !== key) return { ok: false, reason: "gone" };
+    return { ok: true, pids: this.#end(proc, snapshot, owner, "killed") };
+  }
+
+  /** Stops the turn of a guarded connection's agent; the agent itself keeps running. */
+  interrupt(connection: string): InterruptResult {
+    const target = this.#options.guarded().find((g) => g.connection === connection);
+    if (!target || !this.#options.interrupt) return { ok: false, reason: "unknown-connection" };
+    const result = this.#options.interrupt(connection);
+    if (result.ok) {
+      const owner = { origin: target.origin, label: target.label, connection };
+      this.#events.unshift({
+        at: Date.now(),
+        kind: "interrupted",
+        owner,
+        pid: target.pid,
+        key: null,
+        command: null,
+        reasons: [],
+      });
+      this.#trimEvents();
+      this.#log(`interrupted ${target.origin} ${target.label} (session ${result.sessionId})`);
+    }
+    return result;
+  }
+
+  #end(proc: ProcInfo, snapshot: Snapshot, owner: Owner, kind: "killed" | "auto-killed"): number[] {
+    const key = processKey(proc);
+    const tree = [...descendants(proc.pid, snapshot.processes).reverse(), proc];
+    for (const member of tree) this.#signal(member.pid, "SIGTERM");
+    this.#ending.add(key);
+
+    const last = this.#last?.processes.find((p) => p.key === key);
+    const command = last?.command ?? (this.#argv.get(key) ?? [proc.comm]).join(" ");
+    this.#events.unshift({
+      at: Date.now(),
+      kind,
+      owner,
+      pid: proc.pid,
+      key,
+      command,
+      reasons: last?.reasons ?? [],
+    });
+    this.#trimEvents();
+    const others = tree.length > 1 ? ` and ${tree.length - 1} under it` : "";
+    this.#log(`${kind} pid ${proc.pid}${others} of ${owner.origin} ${owner.label}: ${command}`);
+
+    const timer = setTimeout(() => {
+      this.#ending.delete(key);
+      let later: Snapshot;
+      try {
+        later = this.#readSnapshot();
+      } catch {
+        return;
+      }
+      for (const member of tree) {
+        const now = later.processes.get(member.pid);
+        if (now && processKey(now) === processKey(member)) this.#signal(member.pid, "SIGKILL");
+      }
+    }, this.#options.killGraceMs ?? KILL_GRACE_MS);
+    timer.unref?.();
+    return tree.map((member) => member.pid);
+  }
+
+  #signal(pid: number, signal: NodeJS.Signals): void {
+    try {
+      (this.#options.signal ?? process.kill)(pid, signal);
+    } catch (error) {
+      // Gone already is fine; anything else (not ours to signal) is worth a line
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+        this.#log(`could not send ${signal} to pid ${pid}: ${(error as Error).message}`);
+      }
+    }
   }
 
   #argvOf(key: string, pid: number): string[] | null {
@@ -274,12 +399,16 @@ export class ProcessGuardian {
     this.#events.unshift({
       at: Date.now(),
       kind,
-      key: process.key,
-      pid: process.pid,
-      command: process.command,
       owner: process.owner,
+      pid: process.pid,
+      key: process.key,
+      command: process.command,
       reasons: process.reasons,
     });
+    this.#trimEvents();
+  }
+
+  #trimEvents(): void {
     this.#events.length = Math.min(this.#events.length, MAX_EVENTS);
   }
 
@@ -309,7 +438,33 @@ function view(observed: Observed, reasons: FlagReason[]): ProcessView {
     memoryBytes: observed.memoryBytes,
     orphan: observed.orphan,
     reasons,
+    ending: false,
   };
+}
+
+/**
+ * A settings change as sent to `PUT /guardian/settings`: any of the four, each of its own type.
+ * Anything else is refused, so a typo is an error instead of a setting that silently didn't change.
+ */
+export function parseSettingsPatch(body: unknown): Partial<GuardianSettings> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new Error("settings must be a JSON object");
+  }
+  const patch: Partial<GuardianSettings> = {};
+  for (const [name, value] of Object.entries(body)) {
+    if (name === "enabled" || name === "autoKill") {
+      if (typeof value !== "boolean") throw new Error(`${name} must be true or false`);
+      patch[name] = value;
+    } else if (name === "memoryLimitBytes" || name === "minAgeMs") {
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+        throw new Error(`${name} must be a number, 0 or more`);
+      }
+      patch[name] = value;
+    } else {
+      throw new Error(`unknown setting "${name}"`);
+    }
+  }
+  return patch;
 }
 
 /**

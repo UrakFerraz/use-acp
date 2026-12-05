@@ -8,6 +8,8 @@
  *  - the prompt "permission": asks the client for permission first and streams `granted:<optionId>`
  *  - loadSession: streams `LOADED-BY-AGENT`, so a test can tell the agent was asked to load
  *  - the prompt "spawn": starts a `sleep` child, as a tool call would, and streams `spawned:<pid>`
+ *  - the prompt "spawn-tree": the same with `sh -c "sleep 300 & wait"`, a child with one of its own
+ *  - session/cancel: ends a turn held by "hold" at once, with stopReason "cancelled"
  */
 import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
@@ -30,6 +32,7 @@ class FakeAgent implements Agent {
   #sessions = 0;
   #release: (() => void) | null = null;
   #released = false;
+  #cancelled = false;
   constructor(connection: AgentSideConnection) {
     this.#connection = connection;
   }
@@ -56,12 +59,23 @@ class FakeAgent implements Agent {
     await this.#say(params.sessionId, "LOADED-BY-AGENT");
     return {};
   }
-  async cancel() {}
+  async cancel() {
+    this.#cancelled = true;
+    this.#release?.();
+  }
 
   async prompt(params: PromptRequest): Promise<PromptResponse> {
+    // A cancel counts for the turn it arrives in, not the next one
+    this.#cancelled = false;
     const asked = params.prompt.some((b) => b.type === "text" && b.text === "permission");
-    if (params.prompt.some((b) => b.type === "text" && b.text === "spawn")) {
-      const child = spawn("sleep", ["300"], { stdio: "ignore" });
+    const spawning = params.prompt.find(
+      (b) => b.type === "text" && (b.text === "spawn" || b.text === "spawn-tree"),
+    );
+    if (spawning?.type === "text") {
+      const child =
+        spawning.text === "spawn"
+          ? spawn("sleep", ["300"], { stdio: "ignore" })
+          : spawn("sh", ["-c", "sleep 300 & wait"], { stdio: "ignore" });
       await new Promise((resolve) => child.once("spawn", resolve));
       await this.#say(params.sessionId, `spawned:${child.pid}`);
       return { stopReason: "end_turn" };
@@ -81,6 +95,10 @@ class FakeAgent implements Agent {
           await new Promise<void>((resolve) => {
             this.#release = resolve;
           });
+        }
+        if (this.#cancelled) {
+          this.#cancelled = false;
+          return { stopReason: "cancelled" };
         }
         await sleep(60);
         await this.#say(params.sessionId, `chunk${i} `);
