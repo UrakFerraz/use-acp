@@ -33,6 +33,25 @@ export interface AcpMemberOptions {
   logTag?: string;
   /** Called with every raw session update the member's agent sends, in addition to ask()'s own hooks. */
   onUpdate?: (update: SessionUpdate) => void;
+  /**
+   * Asks the member's hub to guard the processes its agent starts (demo/hub/guardian): who the
+   * member works for, and the name it is listed under.
+   */
+  guard?: MemberGuard;
+}
+
+export interface MemberGuard {
+  origin: "software-factory" | "agents-teams";
+  label: string;
+}
+
+/** The hub URL with the guard tag the hub reads (demo/hub/args.ts `guardFromUrl`). */
+export function guardedUrl(wsUrl: string, guard: MemberGuard | undefined): string {
+  if (!guard || !wsUrl) return wsUrl;
+  const url = new URL(wsUrl);
+  url.searchParams.set("guard", guard.origin);
+  url.searchParams.set("label", guard.label);
+  return url.toString();
 }
 
 /**
@@ -49,6 +68,7 @@ export class AcpMember {
   readonly preferences: MemberPreferences;
   #logTag: string;
   #onUpdate: ((update: SessionUpdate) => void) | undefined;
+  #guard: MemberGuard | undefined;
   #connection: ClientSideConnection | undefined;
   #stream: Stream | undefined;
   #sessionId: string | undefined;
@@ -73,6 +93,7 @@ export class AcpMember {
     this.preferences = preferences;
     this.#logTag = options.logTag ?? "acp-member";
     this.#onUpdate = options.onUpdate;
+    this.#guard = options.guard;
   }
 
   get connected(): boolean {
@@ -113,7 +134,7 @@ export class AcpMember {
     if (this.#connection && this.#sessionId) {
       return { connection: this.#connection, sessionId: this.#sessionId };
     }
-    const stream = createWebSocketStream(this.wsUrl, { WebSocket });
+    const stream = createWebSocketStream(guardedUrl(this.wsUrl, this.#guard), { WebSocket });
     const connection = new ClientSideConnection(
       () => ({
         sessionUpdate: async ({ update }) => {

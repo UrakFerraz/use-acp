@@ -715,3 +715,73 @@ describe("tracing (what stdio-to-ws printed)", () => {
     expect(socket.response(6)).toBeDefined();
   });
 });
+
+describe("guarded connections", () => {
+  const teams = { origin: "agents-teams" as const, label: "geo" };
+
+  test("a tagged pipe is listed with its agent's pid; an untagged one is not", () => {
+    const { hub, children } = setup();
+    hub.connect(new FakeSocket(), null, teams);
+    hub.connect(new FakeSocket(), null);
+    expect(hub.guarded()).toEqual([
+      {
+        connection: "#1",
+        origin: "agents-teams",
+        label: "geo",
+        pid: children[0]?.pid,
+        startedAt: expect.any(Number),
+        sessionId: null,
+        turnActive: false,
+      },
+    ]);
+    expect(hub.status().guarded).toHaveLength(1);
+  });
+
+  test("a pipe's prompt is followed: its session, and whether it is still running", () => {
+    const { hub, children } = setup();
+    const conn = hub.connect(new FakeSocket(), null, teams);
+    const child = children[0] as FakeChild;
+    send(conn, { id: 7, method: "session/prompt", params: { sessionId: "s9", prompt: [] } });
+    expect(hub.guarded()[0]).toMatchObject({ sessionId: "s9", turnActive: true });
+    // an update, or a request of the agent's own, doesn't end it
+    child.say(update("s9", "working"));
+    child.say({ id: 7, method: "session/request_permission", params: {} });
+    expect(hub.guarded()[0]?.turnActive).toBe(true);
+    child.say({ id: 7, result: { stopReason: "end_turn" } });
+    expect(hub.guarded()[0]).toMatchObject({ sessionId: "s9", turnActive: false });
+  });
+
+  test("a closed pipe, or one whose agent exited, is no longer listed", () => {
+    const { hub, children } = setup();
+    const conn = hub.connect(new FakeSocket(), null, teams);
+    hub.connect(new FakeSocket(), null, teams);
+    conn.close();
+    expect(hub.guarded().map((g) => g.connection)).toEqual(["#2"]);
+    children[1]?.exit();
+    expect(hub.guarded()).toEqual([]);
+  });
+
+  test("the hub's own guard covers every connection, persistent ones included", () => {
+    const { hub, children } = setup({ guard: "software-factory" });
+    hub.connect(new FakeSocket(), null);
+    const { conn } = session(hub, children, "page-abcdef123");
+    expect(hub.guarded()).toMatchObject([
+      { connection: "#1", origin: "software-factory", label: "#1" },
+      {
+        connection: "page-abcdef123",
+        origin: "software-factory",
+        label: "page-abc",
+        sessionId: "s1",
+        turnActive: false,
+      },
+    ]);
+    send(conn, { id: 2, method: "session/prompt", params: { sessionId: "s1", prompt: [] } });
+    expect(hub.guarded()[1]).toMatchObject({ sessionId: "s1", turnActive: true });
+  });
+
+  test("without a guard of its own, a persistent page isn't guarded", () => {
+    const { hub, children } = setup();
+    session(hub, children);
+    expect(hub.guarded()).toEqual([]);
+  });
+});

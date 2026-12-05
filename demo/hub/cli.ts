@@ -28,6 +28,7 @@ try {
     command: args.command,
     idleTtlMs: args.idleTtlMs,
     quiet: args.quiet,
+    guard: args.guard,
   });
 } catch (error) {
   // Say what holds the port: most often it is this same hub, already running in another terminal
@@ -40,6 +41,7 @@ try {
 }
 if (!args.quiet) {
   console.error(`[hub] listening on :${running.port} for "${args.command.join(" ")}"`);
+  if (args.guard) console.error(`[hub] guarding every connection as ${args.guard}`);
 }
 
 let closing = false;

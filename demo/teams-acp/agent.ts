@@ -91,10 +91,13 @@ export class Team {
       async ({ task }: { task: string }) => {
         let client = this.#members.get(member.id);
         if (!client) {
-          client = new AcpMember(member.id, member.wsUrl, workspace, {
-            model: member.model,
-            effort: member.effort,
-          });
+          client = new AcpMember(
+            member.id,
+            member.wsUrl,
+            workspace,
+            { model: member.model, effort: member.effort },
+            { guard: { origin: "agents-teams", label: member.id } },
+          );
           this.#members.set(member.id, client);
         }
         events.onMemberStart?.(member, task);

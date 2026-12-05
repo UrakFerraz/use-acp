@@ -33,6 +33,8 @@
  * type stripping.
  */
 
+import type { GuardOrigin } from "./guardian/classify.ts";
+
 type Id = string | number;
 
 interface RpcMessage {
@@ -84,6 +86,31 @@ export interface HubOptions {
    * while no page is attached to it.
    */
   trace?: HubTrace;
+  /**
+   * Guards every connection for this origin, even one that doesn't say where it comes from: the
+   * hubs of Software Factory (3009) and Agents Teams (3008), whose own agents start processes too.
+   */
+  guard?: GuardOrigin;
+}
+
+/** Where a connection says it comes from, for the process guardian (`?guard=<origin>&label=<l>`) */
+export interface GuardTag {
+  origin: GuardOrigin;
+  /** The factory role or teams member; null when the connection didn't name one */
+  label: string | null;
+}
+
+/** A guarded connection: what the guardian watches the process tree of, and how to stop its turn */
+export interface GuardedConnection {
+  /** The hub's name for it: `#n` for an ephemeral connection, the client id for a persistent one */
+  connection: string;
+  origin: GuardOrigin;
+  label: string;
+  pid: number | null;
+  startedAt: number;
+  /** The session of its last prompt, which a `session/cancel` would name */
+  sessionId: string | null;
+  turnActive: boolean;
 }
 
 /** Which way a message crossed the agent's boundary */
@@ -162,6 +189,18 @@ interface Client {
   joined: Set<string>;
   agentRequests: Map<string, AgentRequest>;
   idleTimer: ReturnType<typeof setTimeout> | null;
+  /** Set when the client's agent was started under guard, and kept for its whole life */
+  guard: GuardTag | null;
+  startedAt: number;
+}
+
+/** An ephemeral connection under guard, with the prompt it is running, if any */
+interface EphemeralGuard {
+  child: ChildLink;
+  tag: GuardTag;
+  startedAt: number;
+  sessionId: string | null;
+  promptId: Id | null;
 }
 
 function parse(text: string): RpcMessage | null {
@@ -179,6 +218,7 @@ export class AcpHub {
   #options: HubOptions;
   #clients = new Map<string, Client>();
   #ephemeral = new Set<ChildLink>();
+  #ephemeralGuards = new Map<string, EphemeralGuard>();
   #closed = false;
   /** Numbers the connections that come without a client id, for the log */
   #connections = 0;
@@ -187,13 +227,54 @@ export class AcpHub {
     this.#options = options;
   }
 
-  /** A socket connected. `clientId` makes it persistent; null makes it a plain pipe. */
-  connect(socket: HubSocket, clientId: string | null): HubConnection {
+  /**
+   * A socket connected. `clientId` makes it persistent; null makes it a plain pipe. `guard` is
+   * where it says it comes from; the hub's own `guard` option covers a connection that doesn't.
+   */
+  connect(
+    socket: HubSocket,
+    clientId: string | null,
+    guard: GuardTag | null = null,
+  ): HubConnection {
     if (this.#closed) {
       socket.close(1013, "hub is shutting down");
       return { message() {}, close() {} };
     }
-    return clientId === null ? this.#connectEphemeral(socket) : this.#attach(socket, clientId);
+    const tag =
+      guard ?? (this.#options.guard ? { origin: this.#options.guard, label: null } : null);
+    return clientId === null
+      ? this.#connectEphemeral(socket, tag)
+      : this.#attach(socket, clientId, tag);
+  }
+
+  /** The connections under guard, ephemeral and persistent, with their agents' pids. */
+  guarded(): GuardedConnection[] {
+    const ephemeral = [...this.#ephemeralGuards.entries()].map(([connection, g]) => ({
+      connection,
+      origin: g.tag.origin,
+      label: g.tag.label ?? connection,
+      pid: g.child.pid ?? null,
+      startedAt: g.startedAt,
+      sessionId: g.sessionId,
+      turnActive: g.promptId !== null,
+    }));
+    const persistent = [...this.#clients.values()].flatMap((client) => {
+      if (!client.guard) return [];
+      const sessions = [...client.sessions.entries()];
+      const running = sessions.find(([, session]) => session.turn !== null);
+      return [
+        {
+          connection: client.id,
+          origin: client.guard.origin,
+          label: client.guard.label ?? client.id.slice(0, 8),
+          pid: client.child.pid ?? null,
+          startedAt: client.startedAt,
+          sessionId: running?.[0] ?? sessions.at(-1)?.[0] ?? null,
+          turnActive: running !== undefined,
+        },
+      ];
+    });
+    return [...ephemeral, ...persistent];
   }
 
   /** Stops every agent process and detaches every socket. */
@@ -212,6 +293,7 @@ export class AcpHub {
   status() {
     return {
       ephemeralConnections: this.#ephemeral.size,
+      guarded: this.guarded(),
       clients: [...this.#clients.values()].map((client) => ({
         clientId: client.id,
         pid: client.child.pid ?? null,
@@ -236,16 +318,19 @@ export class AcpHub {
   // Ephemeral: a pipe, as stdio-to-ws was
   // -------------------------------------------------------------------------------------------
 
-  #connectEphemeral(socket: HubSocket): HubConnection {
+  #connectEphemeral(socket: HubSocket, tag: GuardTag | null): HubConnection {
     let alive = true;
     this.#connections += 1;
     const label = `#${this.#connections}`;
+    let guard: EphemeralGuard | null = null;
     const child: ChildLink = this.#spawn(label, {
       onMessage: (text) => {
+        if (guard?.promptId != null) this.#ephemeralFromAgent(guard, text);
         if (alive) socket.send(text);
       },
       onExit: () => {
         this.#ephemeral.delete(child);
+        this.#ephemeralGuards.delete(label);
         if (alive) {
           alive = false;
           this.#log(`connection ${label}: agent exited`);
@@ -254,17 +339,43 @@ export class AcpHub {
       },
     });
     this.#ephemeral.add(child);
-    this.#log(`connection ${label} opened (pid ${child.pid ?? "?"})`);
+    if (tag) {
+      guard = { child, tag, startedAt: this.#now(), sessionId: null, promptId: null };
+      this.#ephemeralGuards.set(label, guard);
+    }
+    const guardNote = tag ? `, guarded: ${tag.origin}${tag.label ? ` ${tag.label}` : ""}` : "";
+    this.#log(`connection ${label} opened (pid ${child.pid ?? "?"}${guardNote})`);
     return {
-      message: (text) => child.send(text),
+      message: (text) => {
+        if (guard) this.#ephemeralToAgent(guard, text);
+        child.send(text);
+      },
       close: () => {
         if (!alive) return;
         alive = false;
         this.#ephemeral.delete(child);
+        this.#ephemeralGuards.delete(label);
         this.#log(`connection ${label} closed`);
         child.kill();
       },
     };
+  }
+
+  /** A guarded pipe's prompt starts: remember its session, so it can be cancelled */
+  #ephemeralToAgent(guard: EphemeralGuard, text: string): void {
+    const message = parse(text);
+    if (message?.method !== "session/prompt" || message.id === undefined) return;
+    guard.promptId = message.id;
+    guard.sessionId =
+      typeof message.params?.sessionId === "string" ? message.params.sessionId : null;
+  }
+
+  /** ...and ends with the agent's answer to it */
+  #ephemeralFromAgent(guard: EphemeralGuard, text: string): void {
+    const message = parse(text);
+    if (message && message.method === undefined && message.id === guard.promptId) {
+      guard.promptId = null;
+    }
   }
 
   /**
@@ -297,8 +408,8 @@ export class AcpHub {
   // Persistent
   // -------------------------------------------------------------------------------------------
 
-  #attach(socket: HubSocket, clientId: string): HubConnection {
-    const client = this.#clients.get(clientId) ?? this.#start(clientId);
+  #attach(socket: HubSocket, clientId: string, tag: GuardTag | null): HubConnection {
+    const client = this.#clients.get(clientId) ?? this.#start(clientId, tag);
     if (client.idleTimer) {
       clearTimeout(client.idleTimer);
       client.idleTimer = null;
@@ -320,7 +431,7 @@ export class AcpHub {
     };
   }
 
-  #start(clientId: string): Client {
+  #start(clientId: string, tag: GuardTag | null): Client {
     const client: Client = {
       id: clientId,
       child: undefined as unknown as ChildLink,
@@ -334,6 +445,8 @@ export class AcpHub {
       joined: new Set(),
       agentRequests: new Map(),
       idleTimer: null,
+      guard: tag,
+      startedAt: this.#now(),
     };
     client.child = this.#spawn(clientId.slice(0, 8), {
       onMessage: (text) => this.#fromChild(client, text),

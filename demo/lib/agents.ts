@@ -52,7 +52,8 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     name: "Agents Teams",
     wsUrl: "ws://localhost:3008/message",
     // A LangChain deep agent that delegates to the agents above; run from the repo root
-    command: "node demo/hub/cli.ts --port 3008 -- node demo/teams-acp/index.ts --workspace $PWD",
+    command:
+      "node demo/hub/cli.ts --port 3008 --guard agents-teams -- node demo/teams-acp/index.ts --workspace $PWD",
     // It reports only which team runs; its models are set elsewhere (demo/teams-acp/config.ts)
     modelSettingsNote:
       "A team has no model to pick here. The supervisor's is set where the team is launched (TEAMS_MODEL), and each member runs on its own agent.",
@@ -66,7 +67,7 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     wsUrl: "ws://localhost:3009/message",
     // Runs the twelve ADWs against the agents above; run from the repo root
     command:
-      "node demo/hub/cli.ts --port 3009 -- node demo/software-factory-acp/index.ts --workspace $PWD",
+      "node demo/hub/cli.ts --port 3009 --guard software-factory -- node demo/software-factory-acp/index.ts --workspace $PWD",
     modelSettingsNote: "Each agent runs on its own ACP agent; pick the ADW and config below.",
     workspaceNote: "The repository the factory plans, builds and commits in.",
   },
