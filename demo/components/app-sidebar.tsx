@@ -8,6 +8,8 @@ import {
   MessagesSquare,
   MoreHorizontal,
   Plus,
+  ShieldAlert,
+  ShieldCheck,
   SquareKanban,
   Trash2,
 } from "lucide-react";
@@ -50,6 +52,7 @@ import {
   SidebarHeader,
   SidebarMenu,
   SidebarMenuAction,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
@@ -106,6 +109,7 @@ export function AppSidebar( {
   onDisconnect,
   activeView,
   onViewChange,
+  guardianFlagged = 0,
   sessions,
   modelConfigFor,
   pendingPermissionUrls = [],
@@ -144,6 +148,8 @@ export function AppSidebar( {
   // View mode
   activeView: DemoView;
   onViewChange: ( view: DemoView ) => void;
+  /** Processes the Process Guardian flagged: a red count on its item */
+  guardianFlagged?: number;
   // Only present while connected
   sessions: SessionsProps | null;
   /** Each agent's model and effort as the modal edits them */
@@ -297,6 +303,27 @@ export function AppSidebar( {
                 <MessagesSquare className="size-4" />
                 <span>Newio</span>
               </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                isActive={ activeView === "guardian" }
+                onClick={ () => onViewChange( "guardian" ) }
+              >
+                { guardianFlagged > 0 ? (
+                  <ShieldAlert className="size-4 text-destructive" />
+                ) : (
+                  <ShieldCheck className="size-4" />
+                ) }
+                <span>Process Guardian</span>
+              </SidebarMenuButton>
+              { guardianFlagged > 0 && (
+                <SidebarMenuBadge
+                  className="bg-destructive text-white peer-hover/menu-button:text-white peer-data-[active=true]/menu-button:text-white"
+                  aria-label={ `${ guardianFlagged } flagged` }
+                >
+                  { guardianFlagged }
+                </SidebarMenuBadge>
+              ) }
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>

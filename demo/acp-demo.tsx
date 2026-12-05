@@ -13,6 +13,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { AuthDialog } from "@/components/auth-dialog";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatHeader } from "@/components/chat-header";
+import { GuardianView } from "@/components/guardian/guardian-view";
 import { KanbanView } from "@/components/kanban/kanban-view";
 import { NewioView } from "@/components/newio/newio-view";
 import { ObservabilityPage } from "@/components/observability/observability-page";
@@ -61,6 +62,7 @@ import type { SessionId } from "../src/state/types.js";
 import { JsonRpcError } from "../src/utils/jsonrpc-error.js";
 import { NotificationTimeline } from "./components/timeline-components.js";
 import { useFactoryRoute } from "./hooks/use-factory-route.js";
+import { useGuardian } from "./hooks/use-guardian.js";
 import { useKanbanRoute } from "./hooks/use-kanban-route.js";
 import { useNewioRoute } from "./hooks/use-newio-route.js";
 import { useSessionHistory } from "./hooks/use-session-history.js";
@@ -229,6 +231,10 @@ function AcpDemo() {
       clearNewioRoute,
     ],
   );
+  // Polled on every screen: the sidebar shows what the Process Guardian flagged, and a toast
+  // announces a newly flagged process wherever the user is
+  const openGuardian = useCallback(() => setActiveView("guardian"), [setActiveView]);
+  const guardian = useGuardian({ onOpen: openGuardian });
   // Sessions only live inside the agent process behind the current connection
   // (a bridge without a client id, such as stdio-to-ws, spawns a fresh process per WebSocket), so track which ones each knows.
   const [liveSessionIdsByAgent, setLiveSessionIdsByAgent] = useState<Record<string, Set<string>>>(
@@ -1154,6 +1160,7 @@ function AcpDemo() {
         onDisconnect={handleDisconnect}
         activeView={activeView}
         onViewChange={setActiveView}
+        guardianFlagged={guardian.flaggedCount}
         pendingPermissionUrls={pendingPermissionUrls}
         allSessions={sessions}
         sessions={
@@ -1185,6 +1192,8 @@ function AcpDemo() {
             onSelectSession={(id) => handleResumeSession(id)}
             onBackToChat={() => setActiveView("chat")}
           />
+        ) : activeView === "guardian" ? (
+          <GuardianView guardian={guardian} onBackToChat={() => setActiveView("chat")} />
         ) : activeView === "newio" ? (
           <NewioView
             route={newioRoute ?? { page: "conversations", conversationId: null }}

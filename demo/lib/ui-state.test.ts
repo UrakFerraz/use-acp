@@ -39,6 +39,12 @@ describe("ui state", () => {
     });
   });
 
+  test("the Process Guardian page is remembered too", () => {
+    const store = memory();
+    writeUiState({ view: "guardian" }, store);
+    expect(readUiState(IDS, store).view).toBe("guardian");
+  });
+
   test("a later write replaces a field and keeps the rest", () => {
     const store = memory();
     writeUiState({ agentId: "claude", teamId: "geo" }, store);
