@@ -202,7 +202,8 @@ export function GuardianView({
               )}
             </section>
 
-            <div className="grid gap-6 lg:grid-cols-[1fr_24rem]">
+            {/* minmax(0, …): a long command truncates instead of widening the page */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
               <Activity events={events} now={now} />
               <GuardianSettingsCard
                 settings={overview.settings}
@@ -348,38 +349,49 @@ function OwnerCard({ group, guardian }: { group: OwnerGroup; guardian: Guardian 
           </CardAction>
         )}
       </CardHeader>
-      <CardContent className="px-4">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="text-left text-muted-foreground">
-              <tr className="border-b">
-                <th className="py-1.5 pr-3 font-medium">Command</th>
-                <th className="py-1.5 pr-3 text-right font-medium">PID</th>
-                <th className="py-1.5 pr-3 text-right font-medium">Memory</th>
-                <th className="py-1.5 pr-3 text-right font-medium">CPU</th>
-                <th className="py-1.5 pr-3 text-right font-medium">Age</th>
-                <th className="py-1.5 pr-3 font-medium">Flags</th>
-                <th className="py-1.5" />
-              </tr>
-            </thead>
-            <tbody>
-              {group.rows.map((row) => (
-                <ProcessLine key={row.id} row={row} guardian={guardian} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {/* The table fits the card: the command takes what's left and truncates, and a narrow
+          card drops PID, CPU and age (by the card's width, not the window's) */}
+      <CardContent className="@container px-4">
+        <table className="w-full table-fixed text-xs">
+          <thead className="text-left text-muted-foreground">
+            <tr className="border-b">
+              <th className="py-1.5 pr-3 font-medium">Command</th>
+              <th className={cn(COLUMN.pid, "py-1.5 pr-3 text-right font-medium")}>PID</th>
+              <th className={cn(COLUMN.memory, "py-1.5 pr-3 text-right font-medium")}>Memory</th>
+              <th className={cn(COLUMN.cpu, "py-1.5 pr-3 text-right font-medium")}>CPU</th>
+              <th className={cn(COLUMN.age, "py-1.5 pr-3 text-right font-medium")}>Age</th>
+              <th className={cn(COLUMN.flags, "py-1.5 pr-3 font-medium")}>Flags</th>
+              <th className={cn(COLUMN.end, "py-1.5")} />
+            </tr>
+          </thead>
+          <tbody>
+            {group.rows.map((row) => (
+              <ProcessLine key={row.id} row={row} guardian={guardian} />
+            ))}
+          </tbody>
+        </table>
       </CardContent>
     </Card>
   );
 }
+
+/** Widths of the process table's columns, and the card widths that show the optional ones */
+const NUMBER = "py-1.5 pr-3 text-right whitespace-nowrap tabular-nums";
+const COLUMN = {
+  pid: "hidden w-16 @xl:table-cell",
+  memory: "w-20",
+  cpu: "hidden w-16 @lg:table-cell",
+  age: "hidden w-16 @md:table-cell",
+  flags: "w-28",
+  end: "w-20",
+};
 
 function ProcessLine({ row, guardian }: { row: ProcessRow; guardian: Guardian }) {
   const { process } = row;
   const flagged = process.reasons.length > 0;
   return (
     <tr className={cn("border-b last:border-0", flagged && "bg-destructive/5")}>
-      <td className="max-w-[28rem] py-1.5 pr-3">
+      <td className="py-1.5 pr-3">
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="block truncate font-mono">{process.command}</span>
@@ -389,10 +401,10 @@ function ProcessLine({ row, guardian }: { row: ProcessRow; guardian: Guardian })
           </TooltipContent>
         </Tooltip>
       </td>
-      <td className="py-1.5 pr-3 text-right tabular-nums text-muted-foreground">{process.pid}</td>
-      <td className="py-1.5 pr-3 text-right tabular-nums">{formatBytes(process.memoryBytes)}</td>
-      <td className="py-1.5 pr-3 text-right tabular-nums">{formatCpu(process.cpuPercent)}</td>
-      <td className="py-1.5 pr-3 text-right tabular-nums">{formatDuration(process.ageMs)}</td>
+      <td className={cn(COLUMN.pid, NUMBER, "text-muted-foreground")}>{process.pid}</td>
+      <td className={cn(COLUMN.memory, NUMBER)}>{formatBytes(process.memoryBytes)}</td>
+      <td className={cn(COLUMN.cpu, NUMBER)}>{formatCpu(process.cpuPercent)}</td>
+      <td className={cn(COLUMN.age, NUMBER)}>{formatDuration(process.ageMs)}</td>
       <td className="py-1.5 pr-3">
         <div className="flex flex-wrap gap-1">
           {process.reasons.map((reason) => (
@@ -513,7 +525,12 @@ function Activity({ events, now }: { events: ReturnType<typeof recentEvents>; no
                     <div className="flex flex-wrap items-baseline gap-x-1.5">
                       <span className="font-medium">{label}</span>
                       {event.command ? (
-                        <span className="truncate font-mono">{event.command}</span>
+                        <span
+                          className="max-w-full min-w-0 truncate font-mono"
+                          title={event.command}
+                        >
+                          {event.command}
+                        </span>
                       ) : (
                         <span>the turn</span>
                       )}
