@@ -161,6 +161,7 @@ node demo/hub/cli.ts --port 3003 [--idle-ttl 24h] -- npx @agentclientprotocol/cl
 - **The terminal shows the work**, as `stdio-to-ws` did: every message to an agent (`[Client → Server] <who>: {...}`) and from it (`[Server → Client] <who>: {...}`), where `<who>` is the start of the page's client id, or `#1`, `#2`, ... for connections that name no one. It is printed at the agent, so an agent working with no page attached still shows. `--quiet` turns it all off.
 - **A port already in use** says what holds it: the same hub already running (nothing to start), a hub for another agent, or another program.
 - `GET http://localhost:<port>/status` lists clients, agent pids, sessions and turns in flight.
+- **A process guardian** in each hub watches the processes Software Factory and Agents Teams start (their connections say so with `?guard=`, and hubs 3008 and 3009 run with `--guard`). It flags the ones that look stuck or orphaned, and the demo's **Process Guardian** page lets you end one or interrupt its agent's turn. Nothing is ended on its own unless auto-kill is turned on. See [docs/02-harness/guardian.md](docs/02-harness/guardian.md).
 - If the agent process itself dies (a crash, a `kill`), the page is disconnected and a new connection starts a fresh agent. Sessions come back through the agent's own `session/load`, as with any bridge, but a turn that was running is lost.
 - Two tabs with the same id (some browsers copy `sessionStorage` when duplicating a tab) share one agent; the newer one wins and the older one is disconnected.
 - It needs Node 22.18 or later, like the other bridges, and the `ws` package (a dev dependency).
@@ -187,7 +188,7 @@ node demo/hub/cli.ts --port 3003 -- npx @agentclientprotocol/claude-agent-acp
 node demo/hub/cli.ts --port 3007 -- node demo/agy-acp/index.ts --workspace $PWD
 
 # The team itself (from the repo root)
-node demo/hub/cli.ts --port 3008 -- node demo/teams-acp/index.ts --workspace $PWD
+node demo/hub/cli.ts --port 3008 --guard agents-teams -- node demo/teams-acp/index.ts --workspace $PWD
 ```
 
 The sidebar has two separate pickers: **Agent** for a single agent, and **Agents Teams** for a

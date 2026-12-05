@@ -1,7 +1,7 @@
 # O hub
 
 ```bash
-node demo/hub/cli.ts --port <n> [--host <addr>] [--idle-ttl <24h|30m|90s|ms>] [--quiet] -- <comando do agente…>
+node demo/hub/cli.ts --port <n> [--host <addr>] [--idle-ttl <24h|30m|90s|ms>] [--guard <software-factory|agents-teams>] [--quiet] -- <comando do agente…>
 ```
 
 O hub é um servidor HTTP com WebSocket que **inicia um agente ACP como processo filho** e repassa as mensagens entre os navegadores e ele. Cada agente tem o seu hub, numa porta própria.
@@ -71,6 +71,7 @@ Para parar: `SIGTERM` no grupo, e `SIGKILL` depois de 5 segundos (`KILL_GRACE_MS
 | Recurso | Detalhe |
 |---|---|
 | `GET /status` | JSON com o comando, as conexões efêmeras e cada cliente persistente: id, pid, se está anexado, pedidos pendentes e sessões. Aceita CORS |
+| `/guardian` e `/guardian/*` | O [guardião de processos](guardian.md): a última varredura, varrer agora, encerrar um processo, interromper um turno, ajustes. Só vigia as conexões guardadas (`--guard`, ou `?guard=` na URL) |
 | Qualquer outra requisição HTTP | `426`, com uma mensagem dizendo para conectar por WebSocket |
 | Ping | A cada 30 s. Um socket que não responde é derrubado, e é isso que deixa o agente dele entrar em ociosidade |
 | Tráfego | Cada mensagem que entra e sai é impressa no stderr, colorida num terminal (`trace.ts`). `--quiet` desliga |

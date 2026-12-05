@@ -1,7 +1,7 @@
 /**
  * ACP agent that runs a software factory's AI Developer Workflows (ADWs).
  *
- *   node demo/hub/cli.ts --port 3009 -- node demo/software-factory-acp/index.ts --workspace $PWD
+ *   node demo/hub/cli.ts --port 3009 --guard software-factory -- node demo/software-factory-acp/index.ts --workspace $PWD
  *
  * A TypeScript port of super-simple-software-factory (branch `example`). Deterministic code
  * (adws/*.ts, runner.ts, agents.ts, gates.ts, permissions.ts) controls the phase sequence; the

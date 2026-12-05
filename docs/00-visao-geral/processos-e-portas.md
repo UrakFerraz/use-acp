@@ -13,8 +13,8 @@ Num ambiente completo rodam **dez ou mais processos**, todos na mesma máquina e
 | **Hub Codex** | 3005 | `… --port 3005 -- npx @agentclientprotocol/codex-acp@1.13.0` | O processo `codex-acp` |
 | **Hub OpenCode** | 3006 | `… --port 3006 -- opencode acp` | O processo `opencode acp` |
 | **Hub Antigravity (agy)** | 3007 | `… --port 3007 -- node demo/agy-acp/index.ts --workspace $PWD` | A ponte `agy-acp`, que roda o binário `agy` (`AGY_BIN`) |
-| **Hub Agents Teams** | 3008 | `… --port 3008 -- node demo/teams-acp/index.ts --workspace $PWD` | O supervisor, que abre conexões com os hubs dos membros |
-| **Hub Software Factory** | 3009 | `… --port 3009 -- node demo/software-factory-acp/index.ts --workspace $PWD` | Os hubs dos papéis do roster, e o backend (`/api/factory/ingest`, `/api/observability/events`) |
+| **Hub Agents Teams** | 3008 | `… --port 3008 --guard agents-teams -- node demo/teams-acp/index.ts --workspace $PWD` | O supervisor, que abre conexões com os hubs dos membros |
+| **Hub Software Factory** | 3009 | `… --port 3009 --guard software-factory -- node demo/software-factory-acp/index.ts --workspace $PWD` | Os hubs dos papéis do roster, e o backend (`/api/factory/ingest`, `/api/observability/events`) |
 | **Custom Harness** | 8000 | O seu próprio agente | Livre |
 | **Connector Newio** | — (cliente) | `pnpm newio:connector` | O backend (`/api/newio/daemon`). Roda os agentes do Newio como processos filhos |
 | **Kanban worker** | — (cliente) | `pnpm kanban:worker` | O backend (`/api/kanban/worker`), o hub 3009 e o hub do chooser (3003) |
@@ -27,6 +27,7 @@ Todo agente que o navegador usa passa por um hub (`demo/hub`). O hub é um servi
 
 - inicia o agente como processo filho, num grupo de processos próprio (`demo/hub/spawn.ts`), falando JSON por linha pelo stdin e stdout;
 - responde `GET /status`, com o comando do agente, as conexões efêmeras e os clientes persistentes com suas sessões;
+- roda um [guardião de processos](../02-harness/guardian.md) que vigia o que o Software Factory e o Agents Teams iniciam sob o agente dele, e responde em `/guardian`;
 - imprime no terminal todo o tráfego de cada conexão, a menos que receba `--quiet`.
 
 O hub tem **dois modos**, conforme a conexão diz ou não quem é o cliente:

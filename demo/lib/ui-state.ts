@@ -7,8 +7,8 @@
 
 const KEY = "acp-demo:ui-state";
 
-export type RememberedView = "chat" | "observability";
-const VIEWS: RememberedView[] = ["chat", "observability"];
+export type RememberedView = "chat" | "observability" | "guardian";
+const VIEWS: RememberedView[] = ["chat", "observability", "guardian"];
 
 export interface UiState {
   agentId?: string;
