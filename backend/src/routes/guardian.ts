@@ -152,8 +152,10 @@ export function guardianRouter(db: Queryable, options: GuardianRouterOptions): R
 
   router.put("/guardian/settings", async (req, res) => {
     const patch = settingsPatchSchema.parse(req.body);
-    const current = (await getGuardianSettings(db)) ?? DEFAULT_GUARDIAN_SETTINGS;
-    await saveGuardianSettings(db, { ...current, ...patch });
+    // Over the settings the page shows: the saved ones, or before anything is saved what the hubs
+    // run. Changing one field must not move the others to defaults nobody saw.
+    const { settings } = await overview(false);
+    await saveGuardianSettings(db, { ...settings, ...patch });
     // Every hub now differs from the saved settings, so this sets each one
     res.json(await overview(false));
   });
