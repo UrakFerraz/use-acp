@@ -71,8 +71,10 @@ describe("built-in presets", () => {
       ds_reviewer: "claude opus high",
       content_editor: "claude opus medium",
       ds_qa: "claude opus medium",
-      committer: "opencode  medium",
+      committer: "agy Gemini 4 Hydrogen (Low) low",
     });
+    // OpenCode is out of this roster: the committer runs on agy's cheapest model
+    expect(cfg.agents.filter((a) => a.coding_agent === "opencode")).toEqual([]);
     // Only the editor reaches Strapi, only QA a browser
     expect(resolveAgent(cfg, "content_editor").mcp_servers.map((m) => m.name)).toEqual(["strapi"]);
     expect(resolveAgent(cfg, "ds_qa").mcp_servers.map((m) => m.name)).toEqual(["playwright"]);

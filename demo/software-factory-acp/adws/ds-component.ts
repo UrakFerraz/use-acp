@@ -13,8 +13,9 @@ import { componentDocumented, qaConsistent, reuseConsidered } from "../design-sy
 import type { DevServers, Probe } from "../dev-servers.ts";
 import { BlockedError } from "../errors.ts";
 import { artifactsExist, diffMatchesClaims, filesNonEmpty, verdictConsistent } from "../gates.ts";
+import { PermissionBreach } from "../permissions.ts";
 import { asEnvelope, type QualityResult } from "../quality.ts";
-import type { PhaseHandle } from "../runner.ts";
+import { CancelledError, type PhaseHandle } from "../runner.ts";
 import { commit, record, request } from "./helpers.ts";
 import type { AdwEnv, AdwFn } from "./types.ts";
 
@@ -91,7 +92,14 @@ export function committedFiles(env: AdwEnv): string[] {
   return env.run.touchedPaths.filter((path) => !path.startsWith(dataDir));
 }
 
-/** Asks the committer for the message, then commits every touched path under it. */
+/** How long the committer may take to answer before the run commits under its own message. */
+export const COMMITTER_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Asks the committer for the message, then commits every touched path under it. The work is
+ * verified by now, so a committer that hangs or fails never costs it: the run falls back to its
+ * own message. Only a cancel, an abort or a permission breach still end the run.
+ */
 export async function commitWithMessage(
   env: AdwEnv,
   input: { prompt: string },
@@ -107,18 +115,36 @@ export async function commitWithMessage(
       retries: 1,
       description: "Write the commit message for the verified work, in the repository's own style",
     },
-    (ph) =>
-      ph.call({
-        output: CommitMessageOutput,
-        prompt: input.prompt,
-        previous: {
-          status: "success",
-          summary,
-          changed_files: files,
-          notes_for_next_agent:
-            "changed_files are exactly the files the commit will hold. Read their diff with `git diff HEAD -- <file>` (and new files in full); describe nothing else.",
-        },
-      }),
+    async (ph) => {
+      try {
+        return await ph.call({
+          output: CommitMessageOutput,
+          prompt: input.prompt,
+          timeoutMs: COMMITTER_TIMEOUT_MS,
+          previous: {
+            status: "success",
+            summary,
+            changed_files: files,
+            notes_for_next_agent:
+              "changed_files are exactly the files the commit will hold. Read their diff with `git diff HEAD -- <file>` (and new files in full); describe nothing else.",
+          },
+        });
+      } catch (error) {
+        if (
+          error instanceof CancelledError ||
+          error instanceof PermissionBreach ||
+          run.signal?.aborted
+        ) {
+          throw error;
+        }
+        const commit_message = `sssf(${run.adwId}): ${summary}`;
+        ph.log({
+          fallback: `the committer failed (${error instanceof Error ? error.message : String(error)}); committing under the run's own message`,
+        });
+        ph.phase.summary = "committer failed: fallback message";
+        return { status: "success" as const, summary, artifacts: [], commit_message };
+      }
+    },
   );
   await run.phase(
     {

@@ -89,9 +89,12 @@ agents:
         args: ["-y", "@playwright/mcp@0.0.86", "--headless", "--isolated", "--output-dir", ".factory/runtime/playwright"]
 
   - name: committer
-    coding_agent: opencode
-    model: null
-    thinking: medium
+    # The cheapest agy model (Hydrogen is Gemini 4's lowest price tier; Low its lowest effort):
+    # writing one commit message needs no more
+    coding_agent: agy
+    model: Gemini 4 Hydrogen (Low)
+    # agy carries the effort in the model id: the default (medium) would pick Hydrogen (Medium)
+    thinking: low
     color: "#d55181"
     purpose: Write the commit message for verified work, in the repository's own style; the factory commits.
     writes: []

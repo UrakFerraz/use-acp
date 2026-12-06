@@ -9,3 +9,11 @@ export class BlockedError extends Error {
     this.name = "BlockedError";
   }
 }
+
+/** An agent call that set `timeoutMs` got no answer in time; its member was asked to cancel. */
+export class AgentTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AgentTimeoutError";
+  }
+}
