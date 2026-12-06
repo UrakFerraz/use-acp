@@ -34,11 +34,53 @@ describe("built-in presets", () => {
     expect(files).toHaveLength(CONFIG_PRESETS.length);
   });
 
-  it.each(CONFIG_PRESETS.map((p) => p.id))("%s is valid for every ADW", (id) => {
+  // The design-system roster staffs its own ADWs only (ds_component, ds_landing)
+  const GENERAL_PRESETS = CONFIG_PRESETS.map((p) => p.id).filter((id) => id !== "design-system");
+
+  it.each(GENERAL_PRESETS)("%s is valid for every ADW", (id) => {
     const cfg = loadConfig(id);
     for (const adw of ADWS) {
       expect(validateConfig(cfg, adw.requiredAgents)).toEqual([]);
     }
+  });
+
+  it("the design-system roster casts each role where the plan put it", () => {
+    const cfg = loadConfig("design-system");
+    const env = { ...process.env, LAUNCHPAD_STRAPI_TOKEN: "token" };
+    expect(
+      validateConfig(
+        cfg,
+        cfg.agents.map((a) => a.name),
+        env,
+      ),
+    ).toEqual([]);
+    const cast = Object.fromEntries(
+      cfg.agents.map((a) => [a.name, [a.coding_agent, a.model, a.thinking].join(" ")]),
+    );
+    expect(cast).toEqual({
+      ds_planner: "claude opus xhigh",
+      ds_builder: "agy neon high",
+      ds_reviewer: "claude opus high",
+      content_editor: "claude opus medium",
+      ds_qa: "claude opus medium",
+      committer: "opencode  medium",
+    });
+    // Only the editor reaches Strapi, only QA a browser
+    expect(resolveAgent(cfg, "content_editor").mcp_servers.map((m) => m.name)).toEqual(["strapi"]);
+    expect(resolveAgent(cfg, "ds_qa").mcp_servers.map((m) => m.name)).toEqual(["playwright"]);
+    expect(resolveAgent(cfg, "ds_builder").mcp_servers).toEqual([]);
+    // Runs keep their scratch space; the playbooks and checks beside it stay protected
+    expect(cfg.defaults.data_dir).toBe(".factory/runtime");
+    expect(cfg.defaults.protected_files).toContain(".factory/");
+    expect(cfg.quality?.test).toEqual(["node", ".factory/check-strapi-schemas.mjs"]);
+  });
+
+  it("the design-system roster names the missing Strapi token", () => {
+    const cfg = loadConfig("design-system");
+    const { LAUNCHPAD_STRAPI_TOKEN: _, ...env } = process.env;
+    expect(validateConfig(cfg, ["content_editor"], env)).toEqual([
+      expect.stringContaining("LAUNCHPAD_STRAPI_TOKEN"),
+    ]);
   });
 
   it("the default roster keeps upstream's write permissions and the view's validated colors", () => {

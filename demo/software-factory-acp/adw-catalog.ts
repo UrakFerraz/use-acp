@@ -293,6 +293,12 @@ export const CONFIG_PRESETS: [ConfigPreset, ...ConfigPreset[]] = [
     name: "Claude only",
     description: "Every agent runs on Claude Code. Works with only the Claude bridge running.",
   },
+  {
+    id: "design-system",
+    name: "Design system",
+    description:
+      "For ds_component and ds_landing: Opus plans (xhigh), reviews and checks in a browser, Antigravity builds, a Strapi MCP editor writes drafts, OpenCode writes commit messages.",
+  },
 ];
 export const DEFAULT_CONFIG_ID = "claude";
 export const WORKSPACE_CONFIG_ID = "workspace";

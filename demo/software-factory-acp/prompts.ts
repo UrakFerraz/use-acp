@@ -26,7 +26,7 @@ export function render(template: string, vars: Record<string, string>): string {
 /** Reads an agent's system/user prompt files off disk and renders them against this call's vars. */
 export function loadAgentPrompts(
   agent: Pick<AgentConfig, "prompt_engineering">,
-  vars: PromptVars,
+  vars: PromptVars & Record<string, string>,
 ): { system: string; user: string } {
   const rendered: Record<string, string> = { ...vars };
   const system = render(readFileSync(agent.prompt_engineering.system, "utf8"), rendered);
