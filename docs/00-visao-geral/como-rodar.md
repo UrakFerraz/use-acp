@@ -33,6 +33,8 @@ O backend e os testes do backend leem `.env.local`, na raiz do repositório.
 | `TEAMS_BASE_URL`, `TEAMS_API_KEY`, `TEAMS_MODEL` | Agents Teams | o gateway do OpenCode, modelo `auto/best-coding-fast` | O modelo do supervisor |
 | `FACTORY_API_URL` | Software Factory | o `observability.api` do roster | Para onde vai o trace dos runs |
 | `ENGINEER_NAME` | Software Factory | o `user.name` do git | Quem aparece como autor do pedido |
+| `LAUNCHPAD_STRAPI_TOKEN` | Software Factory, roster `design-system` | **obrigatória** para esse roster | Token de API do admin do Strapi (acesso total): o `content_editor` grava o rascunho da landing pelo MCP do Strapi. O hub não lê `.env.local`: exporte no shell do painel `av:0.8` antes de iniciar o hub |
+| `LAUNCHPAD_STRAPI_URL` | Software Factory, roster `design-system` | `http://localhost:1337` | Onde está o Strapi do launchpad (o MCP fica em `/mcp`) |
 | `AGY_BIN` | Ponte agy | `agy` | O binário do Antigravity |
 | `NEWIO_HOME` | Backend e connector | `~/.newio-demo` | Daemon token e arquivos do Newio |
 | `NEWIO_API` | Connector | `http://127.0.0.1:3010/api/newio` | O backend |

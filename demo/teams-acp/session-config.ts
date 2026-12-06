@@ -68,8 +68,38 @@ export const EFFORT_CONFIG_ID = "effort";
 export function modelChange(
   configOptions: SessionConfigOption[] | null | undefined,
   want: string | undefined,
+  effort?: string,
 ): ConfigChange | undefined {
-  return change(findConfigOption(configOptions, MODEL_CONFIG_ID, "model"), want);
+  const option = findConfigOption(configOptions, MODEL_CONFIG_ID, "model");
+  if (!option || !want) return undefined;
+  const matched = matchConfigValue(option, want);
+  // An agent without an effort option (agy) lists each effort as its own model id
+  const hasEffortOption = findConfigOption(configOptions, EFFORT_CONFIG_ID, "thought_level");
+  const value =
+    matched !== undefined && effort && !hasEffortOption
+      ? (effortVariant(option, matched, effort) ?? matched)
+      : matched;
+  if (value === undefined || value === option.currentValue) return undefined;
+  return { configId: option.id, value };
+}
+
+const VARIANT_LEVELS = ["low", "medium", "high"];
+
+/**
+ * For agents whose model ids carry the effort ("gemini-3.1-pro-low" ... "-high", no effort
+ * option): the sibling of `matched` at the wanted level. xhigh and max ask for high, the top of
+ * those ids. Undefined when the model has no such sibling, which keeps the matched id.
+ */
+function effortVariant(
+  option: SelectConfigOption,
+  matched: string,
+  effort: string,
+): string | undefined {
+  const wanted = effort.trim().toLowerCase();
+  const level = EFFORT_LADDER.includes(wanted) ? "high" : wanted;
+  if (!VARIANT_LEVELS.includes(level)) return undefined;
+  const base = matched.replace(/-(low|medium|high)$/, "");
+  return flatValues(option).find((v) => v.value === `${base}-${level}`)?.value;
 }
 
 /**

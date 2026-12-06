@@ -177,6 +177,20 @@ Differences from the design above, which stages 4 and 7 follow:
 - **lint-staged** now runs Prettier on staged files only; the old hook ran `prettier .` on the whole repo and the removed `next lint`, so factory commits in launchpad would have failed.
 - Checked end to end with a temporary single type (since removed): public `find` granted at boot, published view 404, draft view through `/api/preview` rendering the section with clean URLs, and an entry without an image skipped. Draft mode puts stega markers in `<title>`; the landing template strips them.
 
+## Stage 4: what was built
+
+- **Roster** `configs/sssf.design-system.config.yaml`, listed as the "Design system" preset. It staffs only the ds ADWs, so it is not expected to validate for the older ones.
+  - `data_dir: .factory/runtime`: runs keep their scratch space, while `.factory/` (playbooks, check scripts) stays protected from every role.
+  - The quality commands are the three from stage 3.
+  - `content_editor` gets the `strapi` http MCP server with `Bearer ${LAUNCHPAD_STRAPI_TOKEN}`; `ds_qa` gets `@playwright/mcp@0.0.86` headless.
+  - The hub does not read `.env.local`: the token goes in the `av:0.8` pane's shell (documented in `docs/00-visao-geral/como-rodar.md`).
+- **agy effort.** agy has no effort option; it lists one model id per effort. `modelChange` now picks the wanted effort's sibling of the matched id (`neon` + high → `…-high`; xhigh and max ask for high).
+- **The neon id is still unconfirmed.** `agy models` needs a signed-in CLI, and nothing local names a neon model. `model: neon` matches by substring; if agy offers none, the builder stays on agy's default and the hub logs "wanted model neon". Check the trace on the first run (stage 6).
+- **Prompts** for the six roles in `prompts/<role>/`. Roles that serve both ADWs read `{{workflow}}` (`component` or `landing`); QA reads `{{urls}}`. Agent calls take extra prompt values through `ph.call({ vars })`, which never replace the standard ones.
+- **Outputs** in `data-types.ts`: `ComponentPlanOutput`, `LandingPlanOutput` (with `MissingComponent`), `ContentOutput`, `QaOutput`, `CommitMessageOutput`.
+- **Gates** in `design-system-gates.ts`: `reuseConsidered`, `componentDocumented(slug)`, `sectionsRegistered`, `missingDocumented(slug, missing)`, `draftOnly`, `qaConsistent`.
+- **For stage 7.** Strapi rewrites `strapi/types/generated/*.d.ts` when it reloads after the builder adds a single type. If that lands during a read-only role's phase, the permission check would see it as that role's write and roll it back. `strapi_ready` must wait for the reload (and the regenerated types) before the next agent starts, and the commit must include those files.
+
 ## Verification
 - **Unit and integration.** Scripted-member runs in `adws.test.ts` for every path, using `test-support.ts` (`makeRun`, `scriptedMember`, `initRepo`). Also config, gate, catalog and contract tests, a test that `AcpMember` defaults to no MCP servers, and an attachment test.
 - **Safe preview.** For demo UI checks (stage 2): run my own stack on spare ports with hubs blocked, as recorded in memory. Never open :5173 or :3010.

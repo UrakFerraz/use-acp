@@ -69,6 +69,11 @@ export interface AgentCall<S extends z.ZodObject = z.ZodObject> {
   /** The envelope handed on from the previous phase, rendered as {{previous_envelope}} */
   previous?: object | null;
   gates?: Gate[];
+  /**
+   * More `{{key}}` values for this call's prompts, such as `workflow` for a role that serves two
+   * ADWs. They never replace the standard ones (prompt, previous_envelope, ...).
+   */
+  vars?: Record<string, string>;
 }
 
 /**
@@ -86,6 +91,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
   const member = run.members.get(agent.name);
 
   const { system, user } = loadAgentPrompts(agent, {
+    ...call.vars,
     prompt: call.prompt,
     previous_envelope: call.previous ? JSON.stringify(call.previous, null, 2) : "(none)",
     context_handoff_dir: run.contextHandoffDir,

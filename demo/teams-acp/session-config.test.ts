@@ -124,6 +124,46 @@ describe("effortChange above high", () => {
   });
 });
 
+describe("modelChange for agents whose model ids carry the effort (agy)", () => {
+  const agyModels = (currentValue = "gemini-3.1-pro-low"): SessionConfigOption => ({
+    id: "model",
+    name: "Model",
+    category: "model",
+    type: "select",
+    currentValue,
+    options: [
+      { value: "gemini-3.1-pro-low", name: "Gemini 3.1 Pro (Low)" },
+      { value: "gemini-3.1-pro-high", name: "Gemini 3.1 Pro (High)" },
+      { value: "neon-1-low", name: "Neon 1 (Low)" },
+      { value: "neon-1-medium", name: "Neon 1 (Medium)" },
+      { value: "neon-1-high", name: "Neon 1 (High)" },
+    ],
+  });
+
+  it("picks the wanted effort's sibling of the model that matched", () => {
+    expect(modelChange([agyModels()], "neon", "high")).toEqual({
+      configId: "model",
+      value: "neon-1-high",
+    });
+    expect(modelChange([agyModels()], "neon", "medium")?.value).toBe("neon-1-medium");
+  });
+
+  it("asks for high when the wanted effort is above it", () => {
+    expect(modelChange([agyModels()], "neon", "xhigh")?.value).toBe("neon-1-high");
+  });
+
+  it("keeps the matched id when there is no sibling, or no effort was asked for", () => {
+    expect(modelChange([agyModels("x")], "gemini-3.1-pro", "medium")?.value).toBe(
+      "gemini-3.1-pro-low",
+    );
+    expect(modelChange([agyModels("x")], "neon")?.value).toBe("neon-1-low");
+  });
+
+  it("leaves model choice alone when the agent has a real effort option", () => {
+    expect(modelChange([agyModels("x"), effortOption()], "neon", "high")?.value).toBe("neon-1-low");
+  });
+});
+
 describe("currentValues", () => {
   it("reports what the member ended up on", () => {
     expect(currentValues([modelOption("claude-sonnet-4-5"), effortOption("medium")])).toEqual({

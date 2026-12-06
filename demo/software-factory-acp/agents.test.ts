@@ -67,6 +67,16 @@ describe("executeAgentCall", () => {
     expect(existsSync(join(dir, ".factory/sessions/abc12345/builder/prompts/user.md"))).toBe(true);
   });
 
+  it("adds a call's own prompt values without letting them replace the standard ones", async () => {
+    const builder = scriptedMember("builder", [ok()]);
+    const { run, recorder } = makeRun({ dir, git, members: { builder } });
+    await run.phase(buildPhase(), (ph) =>
+      ph.call({ output: GenericOutput, prompt: "the real ask", vars: { prompt: "an override" } }),
+    );
+    expect(recorder.prompts[0]?.user_prompt).toContain("the real ask");
+    expect(recorder.prompts[0]?.user_prompt).not.toContain("an override");
+  });
+
   it("records every send, JSON fixes included, for the chat session's observability", async () => {
     const builder = scriptedMember("builder", [
       reply("not json", { usage: { inputTokens: 5, outputTokens: 1, totalTokens: 6 } }),

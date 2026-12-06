@@ -113,6 +113,111 @@ export const VerifyOutput = output(
   }),
 );
 
+// ── Design-system ADWs (ds_component, ds_landing) ───────────────────────────────
+
+/** An existing component the planner considered, and why it was (or wasn't) enough. */
+const ReuseDecision = z.object({
+  /** the catalog slug (next/components/portinari/catalog.ts) */
+  component: z.string(),
+  used: z.boolean().default(false),
+  reason: z.string().default(""),
+});
+
+/** The plan for one design-system component: what it is, and what was checked before it. */
+export const ComponentPlanOutput = output(
+  "ComponentPlanOutput",
+  PlanOutput.schema.extend({
+    /** create: a new component · adopt: docs/Strapi/registry for one that exists */
+    mode: z.enum(["create", "adopt"]),
+    /** kebab-case, the catalog slug and file name */
+    component: z.string().min(1),
+    kind: z.enum(["section", "primitive"]),
+    /** every existing component considered, used or not */
+    reuse: z.array(ReuseDecision).default([]),
+    /** the files the builder will create or change */
+    files: z.array(z.string()).default([]),
+    /** the Strapi component uids it adds, e.g. portinari-sections.quote-band */
+    strapi_uids: z.array(z.string()).default([]),
+    /** the page QA opens, e.g. http://localhost:3000/design-system/<slug> */
+    qa_url: z.string().default(""),
+  }),
+);
+
+/** A component a landing page needs but the design system doesn't have yet. */
+export const MissingComponent = z.object({
+  name: z.string().min(1),
+  purpose: z.string().default(""),
+  /** where it would go: "after portinari-sections.hero" */
+  placement: z.string().default(""),
+  /** what the request or an attachment showed */
+  evidence: z.string().default(""),
+  suggested_props: z.string().default(""),
+  suggested_strapi_fields: z.string().default(""),
+  closest_existing: z.string().default(""),
+});
+
+/** The plan for one landing page, built only from sections that exist. */
+export const LandingPlanOutput = output(
+  "LandingPlanOutput",
+  PlanOutput.schema.extend({
+    /** kebab-case: the URL, the Strapi api id and the single type name */
+    slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug is kebab-case"),
+    title: z.string().min(1),
+    /** the page, in order: registered section uids only */
+    sections: z
+      .array(
+        z.object({
+          uid: z.string().min(1),
+          purpose: z.string().default(""),
+          content: z.string().default(""),
+        }),
+      )
+      .default([]),
+    missing_components: z.array(MissingComponent).default([]),
+  }),
+);
+
+/** What the content editor wrote into Strapi through its MCP server. */
+export const ContentOutput = output(
+  "ContentOutput",
+  EnvelopeBase.extend({
+    /** the single type's api id (the landing slug) */
+    single_type: z.string().default(""),
+    document_id: z.string().default(""),
+    /** must be "draft": the content step never publishes */
+    content_status: z.enum(["draft", "published"]),
+    sections_written: z.number().int().default(0),
+    /** media library files used or uploaded */
+    media: z.array(z.string()).default([]),
+  }),
+);
+
+/** A browser check of what was built. */
+export const QaOutput = output(
+  "QaOutput",
+  EnvelopeBase.extend({
+    passed: z.boolean().default(false),
+    checked_urls: z.array(z.string()).default([]),
+    problems: z
+      .array(
+        z.object({
+          where: z.string().default(""),
+          problem: z.string(),
+          severity: z.enum(["blocking", "minor"]).default("blocking"),
+        }),
+      )
+      .default([]),
+    /** screenshot files, under the run's context_handoff/qa/ */
+    screenshots: z.array(z.string()).default([]),
+  }),
+);
+
+/** The subject (and optional body) for committing a run's verified work. */
+export const CommitMessageOutput = output(
+  "CommitMessageOutput",
+  EnvelopeBase.extend({ commit_message: z.string().min(1) }),
+);
+
 export type Envelope = z.infer<typeof EnvelopeBase>;
 export type Plan = z.infer<typeof PlanOutput.schema>;
 export type Build = z.infer<typeof BuildOutput.schema>;
@@ -121,6 +226,12 @@ export type Review = z.infer<typeof ReviewOutput.schema>;
 export type Document = z.infer<typeof DocumentOutput.schema>;
 export type Changes = z.infer<typeof ChangesOutput.schema>;
 export type Verify = z.infer<typeof VerifyOutput.schema>;
+export type ComponentPlan = z.infer<typeof ComponentPlanOutput.schema>;
+export type LandingPlan = z.infer<typeof LandingPlanOutput.schema>;
+export type Missing = z.infer<typeof MissingComponent>;
+export type Content = z.infer<typeof ContentOutput.schema>;
+export type Qa = z.infer<typeof QaOutput.schema>;
+export type CommitMessage = z.infer<typeof CommitMessageOutput.schema>;
 
 /** Top-level field names of an output type, for the JSON-fix correction prompt. */
 export function fieldNames(type: OutputType): string[] {

@@ -42,7 +42,12 @@ describe("loadAgentPrompts", () => {
     CONFIG_PRESETS.map((preset) => preset.id),
   )("renders every agent's prompts in the %s config", (id) => {
     for (const agent of loadConfig(id).agents) {
-      const { system, user } = loadAgentPrompts(agent, vars);
+      // The values the design-system ADWs add for roles that serve both of them
+      const { system, user } = loadAgentPrompts(agent, {
+        ...vars,
+        workflow: "component",
+        urls: "- http://localhost:3000/design-system/quote",
+      });
       expect(system).toMatch(/^# /);
       expect(user).toContain("rename getUser");
       expect(user).toContain("/tmp/sessions/ab12cd34/context_handoff");

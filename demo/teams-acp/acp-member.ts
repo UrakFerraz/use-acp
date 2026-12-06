@@ -216,7 +216,7 @@ export class AcpMember {
     };
 
     try {
-      await apply(modelChange(options, model));
+      await apply(modelChange(options, model, effort));
       await apply(effortChange(options, effort));
       const now = currentValues(options);
       this.#running = now;

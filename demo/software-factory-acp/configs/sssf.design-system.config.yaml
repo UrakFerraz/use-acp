@@ -1,0 +1,96 @@
+# sssf.design-system.config.yaml — the roster for the design-system ADWs (ds_component, ds_landing).
+#
+# Written for launchpad's Portinari design system: the project rules live in the workspace's
+# .factory/playbooks/, the prompts here stay generic. Each role runs where the plan put it:
+#   ds_planner      Claude Opus, xhigh   reuse decisions and the plan
+#   ds_builder      Antigravity "neon", high (agy puts the effort in the model id)
+#   ds_reviewer     Claude Opus, high    after the fixed quality checks
+#   content_editor  Claude Opus, medium  Strapi content as a draft, through Strapi's MCP server
+#   ds_qa           Claude Opus, medium  the page in a headless browser (Playwright MCP)
+#   committer       OpenCode, its hub's default model: the commit message only
+#
+# The factory hub's environment needs LAUNCHPAD_STRAPI_TOKEN (a Strapi admin API token, full
+# access). LAUNCHPAD_STRAPI_URL defaults to http://localhost:1337.
+defaults:
+  coding_agent: claude
+  model: opus
+  thinking: medium
+  harness_engineering: [.factory/playbooks/]
+  tools: [read, bash, edit, write, grep, find, ls]
+  protected_files:
+    - .factory/
+    - .env
+    - .env.*
+    - strapi/.env
+    - strapi/.env.*
+    - next/.env
+    - next/.env.*
+  # Inside .factory/ so its .gitignore covers it; the playbooks and checks next to it stay protected
+  data_dir: .factory/runtime
+
+observability:
+  api: http://127.0.0.1:3010/api/factory/ingest
+  poll_ms: 500
+
+quality:
+  typecheck: [node, next/node_modules/typescript/bin/tsc, --noEmit, -p, next]
+  # Prettier on the files the run changed: the repo has older unformatted files
+  lint: [node, .factory/check-format.mjs]
+  # Schemas parse, uids resolve, and every section has its doc, demo, adapter and registry entry
+  test: [node, .factory/check-strapi-schemas.mjs]
+  timeout_seconds: 300
+  test_timeout_seconds: 120
+
+agents:
+  - name: ds_planner
+    model: opus
+    thinking: xhigh
+    color: "#d95926"
+    purpose: Plan a component or landing page from the request and its attachments, reusing the design system first.
+    writes: [specs/]
+
+  - name: ds_builder
+    coding_agent: agy
+    model: neon
+    thinking: high
+    color: "#3987e5"
+    purpose: Build the plan in the design system, with docs, Strapi components and registry entries.
+
+  - name: ds_reviewer
+    model: opus
+    thinking: high
+    color: "#c98500"
+    purpose: Confirm the work is what was asked for and follows the design system; change nothing.
+    writes: []
+
+  - name: content_editor
+    model: opus
+    thinking: medium
+    color: "#2f9e6e"
+    purpose: Write the landing page's content into Strapi as a draft, through Strapi's MCP server; never publish.
+    writes: []
+    mcp_servers:
+      - type: http
+        name: strapi
+        url: ${LAUNCHPAD_STRAPI_URL:-http://localhost:1337}/mcp
+        headers:
+          Authorization: Bearer ${LAUNCHPAD_STRAPI_TOKEN}
+
+  - name: ds_qa
+    model: opus
+    thinking: medium
+    color: "#9085e9"
+    purpose: Check the result in a real browser at three widths, against the plan and the attachments; change nothing.
+    writes: []
+    mcp_servers:
+      - name: playwright
+        command: npx
+        args: ["-y", "@playwright/mcp@0.0.86", "--headless", "--isolated", "--output-dir", ".factory/runtime/playwright"]
+
+  - name: committer
+    coding_agent: opencode
+    model: null
+    thinking: medium
+    color: "#d55181"
+    purpose: Write the commit message for verified work, in the repository's own style; the factory commits.
+    writes: []
