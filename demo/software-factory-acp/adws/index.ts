@@ -1,5 +1,6 @@
 import type { AdwId } from "../adw-catalog.ts";
 import { capture } from "../changes.ts";
+import { devServers } from "../dev-servers.ts";
 import { rev } from "../git.ts";
 import { runQuality, runTests } from "../quality.ts";
 import type { Run } from "../runner.ts";
@@ -7,6 +8,7 @@ import { build } from "./build.ts";
 import { buildReview } from "./build-review.ts";
 import { buildTest } from "./build-test.ts";
 import { document } from "./document.ts";
+import { dsComponent } from "./ds-component.ts";
 import { plan } from "./plan.ts";
 import { planBuild } from "./plan-build.ts";
 import { planBuildTest } from "./plan-build-test.ts";
@@ -33,6 +35,7 @@ export const ADW_FUNCTIONS: Record<AdwId, AdwFn> = {
   plan_build_test_quality: planBuildTestQuality,
   quality,
   simple_sdlc: simpleSdlc,
+  ds_component: dsComponent,
 };
 
 /** The real environment an ADW runs in: the workspace's own suite and git history. */
@@ -44,6 +47,7 @@ export function adwEnv(run: Run): AdwEnv {
       runQuality: () => runQuality(run.qualityContext()),
     },
     changes: { capture: (params) => capture(run.git, run.contextHandoffDir, params) },
+    site: devServers(run.workspace, run.git),
     git: {
       rev: async (ref) => {
         const sha = await rev(run.git, ref);

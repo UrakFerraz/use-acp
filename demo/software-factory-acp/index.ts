@@ -315,15 +315,24 @@ class FactoryAgent implements Agent {
 
     // Fail fast (upstream's agents.validate): nothing spawns against a half-valid config.
     const configId = parsed.config ?? session.record.configId;
+    const required = adwSpec.id === "prompt" ? [parsed.agent ?? "builder"] : adwSpec.requiredAgents;
     let cfg: SssfConfig;
     try {
       cfg = loadConfig(configId, session.workspace);
+      // An ADW written for its own roster runs on it when the chosen one can't staff it
+      const lacking = required.filter((name) => !cfg.agents.some((a) => a.name === name));
+      if (adwSpec.roster && lacking.length > 0 && cfg.id !== adwSpec.roster) {
+        cfg = loadConfig(adwSpec.roster, session.workspace);
+        await this.#say(
+          session,
+          `_${adwSpec.name} runs on the ${adwSpec.roster} roster: ${configId} has no ${lacking.join(", ")}._`,
+        );
+      }
     } catch (error) {
       const message = error instanceof ConfigError ? error.message : String(error);
       await this.#say(session, message);
       throw RequestError.invalidRequest(undefined, message);
     }
-    const required = adwSpec.id === "prompt" ? [parsed.agent ?? "builder"] : adwSpec.requiredAgents;
     const problems = validateConfig(cfg, required);
     if (problems.length > 0) {
       const shown = problems.slice(0, 3).map((p) => `- ${p}`);

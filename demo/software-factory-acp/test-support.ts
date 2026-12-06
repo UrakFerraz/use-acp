@@ -181,7 +181,7 @@ export function makeRun(opts: {
     tracer: recorder.tracer,
     observability: opts.observability,
     acpSessionId: opts.acpSessionId,
-    sessionDir: join(opts.dir, ".factory", "sessions", "abc12345"),
+    sessionDir: join(opts.dir, cfg.defaults.data_dir, "sessions", "abc12345"),
     engineer: "tester",
     signal: opts.signal,
     onActivity: opts.onActivity,

@@ -1,4 +1,5 @@
 import type { ChangeCapture, ChangeSet } from "../changes.ts";
+import type { DevServers } from "../dev-servers.ts";
 import type { QualityResult } from "../quality.ts";
 import type { Run } from "../runner.ts";
 
@@ -29,6 +30,8 @@ export interface AdwEnv {
     /** The full sha a ref resolves to */
     rev(ref: string): Promise<string>;
   };
+  /** The workspace's running dev servers: the design-system ADWs check their work in them */
+  site?: DevServers;
 }
 
 export interface AdwResult {

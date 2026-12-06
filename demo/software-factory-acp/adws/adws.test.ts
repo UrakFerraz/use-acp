@@ -135,8 +135,9 @@ function isOrderedSubsequence(actual: string[], planned: string[]): boolean {
   return true;
 }
 
+// The ADWs written for their own roster (ds_*) have their own suites, with their own agents
 describe.each(
-  ADWS.map((adw) => [adw.id, adw] as const),
+  ADWS.filter((adw) => !adw.roster).map((adw) => [adw.id, adw] as const),
 )("%s conforms to its catalog plan", (id, adw) => {
   const plannedNames = adw.plannedPhases.map((p) => p.name);
 

@@ -1,8 +1,9 @@
 import type { AvailableCommand, SessionConfigOption } from "@agentclientprotocol/sdk";
 
 /**
- * Pure catalog of the twelve AI Developer Workflows (ADWs) of super-simple-software-factory's
- * `example` branch. This module has zero node-runtime imports so it can be imported from the
+ * Pure catalog of the AI Developer Workflows (ADWs): the twelve of super-simple-software-factory's
+ * `example` branch, plus the design-system ADWs written for launchpad (ds_*). This module has
+ * zero node-runtime imports so it can be imported from the
  * browser demo bundle too, for the ADW picker and the waterfall's "still to come" rows.
  */
 export type AdwId =
@@ -17,7 +18,8 @@ export type AdwId =
   | "plan_build_test"
   | "plan_build_test_quality"
   | "quality"
-  | "simple_sdlc";
+  | "simple_sdlc"
+  | "ds_component";
 
 /** An agent name from the config's roster (planner, builder, scout, reviewer, documenter, ...) */
 export type AgentName = string;
@@ -50,6 +52,12 @@ export interface AdwSpec {
   requiredAgents: AgentName[];
   /** Phase names in the order they can run: the worst case, with optional phases marked */
   plannedPhases: PlannedPhase[];
+  /**
+   * The roster this ADW is written for. A run whose chosen roster lacks the ADW's agents runs on
+   * this one instead (and says so), so a kanban card or a session left on the default roster
+   * still works.
+   */
+  roster?: string;
 }
 
 const request: PlannedPhase = { name: "request", kind: "engineer", owner: ENGINEER_OWNER };
@@ -67,7 +75,12 @@ const code = (name: string, owner: string, extra: Partial<PlannedPhase> = {}) =>
 });
 
 /** test_1 / fix_1 / test_2 / ... : every fix is optional, every later test certain after a fix. */
-function testFixLoop(loops: number, test: string, lastFix: boolean): PlannedPhase[] {
+function testFixLoop(
+  loops: number,
+  test: string,
+  lastFix: boolean,
+  builder: AgentName = "builder",
+): PlannedPhase[] {
   const phases: PlannedPhase[] = [];
   for (let i = 1; i <= loops; i++) {
     phases.push(
@@ -77,23 +90,27 @@ function testFixLoop(loops: number, test: string, lastFix: boolean): PlannedPhas
         i === 1 ? {} : { optional: true, certainAfter: `fix_${i - 1}` },
       ),
     );
-    if (i < loops || lastFix) phases.push(agent(`fix_${i}`, "builder", { optional: true }));
+    if (i < loops || lastFix) phases.push(agent(`fix_${i}`, builder, { optional: true }));
   }
   return phases;
 }
 
 /** review_1 / revise_1 / review_2 / ... : the last review is never followed by a revision. */
-function reviewLoop(loops: number): PlannedPhase[] {
+function reviewLoop(
+  loops: number,
+  reviewer: AgentName = "reviewer",
+  builder: AgentName = "builder",
+): PlannedPhase[] {
   const phases: PlannedPhase[] = [];
   for (let i = 1; i <= loops; i++) {
     phases.push(
       agent(
         `review_${i}`,
-        "reviewer",
+        reviewer,
         i === 1 ? {} : { optional: true, certainAfter: `revise_${i - 1}` },
       ),
     );
-    if (i < loops) phases.push(agent(`revise_${i}`, "builder", { optional: true }));
+    if (i < loops) phases.push(agent(`revise_${i}`, builder, { optional: true }));
   }
   return phases;
 }
@@ -102,6 +119,10 @@ function reviewLoop(loops: number): PlannedPhase[] {
 export const MAX_FIX_LOOPS = 3;
 export const BUILD_REVIEW_MAX_REVISIONS = 3;
 export const SDLC_MAX_REVISIONS = 2;
+/** Design-system ADWs: review rounds, and browser checks (one fix between them) */
+export const DS_MAX_REVIEWS = 2;
+export const DS_MAX_QA = 2;
+export const DESIGN_SYSTEM_ROSTER = "design-system";
 
 export const ADWS: [AdwSpec, ...AdwSpec[]] = [
   {
@@ -232,6 +253,30 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       code("changes", GIT_OWNER),
       agent("document", "documenter"),
       code("commit_docs", GIT_OWNER),
+    ],
+  },
+  {
+    id: "ds_component",
+    script: "adw_ds_component",
+    name: "Design-system component",
+    description:
+      "Create (or adopt) one design-system component from a prompt and its attachments: reuse first, docs and demo, its Strapi component, checks, review, a browser check, one commit.",
+    requiredAgents: ["ds_planner", "ds_builder", "ds_reviewer", "ds_qa", "committer"],
+    roster: DESIGN_SYSTEM_ROSTER,
+    plannedPhases: [
+      request,
+      code("preflight", QUALITY_OWNER),
+      agent("plan", "ds_planner"),
+      agent("build", "ds_builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),
+      ...reviewLoop(DS_MAX_REVIEWS, "ds_reviewer", "ds_builder"),
+      code("reverify", QUALITY_OWNER, { optional: true }),
+      agent("qa_1", "ds_qa"),
+      agent("fix_qa", "ds_builder", { optional: true }),
+      code("verify_qa", QUALITY_OWNER, { optional: true, certainAfter: "fix_qa" }),
+      agent("qa_2", "ds_qa", { optional: true, certainAfter: "fix_qa" }),
+      agent("commit_message", "committer"),
+      code("commit", GIT_OWNER),
     ],
   },
 ];

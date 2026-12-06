@@ -191,6 +191,17 @@ Differences from the design above, which stages 4 and 7 follow:
 - **Gates** in `design-system-gates.ts`: `reuseConsidered`, `componentDocumented(slug)`, `sectionsRegistered`, `missingDocumented(slug, missing)`, `draftOnly`, `qaConsistent`.
 - **For stage 7.** Strapi rewrites `strapi/types/generated/*.d.ts` when it reloads after the builder adds a single type. If that lands during a read-only role's phase, the permission check would see it as that role's write and roll it back. `strapi_ready` must wait for the reload (and the regenerated types) before the next agent starts, and the commit must include those files.
 
+## Stage 5: what was built
+
+- **`ds_component`** (`adws/ds-component.ts`): request → preflight → plan → build → verify/fix ×3 → review/revise ×2 → reverify (after a revision) → qa_1 → fix_qa → verify_qa → qa_2 → commit_message → commit.
+  - Only work that passed the checks, the review and the browser check is committed, once, under the committer's message. Anything else ends not accepted, with the work left uncommitted.
+  - The plan is gated by `reuseConsidered`; every builder turn by `componentDocumented(<slug>)`, so a missing doc, demo or catalog entry goes back to the builder in the same phase.
+  - QA opens `<next>/design-system/<slug>`.
+- **An ADW can name its roster** (`AdwSpec.roster`). When the chosen roster lacks the ADW's agents, the run uses that roster and says so in the chat. This is what lets a kanban card (which always sends `--config`) or a session on the default roster run `ds_component`.
+- **Dev servers** (`dev-servers.ts`, `env.site`). Preflight stops the run before any agent when the site (`LAUNCHPAD_NEXT_URL`, default `:3000`) doesn't answer; Strapi isn't required for a component. Before every check run, `settle()` waits for `strapi/types/generated/` to stop changing (and Strapi to answer). The files it regenerated become the run's own and are committed with the work, except those that were already dirty before the run.
+- The committer is given exactly the files the commit will hold.
+- Kanban: `ds_component` is in `KANBAN_ADW_IDS`, and the chooser has a rule for it.
+
 ## Verification
 - **Unit and integration.** Scripted-member runs in `adws.test.ts` for every path, using `test-support.ts` (`makeRun`, `scriptedMember`, `initRepo`). Also config, gate, catalog and contract tests, a test that `AcpMember` defaults to no MCP servers, and an attachment test.
 - **Safe preview.** For demo UI checks (stage 2): run my own stack on spare ports with hubs blocked, as recorded in memory. Never open :5173 or :3010.

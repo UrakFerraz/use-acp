@@ -11,7 +11,7 @@ import {
 } from "./adw-catalog.ts";
 
 describe("ADWS", () => {
-  it("has upstream's twelve ADWs with unique ids and scripts", () => {
+  it("has upstream's twelve ADWs, then the design-system ones, with unique ids and scripts", () => {
     expect(ADWS.map((a) => a.id)).toEqual([
       "prompt",
       "scout",
@@ -25,8 +25,9 @@ describe("ADWS", () => {
       "plan_build_test_quality",
       "quality",
       "simple_sdlc",
+      "ds_component",
     ]);
-    expect(new Set(ADWS.map((a) => a.script)).size).toBe(12);
+    expect(new Set(ADWS.map((a) => a.script)).size).toBe(ADWS.length);
     for (const adw of ADWS) expect(adw.script).toBe(`adw_${adw.id}`);
   });
 

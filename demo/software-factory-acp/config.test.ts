@@ -37,10 +37,18 @@ describe("built-in presets", () => {
   // The design-system roster staffs its own ADWs only (ds_component, ds_landing)
   const GENERAL_PRESETS = CONFIG_PRESETS.map((p) => p.id).filter((id) => id !== "design-system");
 
-  it.each(GENERAL_PRESETS)("%s is valid for every ADW", (id) => {
+  it.each(GENERAL_PRESETS)("%s is valid for every ADW not bound to its own roster", (id) => {
     const cfg = loadConfig(id);
-    for (const adw of ADWS) {
+    for (const adw of ADWS.filter((a) => !a.roster)) {
       expect(validateConfig(cfg, adw.requiredAgents)).toEqual([]);
+    }
+  });
+
+  it("every ADW bound to a roster is staffed by it", () => {
+    const env = { ...process.env, LAUNCHPAD_STRAPI_TOKEN: "token" };
+    for (const adw of ADWS.filter((a) => a.roster)) {
+      const cfg = loadConfig(adw.roster as string);
+      expect(validateConfig(cfg, adw.requiredAgents, env), adw.id).toEqual([]);
     }
   });
 
