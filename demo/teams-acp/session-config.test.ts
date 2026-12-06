@@ -152,8 +152,23 @@ describe("modelChange for agents whose model ids carry the effort (agy)", () => 
     expect(modelChange([agyModels()], "Neon 1 (High)", "high")?.value).toBe("neon-1-high");
   });
 
-  it("asks for high when the wanted effort is above it", () => {
+  it("steps down to the highest level the model has", () => {
     expect(modelChange([agyModels()], "neon", "xhigh")?.value).toBe("neon-1-high");
+    expect(modelChange([agyModels()], "neon", "max")?.value).toBe("neon-1-high");
+  });
+
+  it("picks xhigh where the model offers it, and keeps the exact xhigh name", () => {
+    const withXhigh = agyModels();
+    if (withXhigh.type === "select") {
+      withXhigh.options = [
+        ...withXhigh.options,
+        { value: "neon-1-xhigh", name: "Neon 1 (XHigh)" },
+      ] as typeof withXhigh.options;
+    }
+    expect(modelChange([withXhigh], "neon", "xhigh")?.value).toBe("neon-1-xhigh");
+    expect(modelChange([withXhigh], "neon", "max")?.value).toBe("neon-1-xhigh");
+    expect(modelChange([withXhigh], "Neon 1 (XHigh)", "xhigh")?.value).toBe("neon-1-xhigh");
+    expect(modelChange([withXhigh], "Neon 1 (High)", "high")?.value).toBe("neon-1-high");
   });
 
   it("keeps the matched id when there is no sibling, or no effort was asked for", () => {
