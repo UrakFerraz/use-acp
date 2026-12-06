@@ -9,6 +9,6 @@ Fill a landing page's Strapi single type with its content, as a **draft**, throu
 - Your only way into Strapi is the `strapi` MCP server. Never edit files, never call Strapi's REST API with curl, never touch the database.
 - Read `.factory/playbooks/landing.md` ("Content (draft only)") and `<context_handoff_dir>/plan.md`: the plan says which sections go on the page, in which order, with which copy and images.
 - Write with `write_<slug>` (it saves the draft). **Never call `publish_<slug>`.** If an entry turns out published, call `unpublish_<slug>` and say so in your summary.
-- Images: use files already in the media library when they fit (search them through the MCP upload tools); upload one only when the plan needs it and the request supplied it.
+- Images: only files already in the media library (`media_list_assets`); the MCP server cannot upload. The playbook says which images are there. Never substitute an unrelated image for a missing one: report it in `notes_for_next_agent`.
 - Copy is the plan's, in the request's language. Do not invent claims, prices or dates the request did not give; leave an optional field empty instead.
 - After writing, read the draft back with `get_<slug>` (status `draft`) and check that every section is there, in order, with its required fields.

@@ -226,6 +226,13 @@ Failed at `revise_1` after 41 minutes; nothing committed. The work it built pass
   3. **Stash the failed run's files in launchpad** and record the hash: `strapi/src/api/mater/`, `next/app/(portinari)/mater/`, `specs/163204d1_mater.md`, the `next/lib/portinari/routes.ts` hunk and `strapi/types/generated/contentTypes.d.ts`. Leave the user's own files: `AGENTS.md`, `next.config.mjs`, `proxy.ts`, `scripts/dev.mts`, `.nvmrc`, and `strapi/1. Adopt…TXT`.
   4. **Rerun** with `demo/.ds-run4.tmp.ts`, which holds the landing prompt, using `setsid nohup`.
 
+### Stage 8: the fix (done)
+
+- **Launchpad `e5f4d93`.** `grantFactoryTokenLandingAccess` runs at boot, next to the public grant. It gives the token named `STRAPI_FACTORY_TOKEN_NAME` (default `FACTORY`) read, create and update on every landing, with the fields from `getNestedFields`, plus `plugin::upload.read` and `plugin::upload.assets.create`/`.update`. It grants no publish.
+- **Uploads.** Strapi's MCP has no upload tool; its `media_*` tools only list, edit, move and delete. The 33 images in `next/public/portinari/img/` were uploaded once through REST `/api/upload`, captioned `portinari/<folder>`. The playbook and the content editor's prompt now say to use library images only and to report a missing one, never substitute it.
+- **The token.** The roster now reads `LAUNCHPAD_STRAPI_ADMIN_TOKEN`, the admin token, from use-acp's `.env.local`, which the hub loads through `--env-file-if-exists`, so it survives a reboot. `LAUNCHPAD_STRAPI_TOKEN` stays the content-API token.
+- **The failed run's files** are in launchpad's stash. The hash is in `~/.cache/use-acp/dropped-stashes.txt`.
+
 ## Stage 7: what was built
 
 - **The `ds_landing` ADW** (`adws/ds-landing.ts`) runs these phases:
