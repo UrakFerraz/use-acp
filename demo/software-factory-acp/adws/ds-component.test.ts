@@ -8,9 +8,10 @@ import { CATALOG_DEMOS } from "../design-system-gates.ts";
 import type { DevServers } from "../dev-servers.ts";
 import { BlockedError } from "../errors.ts";
 import type { NodeGit } from "../git.ts";
+import type { MemberLike } from "../member-pool.ts";
 import type { QualityResult } from "../quality.ts";
-import type { Run } from "../runner.ts";
-import { envelopeText, initRepo, makeRun, scriptedMember } from "../test-support.ts";
+import { CancelledError, type Run } from "../runner.ts";
+import { envelopeText, initRepo, makeRun, reply, scriptedMember } from "../test-support.ts";
 import { dsComponent } from "./ds-component.ts";
 import type { AdwEnv } from "./types.ts";
 
@@ -151,6 +152,7 @@ async function runScenario(
     site?: DevServers;
     plannerReplies?: (run: () => Run) => ReturnType<typeof planner>[];
     builderReplies?: ReturnType<typeof builder>[];
+    committer?: MemberLike & { asked: string[] };
   } = {},
 ) {
   let review = 0;
@@ -185,9 +187,11 @@ async function runScenario(
               },
         ),
     ]),
-    committer: scriptedMember("committer", [
-      envelopeText({ status: "success", commit_message: "feat(portinari): add the quote band" }),
-    ]),
+    committer:
+      opts.committer ??
+      scriptedMember("committer", [
+        envelopeText({ status: "success", commit_message: "feat(portinari): add the quote band" }),
+      ]),
   };
   const { run, recorder } = makeRun({ dir, git, members, adw: "ds_component", config: CONFIG });
   theRun = run;
@@ -389,6 +393,42 @@ describe("ds_component paths", () => {
       "next/components/portinari/sections/quote-band.tsx",
       "specs/abc12345_quote-band.md",
     ]);
+  });
+
+  it("commits under the run's own message when the committer fails", async () => {
+    const committer = {
+      ...scriptedMember("committer", []),
+      ask: async () => {
+        throw new Error("Service temporarily unavailable due to resource pressure");
+      },
+    };
+    const { result, recorder } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      committer,
+    });
+    expect(result?.accepted).toBe(true);
+    const { subject, files } = await lastCommit();
+    expect(subject).toMatch(/^sssf\(abc12345\): create quote-band: /);
+    expect(files).toContain("next/components/portinari/sections/quote-band.tsx");
+    const phase = [...recorder.phases.values()].find((p) => p.name === "commit_message");
+    expect(phase?.status).toBe("success");
+  });
+
+  it("commits under the run's own message when the committer never sends valid JSON", async () => {
+    const committer = scriptedMember("committer", ["here is your commit message: fix stuff"]);
+    const { result } = await runScenario(SCENARIOS["all green"] as Scenario, { committer });
+    expect(result?.accepted).toBe(true);
+    expect((await lastCommit()).subject).toMatch(/^sssf\(abc12345\): /);
+  });
+
+  it("a cancelled committer still ends the run, with nothing committed", async () => {
+    const before = (await git.run(["rev-parse", "HEAD"])).stdout.trim();
+    const committer = scriptedMember("committer", [reply("", { stopReason: "cancelled" })]);
+    const { result, error } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      committer,
+    });
+    expect(result).toBeUndefined();
+    expect(error).toBeInstanceOf(CancelledError);
+    expect((await git.run(["rev-parse", "HEAD"])).stdout.trim()).toBe(before);
   });
 
   it("commits the types Strapi regenerated, but never ones that were dirty before the run", async () => {

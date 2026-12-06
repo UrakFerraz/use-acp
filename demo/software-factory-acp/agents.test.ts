@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GateFailure, JSON_FIX_ATTEMPTS } from "./agents.ts";
 import { BuildOutput, GenericOutput, PlanOutput } from "./data-types.ts";
-import { BlockedError } from "./errors.ts";
+import { AgentTimeoutError, BlockedError } from "./errors.ts";
 import { artifactsExist, diffMatchesClaims } from "./gates.ts";
 import type { NodeGit } from "./git.ts";
 import { PermissionBreach } from "./permissions.ts";
@@ -347,6 +347,53 @@ describe("executeAgentCall", () => {
     await expect(
       run.phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p" })),
     ).rejects.toBeInstanceOf(CancelledError);
+  });
+
+  it("a send that outlives timeoutMs cancels the member and throws AgentTimeoutError", async () => {
+    let cancelled = 0;
+    let release: (() => void) | undefined;
+    const builder = {
+      ...scriptedMember("builder", []),
+      // A turn that only ends when it is cancelled, like a hung agent
+      ask: () =>
+        new Promise<ReturnType<typeof reply>>((resolve) => {
+          release = () => resolve(reply("", { stopReason: "cancelled" }));
+        }),
+      cancel: async () => {
+        cancelled++;
+        release?.();
+      },
+    };
+    const { run } = makeRun({ dir, git, members: { builder } });
+    const error = await run
+      .phase(buildPhase(), (ph) => ph.call({ output: GenericOutput, prompt: "p", timeoutMs: 50 }))
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AgentTimeoutError);
+    expect((error as Error).message).toBe("builder didn't answer within 50ms");
+    expect(cancelled).toBe(1);
+  });
+
+  it("a timeout on a member that never started is a timeout, not a blocked bridge", async () => {
+    const builder = {
+      ...scriptedMember("builder", []),
+      started: false,
+      ask: () => new Promise<never>(() => {}),
+    };
+    const { run } = makeRun({ dir, git, members: { builder } });
+    await expect(
+      run.phase(buildPhase(), (ph) =>
+        ph.call({ output: GenericOutput, prompt: "p", timeoutMs: 20 }),
+      ),
+    ).rejects.toBeInstanceOf(AgentTimeoutError);
+  });
+
+  it("an answer within timeoutMs is used as usual", async () => {
+    const builder = scriptedMember("builder", [ok()]);
+    const { run } = makeRun({ dir, git, members: { builder } });
+    const envelope = await run.phase(buildPhase(), (ph) =>
+      ph.call({ output: GenericOutput, prompt: "p", timeoutMs: 5000 }),
+    );
+    expect(envelope.summary).toBe("did it");
   });
 
   it("an agent whose bridge never answered blocks the stage: the user has to act", async () => {

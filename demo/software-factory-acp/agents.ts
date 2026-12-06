@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { formatAttachments } from "./attachments.ts";
 import { resolveAgent, wsUrlFor } from "./config.ts";
 import { fieldNames, type OutputType, UsageBreakdown } from "./data-types.ts";
-import { BlockedError } from "./errors.ts";
+import { AgentTimeoutError, BlockedError } from "./errors.ts";
 import type { Gate } from "./gates.ts";
 import { parseEnvelope } from "./json-extract.ts";
 import { enforce, PermissionBreach, snapshot } from "./permissions.ts";
@@ -74,6 +74,40 @@ export interface AgentCall<S extends z.ZodObject = z.ZodObject> {
    * ADWs. They never replace the standard ones (prompt, previous_envelope, ...).
    */
   vars?: Record<string, string>;
+  /**
+   * How long each send may wait for the agent's answer. When it runs out the member is asked to
+   * cancel and the call throws AgentTimeoutError, which a caller with a fallback can catch.
+   */
+  timeoutMs?: number;
+}
+
+/** `pending`, unless it takes longer than `ms`: then the member is cancelled and the call fails. */
+async function within<T>(
+  pending: Promise<T>,
+  ms: number | undefined,
+  member: { cancel(): Promise<void> },
+  who: string,
+): Promise<T> {
+  if (!ms) return pending;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const took = ms < 1000 ? `${ms}ms` : `${Math.round(ms / 1000)}s`;
+      reject(new AgentTimeoutError(`${who} didn't answer within ${took}`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([pending, expired]);
+  } catch (error) {
+    if (error instanceof AgentTimeoutError) {
+      // The abandoned turn ends as "cancelled" (or fails); nobody waits for it any more
+      pending.catch(() => {});
+      await member.cancel().catch(() => {});
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -135,8 +169,14 @@ export async function executeAgentCall<S extends z.ZodObject>(
     const neverConnected = !member.started;
     let reply: Awaited<ReturnType<typeof member.ask>>;
     try {
-      reply = await member.ask(first ? firstMessage(system, user) : text);
+      reply = await within(
+        member.ask(first ? firstMessage(system, user) : text),
+        call.timeoutMs,
+        member,
+        agent.name,
+      );
     } catch (error) {
+      if (error instanceof AgentTimeoutError) throw error;
       // A member that never got a session up means its bridge isn't there: the user has to
       // start it, and no retry here will change that.
       if (neverConnected && !run.signal?.aborted) {
