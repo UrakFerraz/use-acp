@@ -19,15 +19,29 @@ export interface DevServers {
   strapi: string;
   /** Whether the URL answers at all (any HTTP status) */
   reachable(url: string): Promise<boolean>;
+  /**
+   * Waits for the URL to answer. A dev server compiles a route on its first request, which can
+   * take far longer than a request should: "slow" means something listens but never answered in
+   * time, "down" that nothing listens at all.
+   */
+  waitFor(url: string): Promise<Probe>;
   /** Waits until the dev servers have picked up the latest changes; the generated files dirty now */
   settle(): Promise<string[]>;
 }
 
 export const GENERATED_TYPES_DIR = "strapi/types/generated";
 
+export type Probe = "answers" | "down" | "slow";
+
 export interface DevServerOptions {
   next?: string;
   strapi?: string;
+  /** waitFor: how long a listening server gets to answer, all attempts together */
+  answerMs?: number;
+  /** waitFor: how long a refused connection is retried, for a server still starting */
+  startMs?: number;
+  /** waitFor: one attempt's limit */
+  attemptMs?: number;
   /** How long the generated files must stay unchanged */
   quietMs?: number;
   /** Give up waiting after this long, and go on */
@@ -36,11 +50,35 @@ export interface DevServerOptions {
 }
 
 export async function reachable(url: string, timeoutMs = 5000): Promise<boolean> {
+  return (await probe(url, timeoutMs)) === "answers";
+}
+
+/** One request: it answered (any status), timed out ("slow"), or could not connect ("down"). */
+export async function probe(url: string, timeoutMs: number): Promise<Probe> {
   try {
     await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" });
-    return true;
-  } catch {
-    return false;
+    return "answers";
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "";
+    return name === "TimeoutError" || name === "AbortError" ? "slow" : "down";
+  }
+}
+
+/** Retries `url` until it answers: a refusal for up to `startMs`, a slow server up to `answerMs`. */
+export async function waitFor(
+  url: string,
+  opts: { answerMs: number; startMs: number; attemptMs: number },
+): Promise<Probe> {
+  const started = Date.now();
+  let listening = false;
+  for (;;) {
+    const left = started + opts.answerMs - Date.now();
+    if (left <= 0) return listening ? "slow" : "down";
+    const result = await probe(url, Math.min(opts.attemptMs, left));
+    if (result === "answers") return "answers";
+    if (result === "slow") listening = true;
+    else if (!listening && Date.now() - started >= opts.startMs) return "down";
+    else await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
 
@@ -91,6 +129,11 @@ export function devServers(
   const quietMs = options.quietMs ?? 3000;
   const timeoutMs = options.timeoutMs ?? 120_000;
   const pollMs = options.pollMs ?? 500;
+  const waits = {
+    answerMs: options.answerMs ?? 90_000,
+    startMs: options.startMs ?? 15_000,
+    attemptMs: options.attemptMs ?? 20_000,
+  };
   const generated = join(workspace, GENERATED_TYPES_DIR);
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -98,6 +141,7 @@ export function devServers(
     next,
     strapi,
     reachable: (url) => reachable(url),
+    waitFor: (url) => waitFor(url, waits),
     async settle() {
       const deadline = Date.now() + timeoutMs;
       // Strapi reloads a moment after a write: give it that moment before judging it quiet
