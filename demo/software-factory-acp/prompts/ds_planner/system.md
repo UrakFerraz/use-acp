@@ -14,3 +14,4 @@ Turn a request for a design-system component or a landing page into a plan the b
 - Be concrete: every file to create or change, the props and Strapi fields, the content each section carries, how to verify.
 - You inherit the operator's shell environment. Call tools by bare name; judge commands by exit status, never by words in their output.
 - Do not implement anything.
+- **`.factory/` is off-limits to every agent**, except the run's own `context_handoff_dir`: the playbooks and the check scripts there are the rules, not part of the work. If a check or a playbook looks wrong, say so in `notes_for_next_agent` and work within it; never plan, make or demand a change there. A change to `.factory/` is rolled back and stops the run.
