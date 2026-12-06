@@ -1,0 +1,180 @@
+# Design-system ADWs for launchpad: staged plan
+
+## Context
+
+The Software Factory (`demo/software-factory-acp`) should drive two new ADWs inside `/home/urak/dev/launchpad`:
+
+1. **`ds_component`**: you send a prompt, with or without attachments, asking for a component. The ADW builds the React component in the Portinari design system, following the styleguide. It writes the component's docs, a reusable Strapi component and a Strapi dynamic-zone block for it, and registers the block so pages can render it.
+2. **`ds_landing`**: you send a prompt, screenshots or references. The ADW plans a landing page made only of components that already exist. It creates a new Strapi **single type** whose sections are a `dynamic_zone`, and a Next route that reads that single type. A content agent fills the single type as a **draft** through Strapi's MCP server. QA checks the draft preview in a real browser.
+
+Rule for both: **reuse existing components first**. A new component always ships with its docs.
+
+### What exploration found
+
+**Launchpad**
+- The styleguide is Portinari. The `DESIGN/` folder (tokens.css, styleguide.html, components.html, PLANO.md) was ported to `next/components/portinari/*` with its own Tailwind config (`next/tailwind.portinari.config.ts`) and styles in `next/styles/portinari/*.css`.
+- The only Portinari page is `app/(portinari)/lancamentos`. It reads local JSON, not Strapi.
+- There are no component docs, no styleguide route in Next and no tests.
+- The older LaunchPad dynamic-zone pattern is still there:
+  - Strapi side: the `dynamic-zone.*` components, the page `schema.json` and `page-populate.ts`.
+  - Next side: the `componentMapping` in `components/dynamic-zone/manager.tsx`.
+- Strapi is 5.58. Its built-in MCP server (`@strapi/core` `services/mcp`) is **off by default** (`server.mcp.enabled`).
+  - It serves `/mcp`, authenticated with a Bearer admin API token.
+  - It derives tools per content type: `get_/write_/publish_/discard_<slug>_draft` for single types, plus upload tools.
+  - It cannot create schemas, so schemas are written as files. That's how the repo keeps them in git anyway.
+- Next calls Strapi with no token, so a new single type needs the public role's `find` permission.
+- Draft preview goes through `next/app/api/preview/route.ts` (`PREVIEW_SECRET`, `status=draft`).
+
+**Factory**
+- An ADW is defined in four places:
+  - an entry in `adw-catalog.ts`
+  - `adws/<id>.ts`, registered in `adws/index.ts`
+  - `KANBAN_ADW_IDS` in `backend/src/kanban/contract.ts`
+  - the chooser `RULES` in `demo/kanban-worker/chooser.ts`
+- Engine, model and effort are set per **role** in a roster YAML, not per phase.
+- Gaps to close first:
+  - `AcpMember.newSession` always sends `mcpServers: []` (`demo/teams-acp/acp-member.ts:172`).
+  - `thinkingToEffort` (`config.ts:255`) collapses `xhigh` and `max` into `high`.
+  - The factory declares `image: false` and keeps only the text of a prompt.
+  - agy ignores MCP servers and takes its effort as part of the model id.
+
+### Decisions (from you)
+- **Landing, missing component**: the run stops after planning. The factory creates one `ds_component` kanban card per missing component, in **Backlog**, and the run ends without being accepted.
+- **Strapi content**: a separate `content_editor` role on Claude Opus, medium effort, with only the Strapi MCP server. It writes the draft and never publishes.
+- **Tests**: fixed commands run lint, `tsc --noEmit` and a JSON check of the schemas. Then the Opus-high reviewer checks the work. No new test setup in launchpad.
+- **Launchpad git**: work happens on a local branch `feat/factory-design-system`. Nothing is pushed; its only remote is upstream strapi/launchpad.
+- **Landing structure**: one new single type per landing page, as you asked.
+
+### Model matrix (roster `sssf.design-system.config.yaml`)
+
+| Role | Engine / model | Thinking | MCP | Phases |
+|---|---|---|---|---|
+| `ds_planner` | claude / opus | **xhigh** | none | plan |
+| `ds_builder` | agy / neon, high variant (exact id read from `agy models` in stage 4) | (in the model id) | none | build, fix, revise |
+| `ds_reviewer` | claude / opus | high | none | review (after the fixed `verify_*` commands) |
+| `content_editor` | claude / opus | medium | strapi (http) | content (landing only) |
+| `ds_qa` | claude / opus | medium | playwright (stdio, headless) | qa |
+| `committer` | opencode / hub default (omniroute) | default | none | commit_message, then the factory's fixed `commit` step |
+
+## Stages
+
+Two branches: use-acp `feat/design-system-adws` (from `feat/process-guardian`) and launchpad `feat/factory-design-system`.
+
+The plan is saved as `demo/DESIGN-SYSTEM-ADWS-PLAN.md` in use-acp.
+
+| # | Repo | Stage | Touches | Visible effect | Checkpoint |
+|---|---|---|---|---|---|
+| 1 | use-acp | MCP servers per role + real xhigh | `software-factory-acp/config.ts`, `member-pool.ts`, `teams-acp/acp-member.ts`, `teams-acp/session-config.ts`, tests | A roster role can declare `mcp_servers`. Claude receives `xhigh`. | unit tests: config parses `mcp_servers` and expands `${ENV}`; AcpMember passes them to `newSession`; the default stays `[]` (teams, kanban and Newio unchanged); effort fallback xhigh→high |
+| 2 | use-acp | Attachments | `software-factory-acp/index.ts`, `prompts.ts`, demo prompt input + `acp-demo.tsx` | You can paste or drop images in chat for the factory. They are saved to `.factory/sessions/<run>/attachments/` and listed in the request as `{{attachments}}`. | test: image blocks become files and paths; a text-only prompt is unchanged |
+| 3 | launchpad | Foundation | `strapi/config/server.ts` (mcp.enabled), `strapi/src/components/{portinari,portinari-sections}/`, `next/components/portinari/sections/` (registry + `SectionZone`), component docs + `app/(portinari)/design-system/` catalog route, `.factory/playbooks/*.md`, `.env.example` entries | Strapi `/mcp` answers. `/design-system` lists components with their docs and demos. An empty zone renders. | `yarn lint`, `tsc --noEmit` in next; Strapi starts; `curl -H "Authorization: Bearer …" :1337/mcp` lists tools |
+| 4 | use-acp | Roles, prompts, outputs, gates | `configs/sssf.design-system.config.yaml` (+ `CONFIG_PRESETS`), `prompts/{ds_planner,ds_builder,ds_reviewer,content_editor,ds_qa,committer}/`, `data-types.ts`, `gates.ts`, tests | The new preset appears in the sidebar roster picker. | `config.test` (preset list), gate tests, `pnpm test/typecheck/lint:ci` |
+| 5 | use-acp | ADW `ds_component` | `adw-catalog.ts`, `adws/ds-component.ts`, `adws/index.ts`, `backend/src/kanban/contract.ts`, `kanban-worker/chooser.ts`, `adws.test.ts` | The ADW appears in the picker and the kanban sheet. | scripted runs: green path, red verify then fix, review rejects then revise, QA fails then fix; catalog and contract tests |
+| 6 | both | First real component run + backfill | launchpad only (made by the factory) | One new component and one existing section adopted (e.g. `cta-band`), each with docs, a Strapi component and a registry entry | you check `/design-system`, the Strapi admin and the commits. Then the remaining Portinari sections go in as kanban cards (adopt mode). |
+| 7 | use-acp | ADW `ds_landing` | `adw-catalog.ts`, `adws/ds-landing.ts`, a kanban-card helper (calls `POST /api/kanban/cards`), the same contract and chooser files, tests | The ADW appears in the picker. | scripted runs: missing component → cards in Backlog, run not accepted; green path; QA fails then fix |
+| 8 | both | First real landing run | launchpad (made by the factory) | A landing built from a prompt and a screenshot, stored in Strapi as a draft and shown through `/api/preview` | you open the preview; draft-only status is confirmed in the Strapi admin |
+
+### Rules for each stage
+- Each stage ends with `pnpm test` (vitest `--maxWorkers=2`), `pnpm typecheck`, `pnpm lint:ci` and the backend tests when the backend changed.
+- One commit per stage. The message is in pt-BR with an `area:` prefix and ends with the Co-Authored-By line.
+- Only the stage's own hunks are staged, because the tree has unrelated edits.
+- Stop at each checkpoint for you to review.
+- Push use-acp to `fork` only at the end. Never push launchpad.
+- Hub changes (stages 1, 2, 5, 7) need a restart of the :3009 Software Factory pane, which you do. Nothing touches your backend's migrations, since no new tables are planned.
+
+## Design
+
+### 1. Factory: MCP servers per role and real xhigh
+- **Roster field.** `AgentSchema` (`config.ts`) gets `mcp_servers` (an optional array). It uses the ACP shapes:
+  - `{type:"http", name, url, headers:[{name,value}]}`
+  - `{name, command, args, env}` for stdio
+
+  `${VAR}` in a value is expanded from the factory hub's environment when the roster loads. A missing variable fails the run before it starts, and the error names the variable.
+- **Passing it through.** `MemberPool` gives the role's list to `AcpMember`. The `AcpMember` constructor takes an optional `mcpServers` (default `[]`) and passes it to `newSession`. `demo/newio-connector/agent-runtime.ts` (`#mcpFor`) is the reference implementation. This keeps teams, kanban and Newio unchanged; add a test that guards it.
+- **Effort.** `thinkingToEffort` returns an ordered list of preferences:
+  - `xhigh` → `["xhigh","high"]`
+  - `max` → `["max","xhigh","high"]`
+
+  `#applyPreferences` tries each value with `matchConfigValue` until one matches. Update the test at `config.test.ts:160`.
+
+### 2. Factory: attachments
+- The factory advertises `promptCapabilities.image: true`.
+- `index.ts` writes each `image` block to `<workspace>/.factory/sessions/<runId>/attachments/NN.<ext>`. A `resource_link` stays as `@uri`.
+- `input.attachments: string[]` holds paths relative to the workspace. Prompts render them as `{{attachments}}`. Claude roles read images with Read; URLs in the text are references the planner may fetch.
+- The demo prompt box accepts pasted and dropped images only when the connected agent says `image: true`.
+- Kanban cards stay text only. A card can name image paths in its description.
+
+### 3. Launchpad foundation (stage 3, done by hand, not by the factory)
+- **Strapi MCP.** Turn it on in `strapi/config/server.ts`: `mcp: { enabled: env.bool('STRAPI_MCP_ENABLED', true) }`. You create an admin API token in the Strapi admin. The factory hub reads it as `LAUNCHPAD_STRAPI_TOKEN`, documented in use-acp `.env.example.local`.
+- **Strapi component categories.**
+  - `portinari.*` holds reusable building blocks: `portinari.cta-link`, `portinari.media`, `portinari.heading`, …
+  - `portinari-sections.*` holds blocks that may go in a dynamic zone. They reuse the `portinari.*` ones.
+- **Next section registry.**
+  - `next/components/portinari/sections/registry.ts` maps a section's `__component` uid to an adapter. The adapter maps Strapi fields to the Portinari component's props, using `strapiImage` for media.
+  - `SectionZone` is a server component that renders `dynamic_zone` through the registry. An unknown uid renders nothing in production and an error notice in draft mode.
+  - It is modeled on `components/dynamic-zone/manager.tsx` but kept separate from it, because LaunchPad pages keep their own manager.
+- **Component docs.** Each Portinari component gets:
+  - `<name>.md`, its doc: purpose, when to use it and when not, props, tokens used, a11y notes, and the Strapi component it's paired with
+  - `<name>.demo.tsx` with examples
+
+  The `app/(portinari)/design-system/[component]` route renders both. It is how QA sees a component and how the reviewer checks that the docs exist.
+- **Playbooks** in launchpad `.factory/playbooks/`. These are what the roles read:
+  - `design-system.md`: tokens only, no raw hex; which Portinari primitives exist; Tailwind portinari config
+  - `component.md`: the files to touch for create and adopt modes, the doc template, the Strapi JSON conventions
+  - `landing.md`: single-type layout, populate middleware, public `find` permission bootstrap, preview mapping in `strapi/config/admin.ts`, route under `app/(portinari)/<slug>`
+- **Quality commands.** Set in the roster's `quality:` field, because detection would find the root `yarn` scripts:
+  - `[yarn, --cwd, next, lint]`
+  - `[yarn, --cwd, next, tsc, --noEmit]`
+  - `[node, .factory/check-strapi-schemas.mjs]` (parses every changed schema/component JSON and checks that each component uid named in a dynamic zone exists)
+- **Protected files.** The launchpad roster protects `.factory/` and `strapi/.env*`.
+
+### 4. Roles, outputs and deterministic gates
+- **New envelopes** in `data-types.ts`:
+  - `ComponentPlanOutput`: mode `create|adopt`, reuse decisions with the reasons, files, Strapi uids
+  - `LandingPlanOutput`: slug, an ordered list of sections, `missing_components[]`
+  - `ContentOutput`: the draft written, its `documentId`, and `status:"draft"`
+  - `QaOutput`: passed, problems found, screenshot paths under `context_handoff/qa/`
+  - `CommitMessageOutput`: the commit message
+- **New gates** in `gates.ts`:
+  - `componentDocsExist`: every new `.tsx` under `components/portinari/` has a `.md` and a `.demo.tsx` next to it
+  - `sectionRegistered`: every new `portinari-sections.*` JSON has a registry entry
+  - `reusePlanCited`: a plan with mode `create` must name the existing components it looked at
+  - `draftOnly`: the content envelope's status is `draft`
+- **Prompts.** Role prompts in `prompts/<role>/{system,user}.md` stay generic. Every project-specific rule lives in the target repo's `.factory/playbooks/`.
+- **Commit.** `committer` (OpenCode) only writes the message; it has `writes: []`. The fixed `commit` step uses it, so git stays deterministic.
+
+### 5. `ds_component` phases
+`request` → `plan` (ds_planner) → `build` (ds_builder) → `verify_i`/`fix_i` (×3) → `review_i`/`revise_i` (×2) → `qa` (ds_qa opens `/design-system/<name>`) → `fix_qa` (optional) → `commit_message` (committer) → `commit`
+
+- QA failures go back to the builder once, followed by `verify_qa`.
+- QA needs `next dev` on :3000. A `preflight` code step checks :3000 and :1337/_health and stops early with a clear message if either is down. You run `yarn dev` in launchpad, e.g. in a tmux `av` window `launchpad`.
+- Adopt mode skips the React code: only the doc, demo, Strapi component and registry entry are written.
+
+### 6. `ds_landing` phases
+`request` → `preflight` (Strapi, `/mcp` with the token, Next) → `plan` (ds_planner) → `queue_components`, which runs only when `missing_components` is non-empty: it POSTs one Backlog card per missing component with `adw_override: ds_component` and `folder` set to the workspace, then ends with `accepted:false` and the reason → `build` (ds_builder) → `verify_i`/`fix_i` → `strapi_ready` (code: polls until Strapi has reloaded and `/mcp` lists `write_<slug>`) → `content` (content_editor) → `review_i`/`revise_i` → `qa` (ds_qa: opens the `/api/preview?secret=…&status=draft&url=/<slug>` route, checks 1440/768/375 widths, the console and each section against the attachments) → `fix_qa` (optional) → `commit_message` → `commit`
+
+**What `build` writes:**
+- `strapi/src/api/<slug>/` with:
+  - `schema.json`: `kind:"singleType"`, `draftAndPublish:true`, i18n, `seo`, and a `dynamic_zone` limited to `portinari-sections.*`
+  - controllers, routes and services
+  - a `<slug>-populate.ts` middleware
+- the public `find` permission, through the bootstrap described in the landing playbook
+- the preview mapping in `config/admin.ts`
+- `next/app/(portinari)/<slug>/page.tsx`, which uses `fetchSingleType('<slug>')` (with draft mode) and `SectionZone`
+
+The content is written into the Strapi DB and isn't in git. The commit holds the code, and the run's summary gives the draft's `documentId`.
+
+## Verification
+- **Unit and integration.** Scripted-member runs in `adws.test.ts` for every path, using `test-support.ts` (`makeRun`, `scriptedMember`, `initRepo`). Also config, gate, catalog and contract tests, a test that `AcpMember` defaults to no MCP servers, and an attachment test.
+- **Safe preview.** For demo UI checks (stage 2): run my own stack on spare ports with hubs blocked, as recorded in memory. Never open :5173 or :3010.
+- **End to end (stages 6 and 8, with you).** Start launchpad with `yarn dev`, put the Strapi token in the hub env, and restart the :3009 pane. Then run `/ds_component …` and `/ds_landing …` with a screenshot in the chat, pointed at the launchpad folder. Check:
+  - the trace in `#/factory`: each phase's engine, model and effort
+  - the commits in the launchpad branch
+  - `/design-system`
+  - the Strapi admin: the entry shows Draft, never Published
+  - the preview URL
+  - a landing that needs a missing component leaves Backlog cards and isn't accepted
+
+## Risks to confirm in early stages
+- **Claude Code over ACP and http MCP servers.** It must accept an http MCP server with headers; confirm in stage 1. If not, use a stdio `mcp-remote` bridge.
+- **The agy neon id.** `agy models` timed out during planning; confirm the id in stage 4.
+- **The Strapi MCP tool list after a reload.** The tool list must refresh after Strapi reloads for a new single type (`syncMcpSessionCapabilities`). If it doesn't, `content` opens a new session after `strapi_ready`.
