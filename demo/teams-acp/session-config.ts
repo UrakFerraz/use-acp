@@ -149,3 +149,39 @@ export function currentValues(configOptions: SessionConfigOption[] | null | unde
     effort: findConfigOption(configOptions, EFFORT_CONFIG_ID, "thought_level")?.currentValue,
   };
 }
+
+/**
+ * What a member asked for and didn't get, once its preferences were applied, as log lines. A
+ * wish that was met says nothing, however it was matched: a display name ("Gemini 4 Neon
+ * (High)") met by its id, or an effort carried in the model id by an agent without an effort
+ * option.
+ */
+export function unmetPreferences(
+  configOptions: SessionConfigOption[] | null | undefined,
+  model: string | undefined,
+  effort: string | undefined,
+): string[] {
+  const unmet: string[] = [];
+  const modelOption = findConfigOption(configOptions, MODEL_CONFIG_ID, "model");
+  const effortOption = findConfigOption(configOptions, EFFORT_CONFIG_ID, "thought_level");
+  if (model) {
+    const on = modelOption?.currentValue ?? "default";
+    if (!modelOption) unmet.push(`wanted model "${model}", but the agent offers no model choice`);
+    else if (matchConfigValue(modelOption, model) === undefined)
+      unmet.push(`wanted model "${model}", which the agent doesn't offer; on "${on}"`);
+    else if (modelChange(configOptions, model, effort))
+      unmet.push(`wanted model "${model}", agent stayed on "${on}"`);
+  }
+  if (effort && effortOption) {
+    const asked = offeredEffort(effortOption, effort);
+    if (matchConfigValue(effortOption, asked) === undefined)
+      unmet.push(
+        `wanted effort "${effort}", which the agent doesn't offer; on "${effortOption.currentValue}"`,
+      );
+    else if (effortChange(configOptions, effort))
+      unmet.push(`wanted effort "${effort}", agent stayed on "${effortOption.currentValue}"`);
+  } else if (effort && !/-(low|medium|high|xhigh)$/.test(modelOption?.currentValue ?? "")) {
+    unmet.push(`wanted effort "${effort}", but the agent offers no effort setting`);
+  }
+  return unmet;
+}
