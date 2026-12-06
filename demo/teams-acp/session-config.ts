@@ -83,12 +83,13 @@ export function modelChange(
   return { configId: option.id, value };
 }
 
-const VARIANT_LEVELS = ["low", "medium", "high"];
+const VARIANT_LEVELS = ["low", "medium", "high", "xhigh"];
 
 /**
- * For agents whose model ids carry the effort ("gemini-3.1-pro-low" ... "-high", no effort
- * option): the sibling of `matched` at the wanted level. xhigh and max ask for high, the top of
- * those ids. Undefined when the model has no such sibling, which keeps the matched id.
+ * For agents whose model ids carry the effort ("gemini-4-neon-low" ... "-xhigh", no effort
+ * option): the sibling of `matched` at the wanted level. Above what a model offers, it steps
+ * down the ladder (max -> xhigh -> high). Undefined when the model has no such sibling, which
+ * keeps the matched id.
  */
 function effortVariant(
   option: SelectConfigOption,
@@ -96,10 +97,17 @@ function effortVariant(
   effort: string,
 ): string | undefined {
   const wanted = effort.trim().toLowerCase();
-  const level = EFFORT_LADDER.includes(wanted) ? "high" : wanted;
-  if (!VARIANT_LEVELS.includes(level)) return undefined;
-  const base = matched.replace(/-(low|medium|high)$/, "");
-  return flatValues(option).find((v) => v.value === `${base}-${level}`)?.value;
+  const base = matched.replace(/-(low|medium|high|xhigh)$/, "");
+  const values = flatValues(option);
+  const ladder = EFFORT_LADDER.includes(wanted)
+    ? EFFORT_LADDER.slice(EFFORT_LADDER.indexOf(wanted))
+    : [wanted];
+  for (const level of ladder) {
+    if (!VARIANT_LEVELS.includes(level)) continue;
+    const found = values.find((v) => v.value === `${base}-${level}`)?.value;
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /**
