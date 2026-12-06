@@ -13,6 +13,7 @@ function fakeRole(name: string): AgentConfig {
     harness_engineering: [],
     tools: null,
     writes: null,
+    mcp_servers: [],
   };
 }
 

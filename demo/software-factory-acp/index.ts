@@ -485,6 +485,7 @@ class FactoryAgent implements Agent {
     await this.#say(session, startLine(adwSpec.name, adwRunId, cfg.id));
 
     let reason: string | undefined;
+    let note: string | undefined;
     try {
       const result = await ADW_FUNCTIONS[adwSpec.id](adwEnv(run), {
         prompt: withAttachments(request, attachments),
@@ -493,6 +494,7 @@ class FactoryAgent implements Agent {
       });
       run.finish(result.accepted, result.reason);
       reason = result.accepted ? undefined : result.reason;
+      note = result.note;
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
       run.finish(false, reason);
@@ -526,6 +528,7 @@ class FactoryAgent implements Agent {
         reason,
       }),
     );
+    if (note) await this.#say(session, note);
     return { stopReason: abort.signal.aborted ? "cancelled" : "end_turn" };
   }
 

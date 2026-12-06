@@ -12,7 +12,13 @@ import {
 import { componentDocumented, qaConsistent, reuseConsidered } from "../design-system-gates.ts";
 import type { DevServers, Probe } from "../dev-servers.ts";
 import { BlockedError } from "../errors.ts";
-import { artifactsExist, diffMatchesClaims, filesNonEmpty, verdictConsistent } from "../gates.ts";
+import {
+  artifactsExist,
+  diffMatchesClaims,
+  filesNonEmpty,
+  type Gate,
+  verdictConsistent,
+} from "../gates.ts";
 import { PermissionBreach } from "../permissions.ts";
 import { asEnvelope, type QualityResult } from "../quality.ts";
 import { CancelledError, type PhaseHandle } from "../runner.ts";
@@ -84,6 +90,102 @@ export async function settle(
   if (regenerated.length === 0) return;
   env.run.recordTouched(regenerated);
   ph.log({ regenerated: regenerated.join(", ") });
+}
+
+/** The steps a design-system ADW repeats: checks, builder fixes, reviews. */
+export interface DsSteps {
+  /** Waits for the dev servers to catch up, then runs the workspace's checks */
+  verify(name: string, description: string): Promise<QualityResult>;
+  /** The builder repairs what `previous` reports */
+  fix(name: string, description: string, previous: object): Promise<Build>;
+}
+
+export function dsSteps(
+  env: AdwEnv,
+  site: DevServers,
+  alreadyDirty: string[],
+  input: { prompt: string },
+  vars: Record<string, string>,
+  builderGates: Gate[],
+): DsSteps {
+  const { run } = env;
+  return {
+    verify: (name, description) =>
+      run.phase({ name, kind: "code", owner: "quality", description }, async (ph) => {
+        await settle(env, site, ph, alreadyDirty);
+        const result = await env.quality.runQuality();
+        record(ph, result);
+        return result;
+      }),
+    fix: (name, description, previous) =>
+      run.phase({ name, kind: "agent", owner: "ds_builder", retries: 1, description }, (ph) =>
+        ph.call({ output: BuildOutput, prompt: input.prompt, previous, vars, gates: builderGates }),
+      ),
+  };
+}
+
+/** verify_i / fix_i until the checks pass or the fixes run out. */
+export async function checksWithFixes(
+  steps: DsSteps,
+  build: Build,
+): Promise<{ checks: QualityResult; build: Build }> {
+  let checks: QualityResult | undefined;
+  let current = build;
+  for (let i = 1; i <= MAX_FIX_LOOPS; i++) {
+    checks = await steps.verify(`verify_${i}`, "Typecheck, format and the Strapi schema check");
+    if (checks.passed || i === MAX_FIX_LOOPS) break;
+    current = await steps.fix(
+      `fix_${i}`,
+      "Repair what the checks reported, from their verbatim output",
+      asEnvelope(checks, "verification"),
+    );
+  }
+  return { checks: checks as QualityResult, build: current };
+}
+
+/**
+ * review_i / revise_i until the reviewer approves or the revisions run out; then, when a
+ * revision changed code after the checks last passed, `reverify`.
+ */
+export async function reviewWithRevisions(
+  env: AdwEnv,
+  steps: DsSteps,
+  input: { prompt: string },
+  vars: Record<string, string>,
+  build: Build,
+  description: string,
+): Promise<{ accepted: false; reason: string } | { accepted: true; build: Build }> {
+  let review: Review | undefined;
+  let current = build;
+  let revised = false;
+  for (let i = 1; i <= DS_MAX_REVIEWS; i++) {
+    const built = current;
+    review = await env.run.phase(
+      { name: `review_${i}`, kind: "agent", owner: "ds_reviewer", description },
+      (ph) =>
+        ph.call({
+          output: ReviewOutput,
+          prompt: input.prompt,
+          previous: built,
+          vars,
+          gates: [artifactsExist, verdictConsistent],
+        }),
+    );
+    if (review.approved || i === DS_MAX_REVIEWS) break;
+    current = await steps.fix(`revise_${i}`, "Close the reviewer's blocking findings", review);
+    revised = true;
+  }
+  if (!review?.approved) {
+    return { accepted: false, reason: "the reviewer still had blocking findings" };
+  }
+  if (revised) {
+    const checks = await steps.verify(
+      "reverify",
+      "Re-run the checks: the revision changed code after them",
+    );
+    if (!checks.passed) return { accepted: false, reason: "the checks failed after the revision" };
+  }
+  return { accepted: true, build: current };
 }
 
 /** The files the run will commit, as the committer is told: everything an agent touched. */
@@ -209,73 +311,24 @@ export const dsComponent: AdwFn = async (env, input) => {
       }),
   );
 
-  const verify = (name: string, description: string) =>
-    run.phase({ name, kind: "code", owner: "quality", description }, async (ph) => {
-      await settle(env, site, ph, alreadyDirty);
-      const result = await env.quality.runQuality();
-      record(ph, result);
-      return result;
-    });
-  const fix = (name: string, description: string, previous: object) =>
-    run.phase({ name, kind: "agent", owner: "ds_builder", retries: 1, description }, (ph) =>
-      ph.call({
-        output: BuildOutput,
-        prompt: input.prompt,
-        previous,
-        vars: WORKFLOW,
-        gates: builderGates,
-      }),
-    );
-
-  let checks: QualityResult | undefined;
-  for (let i = 1; i <= MAX_FIX_LOOPS; i++) {
-    checks = await verify(`verify_${i}`, "Typecheck, format and the Strapi schema check");
-    if (checks.passed || i === MAX_FIX_LOOPS) break;
-    build = await fix(
-      `fix_${i}`,
-      "Repair what the checks reported, from their verbatim output",
-      asEnvelope(checks, "verification"),
-    );
-  }
-  if (!checks?.passed) {
+  const steps = dsSteps(env, site, alreadyDirty, input, WORKFLOW, builderGates);
+  const verified = await checksWithFixes(steps, build);
+  if (!verified.checks.passed) {
     return {
       accepted: false,
       reason: `the checks still failed after ${MAX_FIX_LOOPS - 1} fix(es)`,
     };
   }
-
-  let review: Review | undefined;
-  let revised = false;
-  for (let i = 1; i <= DS_MAX_REVIEWS; i++) {
-    const built = build;
-    review = await run.phase(
-      {
-        name: `review_${i}`,
-        kind: "agent",
-        owner: "ds_reviewer",
-        description: "Hold the component to the request, the plan and the design system",
-      },
-      (ph) =>
-        ph.call({
-          output: ReviewOutput,
-          prompt: input.prompt,
-          previous: built,
-          vars: WORKFLOW,
-          gates: [artifactsExist, verdictConsistent],
-        }),
-    );
-    if (review.approved || i === DS_MAX_REVIEWS) break;
-    build = await fix(`revise_${i}`, "Close the reviewer's blocking findings", review);
-    revised = true;
-  }
-  if (!review?.approved) {
-    return { accepted: false, reason: "the reviewer still had blocking findings" };
-  }
-  // A revision changed code after the checks last passed
-  if (revised) {
-    checks = await verify("reverify", "Re-run the checks: the revision changed code after them");
-    if (!checks.passed) return { accepted: false, reason: "the checks failed after the revision" };
-  }
+  const reviewed = await reviewWithRevisions(
+    env,
+    steps,
+    input,
+    WORKFLOW,
+    verified.build,
+    "Hold the component to the request, the plan and the design system",
+  );
+  if (!reviewed.accepted) return reviewed;
+  build = reviewed.build;
 
   const urls = `- ${site.next}/design-system/${plan.component}`;
   let qa: Qa | undefined;
@@ -299,8 +352,8 @@ export const dsComponent: AdwFn = async (env, input) => {
         }),
     );
     if (qa.passed || i === DS_MAX_QA) break;
-    build = await fix("fix_qa", "Fix what the browser check found", qa);
-    checks = await verify("verify_qa", "Re-run the checks after the browser fix");
+    build = await steps.fix("fix_qa", "Fix what the browser check found", qa);
+    const checks = await steps.verify("verify_qa", "Re-run the checks after the browser fix");
     if (!checks.passed) return { accepted: false, reason: "the checks failed after the QA fix" };
   }
   if (!qa?.passed) {

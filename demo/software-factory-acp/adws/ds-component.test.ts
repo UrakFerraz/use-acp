@@ -11,7 +11,14 @@ import type { NodeGit } from "../git.ts";
 import type { MemberLike } from "../member-pool.ts";
 import type { QualityResult } from "../quality.ts";
 import { CancelledError, type Run } from "../runner.ts";
-import { envelopeText, initRepo, makeRun, reply, scriptedMember } from "../test-support.ts";
+import {
+  envelopeText,
+  fakeSite,
+  initRepo,
+  makeRun,
+  reply,
+  scriptedMember,
+} from "../test-support.ts";
 import { dsComponent } from "./ds-component.ts";
 import type { AdwEnv } from "./types.ts";
 
@@ -118,32 +125,6 @@ function builder(opts: { documented?: boolean } = {}) {
       commit_message: "ignored: the committer writes the message",
     });
   };
-}
-
-function fakeSite(
-  opts: { nextUp?: boolean; nextSlow?: boolean; strapiUp?: boolean; settles?: string[][] } = {},
-) {
-  let settled = 0;
-  const calls: string[] = [];
-  const site: DevServers = {
-    next: "http://site.test",
-    strapi: "http://cms.test",
-    reachable: async (url) => {
-      calls.push(url);
-      return url.startsWith("http://site.test") ? opts.nextUp !== false : opts.strapiUp !== false;
-    },
-    waitFor: async (url) => {
-      calls.push(url);
-      if (!url.startsWith("http://site.test")) return opts.strapiUp !== false ? "answers" : "down";
-      if (opts.nextSlow) return "slow";
-      return opts.nextUp !== false ? "answers" : "down";
-    },
-    settle: async () => {
-      const list = opts.settles ?? [[]];
-      return list[Math.min(settled++, list.length - 1)] ?? [];
-    },
-  };
-  return { site, calls };
 }
 
 async function runScenario(
@@ -274,8 +255,8 @@ describe("ds_component conforms to its catalog plan", () => {
     const { recorder } = await runScenario(SCENARIOS["qa fails once"] as Scenario);
     for (const phase of recorder.phases.values()) {
       const plan = planned.find((p) => p.name === phase.name);
-      expect(phase.kind, phase.name).toBe(plan?.kind);
-      if (plan?.kind !== "engineer") expect(phase.owner, phase.name).toBe(plan?.owner);
+      expect(phase.kind, String(phase.name)).toBe(plan?.kind);
+      if (plan?.kind !== "engineer") expect(phase.owner, String(phase.name)).toBe(plan?.owner);
     }
   });
 });

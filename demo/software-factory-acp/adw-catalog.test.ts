@@ -26,6 +26,7 @@ describe("ADWS", () => {
       "quality",
       "simple_sdlc",
       "ds_component",
+      "ds_landing",
     ]);
     expect(new Set(ADWS.map((a) => a.script)).size).toBe(ADWS.length);
     for (const adw of ADWS) expect(adw.script).toBe(`adw_${adw.id}`);

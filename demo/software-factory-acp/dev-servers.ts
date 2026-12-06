@@ -27,6 +27,11 @@ export interface DevServers {
   waitFor(url: string): Promise<Probe>;
   /** Waits until the dev servers have picked up the latest changes; the generated files dirty now */
   settle(): Promise<string[]>;
+  /**
+   * Waits until Strapi serves a content API path (`/api/<slug>`): 200 or 404 (no entry yet),
+   * never 403, which is a content type Strapi hasn't loaded or opened to the public yet.
+   */
+  strapiServes(apiPath: string): Promise<boolean>;
 }
 
 export const GENERATED_TYPES_DIR = "strapi/types/generated";
@@ -79,6 +84,17 @@ export async function waitFor(
     if (result === "slow") listening = true;
     else if (!listening && Date.now() - started >= opts.startMs) return "down";
     else await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+/** The HTTP status `url` answers with, or undefined when it doesn't answer in time. */
+export async function statusOf(url: string, timeoutMs: number): Promise<number | undefined> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" });
+    await res.body?.cancel();
+    return res.status;
+  } catch {
+    return undefined;
   }
 }
 
@@ -159,6 +175,16 @@ export function devServers(
         await pause(pollMs);
       }
       return dirtyUnder(git, GENERATED_TYPES_DIR);
+    },
+    async strapiServes(apiPath) {
+      const url = `${strapi}/${apiPath.replace(/^\/+/, "")}`;
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const status = await statusOf(url, Math.min(waits.attemptMs, deadline - Date.now()));
+        if (status === 200 || status === 404) return true;
+        await pause(pollMs);
+      }
+      return false;
     },
   };
 }

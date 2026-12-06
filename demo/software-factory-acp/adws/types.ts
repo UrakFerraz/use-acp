@@ -39,6 +39,11 @@ export interface AdwResult {
   accepted: boolean;
   /** Why the run wasn't accepted; ignored when it was */
   reason?: string;
+  /**
+   * What the engineer should know however the run ended, said in the chat after its closing
+   * line (a landing's missing components and where they are documented)
+   */
+  note?: string;
 }
 
 /**
