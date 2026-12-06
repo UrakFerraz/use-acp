@@ -210,6 +210,22 @@ Failed at `revise_1` after 41 minutes; nothing committed. The work it built pass
 - **The gate and the schema check only matched quoted catalog-demos keys.** Prettier writes `manifesto:` unquoted. Fixed in both (factory `9fd22e6`, launchpad `df9bd7f`).
 - **The plan asked for a change no agent may make.** The planner foresaw the quoting problem and planned to fix `.factory/check-strapi-schemas.mjs`; the builder put it back and used `// prettier-ignore`; the reviewer blocked on that; the builder then edited the protected script, which was rolled back and stopped the run. The ds prompts now say `.factory/` is off-limits (except the run's handoff folder), and that a finding needing a change there is a note for the engineer, never blocking.
 
+## Stage 8: first landing run (163204d1, /mater): failed at `content`
+
+- **These phases passed:** plan, `document_missing`, build, `verify_1`, `review_1` (approved) and `strapi_ready` (`/api/mater` answered 404).
+- **Then `content` failed.** The editor's Strapi MCP tools had no `write_mater`, `get_mater` or upload tools.
+- **Cause.** Strapi's MCP accepts only admin-kind tokens, and an admin token holds a fixed list of `admin::permission` rows, linked through `admin_permissions_api_token_lnk`. The factory's token is #6 `FACTORY`. Its 65 permissions cover only the types that existed when it was made, and include no upload permission. Every landing is a new single type, so a token configured by hand never covers the next landing.
+- **Decision (user).** Grant the permissions at Strapi boot, in launchpad's `strapi/src/portinari-landings.ts`, next to `grantPublicLandingAccess`.
+- **Next steps:**
+  1. **Launchpad:** for the factory's admin token (found by name, e.g. env `PORTINARI_FACTORY_TOKEN_NAME`, default `FACTORY`), make sure every landing uid has these permissions:
+     - `plugin::content-manager.explorer.read`, `.create` and `.update`, with `properties.fields` from `strapi.admin.services['content-type'].getNestedFields(contentType, { components: strapi.components })`;
+     - `plugin::upload.read` and `plugin::upload.assets.create`.
+
+     Create them through `strapi.admin.services.permission.createMany`, with `apiToken: <id>` and `role: null`, and do it idempotently. Grant no `publish`, so Strapi itself keeps the content a draft. Commit this on `feat/factory-design-system`.
+  2. **Restart Strapi,** then check that MCP `tools/list` with the token shows `write_<slug>` and the upload tools.
+  3. **Stash the failed run's files in launchpad** and record the hash: `strapi/src/api/mater/`, `next/app/(portinari)/mater/`, `specs/163204d1_mater.md`, the `next/lib/portinari/routes.ts` hunk and `strapi/types/generated/contentTypes.d.ts`. Leave the user's own files: `AGENTS.md`, `next.config.mjs`, `proxy.ts`, `scripts/dev.mts`, `.nvmrc`, and `strapi/1. Adopt…TXT`.
+  4. **Rerun** with `demo/.ds-run4.tmp.ts`, which holds the landing prompt, using `setsid nohup`.
+
 ## Stage 7: what was built
 
 - **The `ds_landing` ADW** (`adws/ds-landing.ts`) runs these phases:
