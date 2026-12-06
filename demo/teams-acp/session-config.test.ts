@@ -100,6 +100,30 @@ describe("modelChange and effortChange", () => {
   });
 });
 
+describe("effortChange above high", () => {
+  const withXhigh = (): SessionConfigOption => {
+    const option = effortOption() as Extract<SessionConfigOption, { type: "select" }>;
+    return { ...option, options: [...option.options, { value: "xhigh", name: "Extra high" }] };
+  };
+
+  it("asks for xhigh when the model offers it", () => {
+    expect(effortChange([withXhigh()], "xhigh")).toEqual({ configId: "effort", value: "xhigh" });
+  });
+
+  it("steps down max -> xhigh -> high to the first level the model offers", () => {
+    expect(effortChange([withXhigh()], "max")).toEqual({ configId: "effort", value: "xhigh" });
+    expect(effortChange([effortOption()], "xhigh")).toEqual({ configId: "effort", value: "high" });
+    expect(effortChange([effortOption()], "max")).toEqual({ configId: "effort", value: "high" });
+  });
+
+  it("never steps down below high", () => {
+    const option = effortOption() as Extract<SessionConfigOption, { type: "select" }>;
+    const lowOnly = { ...option, options: [{ value: "low", name: "Low" }] };
+    expect(effortChange([lowOnly], "xhigh")).toBeUndefined();
+    expect(effortChange([lowOnly], "medium")).toBeUndefined();
+  });
+});
+
 describe("currentValues", () => {
   it("reports what the member ended up on", () => {
     expect(currentValues([modelOption("claude-sonnet-4-5"), effortOption("medium")])).toEqual({

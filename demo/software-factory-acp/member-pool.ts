@@ -1,7 +1,7 @@
 import type { SessionUpdate, Usage } from "@agentclientprotocol/sdk";
 import { AcpMember } from "../teams-acp/acp-member.ts";
 import type { AgentName } from "./adw-catalog.ts";
-import { type AgentConfig, thinkingToEffort, wsUrlFor } from "./config.ts";
+import { type AgentConfig, thinkingToEffort, toAcpMcpServers, wsUrlFor } from "./config.ts";
 
 /** What a member reported for one prompt turn, structurally compatible with AcpMember.ask(). */
 export interface MemberLikeReply {
@@ -109,6 +109,7 @@ export class MemberPool {
               logTag: "software-factory-acp",
               onUpdate: (update) => opts.onUpdate?.(agent.name, update),
               guard: { origin: "software-factory", label: agent.name },
+              mcpServers: toAcpMcpServers(agent.mcp_servers),
             },
           ),
         ));

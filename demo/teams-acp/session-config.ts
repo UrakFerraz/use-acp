@@ -80,7 +80,25 @@ export function effortChange(
   configOptions: SessionConfigOption[] | null | undefined,
   want: string | undefined,
 ): ConfigChange | undefined {
-  return change(findConfigOption(configOptions, EFFORT_CONFIG_ID, "thought_level"), want);
+  const option = findConfigOption(configOptions, EFFORT_CONFIG_ID, "thought_level");
+  return change(option, option && want ? offeredEffort(option, want) : want);
+}
+
+/** The top of the effort ladder, highest first: a level a model lacks steps down to the next. */
+const EFFORT_LADDER = ["max", "xhigh", "high"];
+
+/**
+ * What to ask for when a member wants `want`: itself when offered, else the next level down the
+ * ladder that is (max -> xhigh -> high), so asking a model without xhigh still gets high rather
+ * than the agent's default. Levels below high never step down.
+ */
+function offeredEffort(option: SelectConfigOption, want: string): string {
+  const start = EFFORT_LADDER.indexOf(want.trim().toLowerCase());
+  if (start === -1) return want;
+  for (const level of EFFORT_LADDER.slice(start)) {
+    if (matchConfigValue(option, level) !== undefined) return level;
+  }
+  return want;
 }
 
 /** What a member ended up on, for the line logged after connecting. */
