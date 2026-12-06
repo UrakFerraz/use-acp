@@ -210,6 +210,23 @@ Failed at `revise_1` after 41 minutes; nothing committed. The work it built pass
 - **The gate and the schema check only matched quoted catalog-demos keys.** Prettier writes `manifesto:` unquoted. Fixed in both (factory `9fd22e6`, launchpad `df9bd7f`).
 - **The plan asked for a change no agent may make.** The planner foresaw the quoting problem and planned to fix `.factory/check-strapi-schemas.mjs`; the builder put it back and used `// prettier-ignore`; the reviewer blocked on that; the builder then edited the protected script, which was rolled back and stopped the run. The ds prompts now say `.factory/` is off-limits (except the run's handoff folder), and that a finding needing a change there is a note for the engineer, never blocking.
 
+## Stage 6b: the rerun that died at the commit message (a3b6dfd5)
+
+These phases all passed: request, preflight, plan, build, `verify_1`, `review_1` (approved in the first round) and `qa_1` (browser). After 18 minutes the run reached `commit_message`. Five minutes later (13:47Z) the factory process was gone; the backend's record reads "the factory process stopped reporting". Nothing was committed: 2.97M tokens, $2.83.
+
+- **Cause: the run hung off a client inside a Claude Code session.** The run was started by a client script running as a background task of an agent session. When that session ended, the script was killed and its socket closed. The hub keeps one factory process per socket and kills it on close, so the run ended with it. No factory code failed.
+- **Risk it exposed: the committer.** The committer (OpenCode) was still starting after 3 minutes: the `models.dev` fetch timed out, and each config file took about 30 s to load. Later OpenCode sessions got "resource pressure" errors from omniroute. `commit_message` has no timeout and no fallback, so a committer that hangs would hold a run at that step forever, with all the verified work done.
+- **Aftermath.** The lock kept a dead pid; `acquire()` takes such a lock over. The run's uncommitted files were reverted to HEAD after a reboot, outside the factory, so the work has to be redone.
+
+Stages, one commit each, stopping at every checkpoint:
+
+| # | Stage | Checkpoint |
+|---|---|---|
+| A | This section | read |
+| B | The design-system roster's committer moves to agy on its cheapest model (Gemini 4 Hydrogen Low); OpenCode is out of this roster. Agent calls can set `timeoutMs`; on timeout the call cancels the member and throws `AgentTimeoutError`. `commit_message` gives the committer 5 minutes; if it fails or times out, the run falls back to `sssf(<run>): <summary>` and commits. A cancel, an abort and a permission breach still end the run. | `pnpm test`, `typecheck`, `lint:ci` green; diff reviewed |
+| C | Preflight. The driver now runs in its own session (`setsid nohup …`), logging to `~/.cache/use-acp/`, so it no longer depends on the agent session that starts it. | preflight report; nothing launched before a go |
+| D | Rerun of prompt 1 | ✅ accepted; launchpad commit holds only the run's files; `/design-system/manifesto` is 200 and `/lancamentos` unchanged |
+
 ## Verification
 - **Unit and integration.** Scripted-member runs in `adws.test.ts` for every path, using `test-support.ts` (`makeRun`, `scriptedMember`, `initRepo`). Also config, gate, catalog and contract tests, a test that `AcpMember` defaults to no MCP servers, and an attachment test.
 - **Safe preview.** For demo UI checks (stage 2): run my own stack on spare ports with hubs blocked, as recorded in memory. Never open :5173 or :3010.
