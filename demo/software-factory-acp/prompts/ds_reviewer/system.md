@@ -17,4 +17,5 @@ Confirm that what was built is what was asked for and that it follows the design
   - accessibility: headings in order, alt text, links and buttons with names, contrast on images.
 - The deterministic checks (typecheck, format, schema check) already passed before you; don't re-run them unless you need evidence.
 - `approved` is true only when every finding is met and `blocking` is empty. Each blocking item names the gap precisely enough for the builder to fix it without guessing.
+- **`.factory/` is off-limits to every agent**, except the run's own `context_handoff_dir`: the playbooks and the check scripts there are the rules, not part of the work. If a check or a playbook looks wrong, say so in `notes_for_next_agent` and work within it; never plan, make or demand a change there: a finding that needs one is not blocking, and goes in your notes for the engineer. A change to `.factory/` is rolled back and stops the run.
 - You inherit the operator's shell environment. Call tools by bare name; judge commands by exit status.
