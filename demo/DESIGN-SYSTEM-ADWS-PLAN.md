@@ -39,7 +39,7 @@ Rule for both: **reuse existing components first**. A new component always ships
   - agy ignores MCP servers and takes its effort as part of the model id.
 
 ### Decisions (from you)
-- **Landing, missing component**: the run stops after planning. The factory creates one `ds_component` kanban card per missing component, in **Backlog**, and the run ends without being accepted.
+- **Landing, missing component** (changed after stage 2): the run does **not** stop. It builds the page from the components that exist and leaves each missing section out (no placeholder on the page). It writes `MISSING-COMPONENTS.md` next to the page route, one entry per missing component, each ready to paste as a `ds_component` request. The run's final message names the missing components and that file. The run is accepted when the page itself passes. No kanban cards are created.
 - **Strapi content**: a separate `content_editor` role on Claude Opus, medium effort, with only the Strapi MCP server. It writes the draft and never publishes.
 - **Tests**: fixed commands run lint, `tsc --noEmit` and a JSON check of the schemas. Then the Opus-high reviewer checks the work. No new test setup in launchpad.
 - **Launchpad git**: work happens on a local branch `feat/factory-design-system`. Nothing is pushed; its only remote is upstream strapi/launchpad.
@@ -70,7 +70,7 @@ The plan is saved as `demo/DESIGN-SYSTEM-ADWS-PLAN.md` in use-acp.
 | 4 | use-acp | Roles, prompts, outputs, gates | `configs/sssf.design-system.config.yaml` (+ `CONFIG_PRESETS`), `prompts/{ds_planner,ds_builder,ds_reviewer,content_editor,ds_qa,committer}/`, `data-types.ts`, `gates.ts`, tests | The new preset appears in the sidebar roster picker. | `config.test` (preset list), gate tests, `pnpm test/typecheck/lint:ci` |
 | 5 | use-acp | ADW `ds_component` | `adw-catalog.ts`, `adws/ds-component.ts`, `adws/index.ts`, `backend/src/kanban/contract.ts`, `kanban-worker/chooser.ts`, `adws.test.ts` | The ADW appears in the picker and the kanban sheet. | scripted runs: green path, red verify then fix, review rejects then revise, QA fails then fix; catalog and contract tests |
 | 6 | both | First real component run + backfill | launchpad only (made by the factory) | One new component and one existing section adopted (e.g. `cta-band`), each with docs, a Strapi component and a registry entry | you check `/design-system`, the Strapi admin and the commits. Then the remaining Portinari sections go in as kanban cards (adopt mode). |
-| 7 | use-acp | ADW `ds_landing` | `adw-catalog.ts`, `adws/ds-landing.ts`, a kanban-card helper (calls `POST /api/kanban/cards`), the same contract and chooser files, tests | The ADW appears in the picker. | scripted runs: missing component → cards in Backlog, run not accepted; green path; QA fails then fix |
+| 7 | use-acp | ADW `ds_landing` | `adw-catalog.ts`, `adws/ds-landing.ts`, `missing-components.ts` (renders the doc), the same contract and chooser files, tests | The ADW appears in the picker. | scripted runs: missing components → page built without them, `MISSING-COMPONENTS.md` written and named in the final message, run accepted; green path with none missing (no file); QA fails then fix |
 | 8 | both | First real landing run | launchpad (made by the factory) | A landing built from a prompt and a screenshot, stored in Strapi as a draft and shown through `/api/preview` | you open the preview; draft-only status is confirmed in the Strapi admin |
 
 ### Rules for each stage
@@ -130,7 +130,7 @@ The plan is saved as `demo/DESIGN-SYSTEM-ADWS-PLAN.md` in use-acp.
 ### 4. Roles, outputs and deterministic gates
 - **New envelopes** in `data-types.ts`:
   - `ComponentPlanOutput`: mode `create|adopt`, reuse decisions with the reasons, files, Strapi uids
-  - `LandingPlanOutput`: slug, an ordered list of sections, `missing_components[]`
+  - `LandingPlanOutput`: slug, an ordered list of sections (existing components only), `missing_components[]`. Each missing entry has a name, purpose, where it would go (after which section), what the request or attachment showed, suggested props and Strapi fields, and the attachment it came from
   - `ContentOutput`: the draft written, its `documentId`, and `status:"draft"`
   - `QaOutput`: passed, problems found, screenshot paths under `context_handoff/qa/`
   - `CommitMessageOutput`: the commit message
@@ -150,7 +150,7 @@ The plan is saved as `demo/DESIGN-SYSTEM-ADWS-PLAN.md` in use-acp.
 - Adopt mode skips the React code: only the doc, demo, Strapi component and registry entry are written.
 
 ### 6. `ds_landing` phases
-`request` → `preflight` (Strapi, `/mcp` with the token, Next) → `plan` (ds_planner) → `queue_components`, which runs only when `missing_components` is non-empty: it POSTs one Backlog card per missing component with `adw_override: ds_component` and `folder` set to the workspace, then ends with `accepted:false` and the reason → `build` (ds_builder) → `verify_i`/`fix_i` → `strapi_ready` (code: polls until Strapi has reloaded and `/mcp` lists `write_<slug>`) → `content` (content_editor) → `review_i`/`revise_i` → `qa` (ds_qa: opens the `/api/preview?secret=…&status=draft&url=/<slug>` route, checks 1440/768/375 widths, the console and each section against the attachments) → `fix_qa` (optional) → `commit_message` → `commit`
+`request` → `preflight` (Strapi, `/mcp` with the token, Next) → `plan` (ds_planner) → `document_missing` (code; runs only when `missing_components` is non-empty: renders them into `next/app/(portinari)/<slug>/MISSING-COMPONENTS.md`, git-tracked, unlike launchpad's ignored `docs/`) → `build` (ds_builder, page from existing components only) → `verify_i`/`fix_i` → `strapi_ready` (code: polls until Strapi has reloaded and `/mcp` lists `write_<slug>`) → `content` (content_editor) → `review_i`/`revise_i` → `qa` (ds_qa: opens the `/api/preview?secret=…&status=draft&url=/<slug>` route, checks 1440/768/375 widths, the console and each section against the attachments) → `fix_qa` (optional) → `commit_message` → `commit`
 
 **What `build` writes:**
 - `strapi/src/api/<slug>/` with:
@@ -163,6 +163,8 @@ The plan is saved as `demo/DESIGN-SYSTEM-ADWS-PLAN.md` in use-acp.
 
 The content is written into the Strapi DB and isn't in git. The commit holds the code, and the run's summary gives the draft's `documentId`.
 
+**Missing components.** The reviewer checks that no section stands in for a missing component, and QA compares the page with the attachments, accepting gaps only where `MISSING-COMPONENTS.md` lists them. The commit includes `MISSING-COMPONENTS.md`, and the run's final message ends with a list of the missing components and that file's path.
+
 ## Verification
 - **Unit and integration.** Scripted-member runs in `adws.test.ts` for every path, using `test-support.ts` (`makeRun`, `scriptedMember`, `initRepo`). Also config, gate, catalog and contract tests, a test that `AcpMember` defaults to no MCP servers, and an attachment test.
 - **Safe preview.** For demo UI checks (stage 2): run my own stack on spare ports with hubs blocked, as recorded in memory. Never open :5173 or :3010.
@@ -172,7 +174,7 @@ The content is written into the Strapi DB and isn't in git. The commit holds the
   - `/design-system`
   - the Strapi admin: the entry shows Draft, never Published
   - the preview URL
-  - a landing that needs a missing component leaves Backlog cards and isn't accepted
+  - a landing that needs a missing component is still built without it, and the run's final message names the missing components and `MISSING-COMPONENTS.md`
 
 ## Risks to confirm in early stages
 - **Claude Code over ACP and http MCP servers.** It must accept an http MCP server with headers; confirm in stage 1. If not, use a stdio `mcp-remote` bridge.
