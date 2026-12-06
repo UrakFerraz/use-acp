@@ -45,7 +45,7 @@ describe("built-in presets", () => {
   });
 
   it("every ADW bound to a roster is staffed by it", () => {
-    const env = { ...process.env, LAUNCHPAD_STRAPI_TOKEN: "token" };
+    const env = { ...process.env, LAUNCHPAD_STRAPI_ADMIN_TOKEN: "token" };
     for (const adw of ADWS.filter((a) => a.roster)) {
       const cfg = loadConfig(adw.roster as string);
       expect(validateConfig(cfg, adw.requiredAgents, env), adw.id).toEqual([]);
@@ -54,7 +54,7 @@ describe("built-in presets", () => {
 
   it("the design-system roster casts each role where the plan put it", () => {
     const cfg = loadConfig("design-system");
-    const env = { ...process.env, LAUNCHPAD_STRAPI_TOKEN: "token" };
+    const env = { ...process.env, LAUNCHPAD_STRAPI_ADMIN_TOKEN: "token" };
     expect(
       validateConfig(
         cfg,
@@ -87,9 +87,9 @@ describe("built-in presets", () => {
 
   it("the design-system roster names the missing Strapi token", () => {
     const cfg = loadConfig("design-system");
-    const { LAUNCHPAD_STRAPI_TOKEN: _, ...env } = process.env;
+    const { LAUNCHPAD_STRAPI_ADMIN_TOKEN: _, ...env } = process.env;
     expect(validateConfig(cfg, ["content_editor"], env)).toEqual([
-      expect.stringContaining("LAUNCHPAD_STRAPI_TOKEN"),
+      expect.stringContaining("LAUNCHPAD_STRAPI_ADMIN_TOKEN"),
     ]);
   });
 
