@@ -148,6 +148,10 @@ describe("modelChange for agents whose model ids carry the effort (agy)", () => 
     expect(modelChange([agyModels()], "neon", "medium")?.value).toBe("neon-1-medium");
   });
 
+  it("takes a display name exactly, so a roster can name one effort's model", () => {
+    expect(modelChange([agyModels()], "Neon 1 (High)", "high")?.value).toBe("neon-1-high");
+  });
+
   it("asks for high when the wanted effort is above it", () => {
     expect(modelChange([agyModels()], "neon", "xhigh")?.value).toBe("neon-1-high");
   });
