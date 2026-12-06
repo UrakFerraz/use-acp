@@ -130,7 +130,7 @@ export function devServers(
   const timeoutMs = options.timeoutMs ?? 120_000;
   const pollMs = options.pollMs ?? 500;
   const waits = {
-    answerMs: options.answerMs ?? 90_000,
+    answerMs: options.answerMs ?? 180_000,
     startMs: options.startMs ?? 15_000,
     attemptMs: options.attemptMs ?? 20_000,
   };

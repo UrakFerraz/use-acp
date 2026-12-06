@@ -206,7 +206,7 @@ Differences from the design above, which stages 4 and 7 follow:
 
 Failed at `revise_1` after 41 minutes; nothing committed. The work it built passed the checks and 13 of 14 review requirements.
 
-- **Earlier attempts** never reached an agent: the preflight gave a cold `next dev` 5 s on `/` (fixed: `/design-system`, up to 90 s, "down" vs "slow"), and the agy builder waited 5+ min for the REA MCP server (REA disabled in agy's global config, user's choice).
+- **Earlier attempts** never reached an agent: the preflight gave a cold `next dev` 5 s on `/` (fixed: `/design-system`, up to 3 min, "down" vs "slow"), and the agy builder waited 5+ min for the REA MCP server (REA disabled in agy's global config, user's choice).
 - **The gate and the schema check only matched quoted catalog-demos keys.** Prettier writes `manifesto:` unquoted. Fixed in both (factory `9fd22e6`, launchpad `df9bd7f`).
 - **The plan asked for a change no agent may make.** The planner foresaw the quoting problem and planned to fix `.factory/check-strapi-schemas.mjs`; the builder put it back and used `// prettier-ignore`; the reviewer blocked on that; the builder then edited the protected script, which was rolled back and stopped the run. The ds prompts now say `.factory/` is off-limits (except the run's handoff folder), and that a finding needing a change there is a note for the engineer, never blocking.
 
