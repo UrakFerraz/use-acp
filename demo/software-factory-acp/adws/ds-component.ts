@@ -10,7 +10,7 @@ import {
   ReviewOutput,
 } from "../data-types.ts";
 import { componentDocumented, qaConsistent, reuseConsidered } from "../design-system-gates.ts";
-import type { DevServers } from "../dev-servers.ts";
+import type { DevServers, Probe } from "../dev-servers.ts";
 import { BlockedError } from "../errors.ts";
 import { artifactsExist, diffMatchesClaims, filesNonEmpty, verdictConsistent } from "../gates.ts";
 import { asEnvelope, type QualityResult } from "../quality.ts";
@@ -44,27 +44,29 @@ export function preflight(
       description: "Check that the workspace's dev servers answer, before any agent spends tokens",
     },
     async (ph) => {
-      const next = await site.reachable(site.next);
-      const strapi = await site.reachable(`${site.strapi}/_health`);
-      ph.log({
-        next: `${site.next} ${next ? "answers" : "does not answer"}`,
-        strapi: `${site.strapi} ${strapi ? "answers" : "does not answer"}`,
-      });
-      if (!next) {
-        throw new BlockedError(
-          `the site isn't answering at ${site.next}: run \`yarn dev\` in the workspace, then retry`,
-        );
-      }
-      if (needs.strapi && !strapi) {
-        throw new BlockedError(
-          `Strapi isn't answering at ${site.strapi}: run \`yarn dev\` in the workspace, then retry`,
-        );
+      // The page QA opens, which the locale proxy leaves alone; Strapi's own health check
+      const next = await site.waitFor(`${site.next}/design-system`);
+      const strapi = needs.strapi
+        ? await site.waitFor(`${site.strapi}/_health`)
+        : (await site.reachable(`${site.strapi}/_health`))
+          ? "answers"
+          : "down";
+      ph.log({ next: `${site.next}: ${next}`, strapi: `${site.strapi}: ${strapi}` });
+      if (next !== "answers") throw new BlockedError(notAnswering("the site", site.next, next));
+      if (needs.strapi && strapi !== "answers") {
+        throw new BlockedError(notAnswering("Strapi", site.strapi, strapi));
       }
       const dirty = await site.settle();
-      ph.phase.summary = `site ${next ? "up" : "down"} · Strapi ${strapi ? "up" : "down"}`;
+      ph.phase.summary = `site answers · Strapi ${strapi === "answers" ? "answers" : "down"}`;
       return dirty;
     },
   );
+}
+
+function notAnswering(what: string, url: string, probe: Probe): string {
+  return probe === "down"
+    ? `${what} isn't running at ${url}: run \`yarn dev\` in the workspace, then retry`
+    : `${what} at ${url} accepts connections but never answered: look at the dev server's terminal for a compile error or a hang, then retry`;
 }
 
 /**

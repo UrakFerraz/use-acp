@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { devServers, GENERATED_TYPES_DIR, reachable } from "./dev-servers.ts";
+import { devServers, GENERATED_TYPES_DIR, reachable, waitFor } from "./dev-servers.ts";
 import type { NodeGit } from "./git.ts";
 import { initRepo } from "./test-support.ts";
 
@@ -41,6 +41,40 @@ describe("reachable", () => {
   it("is true for any answer and false when nothing listens", async () => {
     expect(await reachable(await healthServer())).toBe(true);
     expect(await reachable("http://127.0.0.1:9/", 1000)).toBe(false);
+  });
+});
+
+/** A server whose first `slowFirst` requests take `delayMs` to answer, like a cold dev server. */
+async function compilingServer(slowFirst: number, delayMs: number): Promise<string> {
+  let seen = 0;
+  server = createServer((_req, res) => {
+    const wait = seen++ < slowFirst ? delayMs : 0;
+    setTimeout(() => {
+      res.statusCode = 200;
+      res.end("ok");
+    }, wait);
+  });
+  await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+describe("waitFor", () => {
+  const quick = { answerMs: 2000, startMs: 300, attemptMs: 200 };
+
+  it("waits out a first request that takes longer than one attempt", async () => {
+    const url = await compilingServer(2, 400);
+    expect(await waitFor(url, quick)).toBe("answers");
+  });
+
+  it("is down when nothing listens, after the start grace only", async () => {
+    const started = Date.now();
+    expect(await waitFor("http://127.0.0.1:9/", quick)).toBe("down");
+    expect(Date.now() - started).toBeLessThan(quick.answerMs);
+  });
+
+  it("is slow when something listens but never answers in time", async () => {
+    const url = await compilingServer(100, 5000);
+    expect(await waitFor(url, { ...quick, answerMs: 600 })).toBe("slow");
   });
 });
 

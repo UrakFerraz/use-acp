@@ -119,7 +119,9 @@ function builder(opts: { documented?: boolean } = {}) {
   };
 }
 
-function fakeSite(opts: { nextUp?: boolean; strapiUp?: boolean; settles?: string[][] } = {}) {
+function fakeSite(
+  opts: { nextUp?: boolean; nextSlow?: boolean; strapiUp?: boolean; settles?: string[][] } = {},
+) {
   let settled = 0;
   const calls: string[] = [];
   const site: DevServers = {
@@ -128,6 +130,12 @@ function fakeSite(opts: { nextUp?: boolean; strapiUp?: boolean; settles?: string
     reachable: async (url) => {
       calls.push(url);
       return url.startsWith("http://site.test") ? opts.nextUp !== false : opts.strapiUp !== false;
+    },
+    waitFor: async (url) => {
+      calls.push(url);
+      if (!url.startsWith("http://site.test")) return opts.strapiUp !== false ? "answers" : "down";
+      if (opts.nextSlow) return "slow";
+      return opts.nextUp !== false ? "answers" : "down";
     },
     settle: async () => {
       const list = opts.settles ?? [[]];
@@ -277,6 +285,21 @@ describe("ds_component paths", () => {
     expect(String(error)).toContain("yarn dev");
     expect(names).toEqual(["request", "preflight"]);
     expect(members.ds_planner.asked).toHaveLength(0);
+  });
+
+  it("tells a server that listens but never answers apart from one that isn't running", async () => {
+    const { error, names } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      site: fakeSite({ nextSlow: true }).site,
+    });
+    expect(error).toBeInstanceOf(BlockedError);
+    expect(String(error)).toContain("accepts connections but never answered");
+    expect(names).toEqual(["request", "preflight"]);
+  });
+
+  it("checks the page QA opens, which the locale proxy leaves alone", async () => {
+    const { site, calls } = fakeSite();
+    await runScenario(SCENARIOS["all green"] as Scenario, { site });
+    expect(calls[0]).toBe("http://site.test/design-system");
   });
 
   it("does not need Strapi to be up", async () => {
