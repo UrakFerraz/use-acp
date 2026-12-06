@@ -92,7 +92,8 @@ export function componentDocumented(slug: string): Gate {
         );
       }
       const demos = read(join(ctx.workspace, CATALOG_DEMOS));
-      const listed = new RegExp(`['"]${slug}['"]\\s*:`).test(demos);
+      // Quoted ('cta-band') or not (manifesto): Prettier drops quotes a key doesn't need
+      const listed = new RegExp(`^\\s*(['"]?)${slug}\\1\\s*:`, "m").test(demos);
       report.check(
         CATALOG_DEMOS,
         listed,
