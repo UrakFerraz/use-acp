@@ -70,6 +70,20 @@ describe("componentDocumented", () => {
     expect(report.violations).toEqual([]);
   });
 
+  it("accepts a catalog-demos key Prettier left unquoted", async () => {
+    put("next/components/portinari/sections/manifesto.md", "# Manifesto");
+    put("next/components/portinari/sections/manifesto.demo.tsx", "export default 1");
+    put(
+      CATALOG_DEMOS,
+      "export const DEMOS = {\n  'cta-band': () => import('./a'),\n  manifesto: () => import('./b'),\n};\n",
+    );
+    expect((await componentDocumented("manifesto").run({}, ctx())).violations).toEqual([]);
+    // a key that merely ends with the slug is not the slug
+    expect((await componentDocumented("festo").run({}, ctx())).violations).toContainEqual(
+      expect.stringContaining("no 'festo' entry"),
+    );
+  });
+
   it("names each missing piece", async () => {
     put("next/components/portinari/sections/quote.md", "# Quote");
     const report = await componentDocumented("quote").run({}, ctx());
