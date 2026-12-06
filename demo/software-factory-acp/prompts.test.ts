@@ -35,6 +35,7 @@ describe("loadAgentPrompts", () => {
     prompt: "rename getUser",
     previous_envelope: "(none)",
     context_handoff_dir: "/tmp/sessions/ab12cd34/context_handoff",
+    attachments: "(none)",
   };
 
   it.each(

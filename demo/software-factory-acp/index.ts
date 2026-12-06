@@ -59,6 +59,7 @@ import {
   parseAdwCommand,
 } from "./adw-catalog.ts";
 import { ADW_FUNCTIONS, adwEnv } from "./adws/index.ts";
+import { imageBlocks, saveAttachments, withAttachments } from "./attachments.ts";
 import { ConfigError, listConfigs, loadConfig, type SssfConfig, validateConfig } from "./config.ts";
 import { NodeGit } from "./git.ts";
 import { MemberPool } from "./member-pool.ts";
@@ -160,7 +161,7 @@ class FactoryAgent implements Agent {
       protocolVersion: PROTOCOL_VERSION,
       agentCapabilities: {
         loadSession: true,
-        promptCapabilities: { image: false, audio: false, embeddedContext: true },
+        promptCapabilities: { image: true, audio: false, embeddedContext: true },
         sessionCapabilities: { list: {} },
       },
       agentInfo: { name: "software-factory-acp", title: "Software Factory", version: "0.1.0" },
@@ -350,6 +351,15 @@ class FactoryAgent implements Agent {
     const abort = new AbortController();
     const git = new NodeGit(session.workspace);
     const sessionDir = join(session.workspace, cfg.defaults.data_dir, "sessions", adwRunId);
+    let attachments: string[];
+    try {
+      attachments = saveAttachments(imageBlocks(params.prompt), sessionDir, session.workspace);
+    } catch (error) {
+      lock.release();
+      const message = `could not save the attached images: ${error instanceof Error ? error.message : String(error)}`;
+      await this.#say(session, message);
+      throw RequestError.internalError(undefined, message);
+    }
     const tracerApi = process.env.FACTORY_API_URL ?? cfg.observability.api;
     const tracer = createTracer({
       adwId: adwRunId,
@@ -427,6 +437,7 @@ class FactoryAgent implements Agent {
       tracer,
       observability,
       sessionDir,
+      attachments,
       engineer: await engineerName(git),
       acpSessionId: session.id,
       signal: abort.signal,
@@ -467,7 +478,7 @@ class FactoryAgent implements Agent {
     let reason: string | undefined;
     try {
       const result = await ADW_FUNCTIONS[adwSpec.id](adwEnv(run), {
-        prompt: request,
+        prompt: withAttachments(request, attachments),
         agent: parsed.agent,
         base: parsed.base,
       });

@@ -60,6 +60,8 @@ export interface RunDeps {
   observability?: FactoryObservability;
   /** {data_dir}/sessions/{adw_id}: prompts, envelopes, context_handoff/ */
   sessionDir: string;
+  /** Images attached to the request, saved as files: paths relative to the workspace */
+  attachments?: string[];
   engineer: string;
   acpSessionId?: string;
   signal?: AbortSignal;
@@ -93,6 +95,8 @@ export class Run {
   readonly sessionDir: string;
   /** Where agents hand work to each other: plan.md, review.md, changes.diff, quality logs */
   readonly contextHandoffDir: string;
+  /** Images attached to the request (attachments.ts), relative to the workspace */
+  readonly attachments: readonly string[];
   readonly engineer: string;
   readonly acpSessionId: string | undefined;
   readonly signal: AbortSignal | undefined;
@@ -123,6 +127,7 @@ export class Run {
     this.observability = deps.observability;
     this.sessionDir = deps.sessionDir;
     this.contextHandoffDir = join(deps.sessionDir, "context_handoff");
+    this.attachments = deps.attachments ?? [];
     this.engineer = deps.engineer;
     this.acpSessionId = deps.acpSessionId;
     this.signal = deps.signal;
