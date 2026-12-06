@@ -6,6 +6,7 @@ import {
   findConfigOption,
   matchConfigValue,
   modelChange,
+  unmetPreferences,
 } from "./session-config.ts";
 
 // Shaped like what @agentclientprotocol/claude-agent-acp sends
@@ -190,5 +191,52 @@ describe("currentValues", () => {
       effort: "medium",
     });
     expect(currentValues([])).toEqual({ model: undefined, effort: undefined });
+  });
+});
+
+describe("unmetPreferences", () => {
+  const agy = (currentValue: string): SessionConfigOption => ({
+    id: "model",
+    name: "Model",
+    category: "model",
+    type: "select",
+    currentValue,
+    options: [
+      { value: "gemini-4-neon-medium", name: "Gemini 4 Neon (Medium)" },
+      { value: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
+    ],
+  });
+
+  it("says nothing when a display name is met by its id and the effort lives in the id", () => {
+    expect(unmetPreferences([agy("gemini-4-neon-high")], "Gemini 4 Neon (High)", "high")).toEqual(
+      [],
+    );
+  });
+
+  it("says nothing when the model and the effort option are on what was asked", () => {
+    const options = [modelOption("claude-opus-4-1"), effortOption("high")];
+    expect(unmetPreferences(options, "opus", "high")).toEqual([]);
+    // max steps down to the highest level offered: high here
+    expect(unmetPreferences(options, "opus", "max")).toEqual([]);
+  });
+
+  it("names a model or effort the agent doesn't offer", () => {
+    const options = [modelOption("default"), effortOption("default")];
+    expect(unmetPreferences(options, "gpt-9", "turbo")).toEqual([
+      `wanted model "gpt-9", which the agent doesn't offer; on "default"`,
+      `wanted effort "turbo", which the agent doesn't offer; on "default"`,
+    ]);
+  });
+
+  it("names a model the agent stayed off", () => {
+    expect(unmetPreferences([agy("gemini-4-neon-medium")], "Gemini 4 Neon (High)", "high")).toEqual(
+      ['wanted model "Gemini 4 Neon (High)", agent stayed on "gemini-4-neon-medium"'],
+    );
+  });
+
+  it("names an effort an agent without an effort setting can't take", () => {
+    expect(unmetPreferences([modelOption("claude-opus-4-1")], undefined, "high")).toEqual([
+      'wanted effort "high", but the agent offers no effort setting',
+    ]);
   });
 });

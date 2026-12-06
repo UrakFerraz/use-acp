@@ -9,7 +9,13 @@ import {
   type Usage,
 } from "@agentclientprotocol/sdk";
 import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
-import { type ConfigChange, currentValues, effortChange, modelChange } from "./session-config.ts";
+import {
+  type ConfigChange,
+  currentValues,
+  effortChange,
+  modelChange,
+  unmetPreferences,
+} from "./session-config.ts";
 
 /** What a member wants its agent set to, matched against whatever that agent offers. */
 export interface MemberPreferences {
@@ -223,15 +229,8 @@ export class AcpMember {
       console.error(
         `[${this.#logTag}] ${this.id}: model=${now.model ?? "default"} effort=${now.effort ?? "default"}`,
       );
-      for (const [name, want, got] of [
-        ["model", model, now.model],
-        ["effort", effort, now.effort],
-      ] as const) {
-        if (want && !got?.toLowerCase().includes(want.toLowerCase())) {
-          console.error(
-            `[${this.#logTag}] ${this.id}: wanted ${name} "${want}", agent stayed on "${got ?? "default"}"`,
-          );
-        }
+      for (const line of unmetPreferences(options, model, effort)) {
+        console.error(`[${this.#logTag}] ${this.id}: ${line}`);
       }
     } catch (error) {
       // A member that can't be configured still runs, on its agent's defaults
