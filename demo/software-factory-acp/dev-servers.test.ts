@@ -108,6 +108,31 @@ describe("devServers.settle", () => {
     expect(await site.settle()).toEqual([]);
   });
 
+  it("strapiServes waits out a 403 until the content type answers 404 or 200", async () => {
+    let seen = 0;
+    server = createServer((req, res) => {
+      // A new single type: forbidden until Strapi reloads and opens it, then "no entry yet"
+      res.statusCode = req.url === "/api/dia-dos-pais" ? (seen++ < 3 ? 403 : 404) : 500;
+      res.end();
+    });
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+    const strapi = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const site = devServers(dir, git, { ...fast, strapi });
+    expect(await site.strapiServes("/api/dia-dos-pais")).toBe(true);
+    expect(seen).toBe(4);
+  });
+
+  it("strapiServes gives up when the path never stops being forbidden", async () => {
+    server = createServer((_req, res) => {
+      res.statusCode = 403;
+      res.end();
+    });
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+    const strapi = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const site = devServers(dir, git, { ...fast, timeoutMs: 300, strapi });
+    expect(await site.strapiServes("api/x")).toBe(false);
+  });
+
   it("strips trailing slashes from the base URLs", () => {
     const site = devServers(dir, git, { next: "http://a.test/", strapi: "http://b.test//" });
     expect([site.next, site.strapi]).toEqual(["http://a.test", "http://b.test"]);

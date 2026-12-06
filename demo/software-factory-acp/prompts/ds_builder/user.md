@@ -27,7 +27,7 @@
 Implement `<context_handoff_dir>/plan.md` (or fix what `previous_envelope` reports), following `.factory/playbooks/design-system.md` and the playbook for `workflow`.
 
 - `component`: the component's files, its `.md` doc and `.demo.tsx`, the `catalog.ts` and `catalog-demos.ts` entries, and for a section its Strapi component JSON, adapter and registry entry.
-- `landing`: the single type (`strapi/src/api/<slug>/`), the Next route `next/app/(portinari)/<slug>/page.tsx`, the `PORTINARI_PATHS` entry, and when the plan lists missing components, `next/app/(portinari)/<slug>/MISSING-COMPONENTS.md` in the playbook's format. Do not write Strapi content: a later step does that through Strapi's MCP server.
+- `landing`: the single type (`strapi/src/api/<slug>/`), the Next route `next/app/(portinari)/<slug>/page.tsx` and the `PORTINARI_PATHS` entry. Its `dynamic_zone` allows exactly the plan's sections. When the plan lists missing components, the factory has already written `next/app/(portinari)/<slug>/MISSING-COMPONENTS.md` from it: leave that file as it is, and put nothing on the page in their place. Do not write Strapi content: a later step does that through Strapi's MCP server.
 
 ## Report
 

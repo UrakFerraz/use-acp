@@ -1,0 +1,417 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { adwById, remainingPlanned } from "../adw-catalog.ts";
+import { loadConfig } from "../config.ts";
+import {
+  landingDir,
+  landingSchemaPath,
+  PORTINARI_ROUTES,
+  SECTION_REGISTRY,
+} from "../design-system-gates.ts";
+import type { DevServers } from "../dev-servers.ts";
+import { BlockedError } from "../errors.ts";
+import type { NodeGit } from "../git.ts";
+import type { QualityResult } from "../quality.ts";
+import type { Run } from "../runner.ts";
+import { envelopeText, fakeSite, initRepo, makeRun, scriptedMember } from "../test-support.ts";
+import { dsLanding } from "./ds-landing.ts";
+import type { AdwEnv } from "./types.ts";
+
+const CONFIG = loadConfig("design-system");
+const SPEC = adwById("ds_landing");
+const SLUG = "dia-dos-pais";
+const SECTIONS = ["portinari-sections.cta-band", "portinari-sections.manifesto"];
+const MISSING_FILE = `${landingDir(SLUG)}/MISSING-COMPONENTS.md`;
+
+let dir: string;
+let git: NodeGit;
+
+function put(path: string, text: string): void {
+  mkdirSync(dirname(join(dir, path)), { recursive: true });
+  writeFileSync(join(dir, path), text);
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "factory-ds-landing-"));
+  git = await initRepo(dir);
+  put(
+    SECTION_REGISTRY,
+    `export const SECTIONS = {\n${SECTIONS.map((uid) => `  '${uid}': {},`).join("\n")}\n};\n`,
+  );
+  put(PORTINARI_ROUTES, "export const PORTINARI_PATHS = ['lancamentos'] as const;\n");
+  await git.run(["add", "--", SECTION_REGISTRY, PORTINARI_ROUTES]);
+  await git.run(["commit", "-q", "-m", "launchpad"]);
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+interface Scenario {
+  /** One verdict per verify phase, the last repeating */
+  checks: boolean[];
+  reviews: boolean[];
+  qa: boolean[];
+  /** The plan's missing components */
+  missing?: string[];
+}
+
+const SCENARIOS: Record<string, Scenario> = {
+  "all green": { checks: [true], reviews: [true], qa: [true] },
+  "missing components": { checks: [true], reviews: [true], qa: [true], missing: ["faq"] },
+  "checks always red": { checks: [false], reviews: [true], qa: [true] },
+  "checks red once": { checks: [false, true], reviews: [true], qa: [true] },
+  "review rejects once": { checks: [true], reviews: [false, true], qa: [true] },
+  "review always rejects": { checks: [true], reviews: [false], qa: [true] },
+  "qa fails once": { checks: [true], reviews: [true], qa: [false, true] },
+  "qa always fails": { checks: [true], reviews: [true], qa: [false] },
+};
+
+function quality(passed: boolean): QualityResult {
+  return {
+    passed,
+    checks: [
+      {
+        name: "typecheck",
+        command: "node tsc --noEmit -p next",
+        returncode: passed ? 0 : 2,
+        passed,
+        skipped: false,
+        duration_seconds: 0.1,
+        output_artifact: "typecheck.log",
+        output_tail: passed ? "" : "page.tsx(3,7): error TS2322",
+      },
+    ],
+    failures: passed ? [] : ["typecheck: exited 2\npage.tsx(3,7): error TS2322"],
+    artifacts: ["typecheck.log"],
+  };
+}
+
+const pick = (list: boolean[], i: number) => list[Math.min(i, list.length - 1)] ?? true;
+
+/** The planner writes its plan where the run hands off, and the spec copy. */
+function planner(run: () => Run, extra: Record<string, unknown> = {}) {
+  return () => {
+    const handoff = run().contextHandoffDir;
+    mkdirSync(handoff, { recursive: true });
+    writeFileSync(join(handoff, "plan.md"), "# Plan: dia dos pais\n");
+    put(`specs/abc12345_${SLUG}.md`, "# Plan: dia dos pais\n");
+    return envelopeText({
+      status: "success",
+      summary: "a Father's Day landing",
+      slug: SLUG,
+      title: "Dia dos Pais",
+      sections: SECTIONS.map((uid) => ({ uid, purpose: "", content: "" })),
+      artifacts: [join(handoff, "plan.md"), `specs/abc12345_${SLUG}.md`],
+      ...extra,
+    });
+  };
+}
+
+let edits = 0;
+/** The builder leaves the single type, the route and the proxy entry. */
+function builder(opts: { zone?: string[] } = {}) {
+  return () => {
+    put(
+      landingSchemaPath(SLUG),
+      JSON.stringify({
+        kind: "singleType",
+        options: { draftAndPublish: true },
+        attributes: {
+          title: { type: "string" },
+          dynamic_zone: { type: "dynamiczone", components: opts.zone ?? SECTIONS },
+        },
+      }),
+    );
+    put(
+      `${landingDir(SLUG)}/page.tsx`,
+      `export default function Page() { return null; } // ${++edits}\n`,
+    );
+    put(PORTINARI_ROUTES, `export const PORTINARI_PATHS = ['lancamentos', '${SLUG}'] as const;\n`);
+    return envelopeText({
+      status: "success",
+      summary: "the dia-dos-pais single type and route",
+      changed_files: [landingSchemaPath(SLUG), `${landingDir(SLUG)}/page.tsx`, PORTINARI_ROUTES],
+    });
+  };
+}
+
+function content(extra: Record<string, unknown> = {}) {
+  return envelopeText({
+    status: "success",
+    summary: "two sections written",
+    single_type: SLUG,
+    document_id: "doc123",
+    content_status: "draft",
+    sections_written: 2,
+    ...extra,
+  });
+}
+
+async function runScenario(
+  scenario: Scenario,
+  opts: {
+    site?: DevServers;
+    builderReplies?: ReturnType<typeof builder>[];
+    contentReplies?: string[];
+    /** One planner reply per entry, each overriding the default plan's fields */
+    plans?: Record<string, unknown>[];
+  } = {},
+) {
+  let review = 0;
+  let qaIndex = 0;
+  let verify = 0;
+  let theRun: Run | undefined;
+  const currentRun = () => theRun as Run;
+  const missing = (scenario.missing ?? []).map((name) => ({ name, purpose: `the ${name}` }));
+  const members = {
+    ds_planner: scriptedMember(
+      "ds_planner",
+      (opts.plans ?? [{}]).map((extra) =>
+        planner(currentRun, { missing_components: missing, ...extra }),
+      ),
+    ),
+    ds_builder: scriptedMember("ds_builder", opts.builderReplies ?? [builder()]),
+    ds_reviewer: scriptedMember("ds_reviewer", [
+      () =>
+        envelopeText(
+          pick(scenario.reviews, review++)
+            ? { status: "success", approved: true, findings: [] }
+            : { status: "success", approved: false, blocking: ["the page has no title"] },
+        ),
+    ]),
+    content_editor: scriptedMember("content_editor", opts.contentReplies ?? [content()]),
+    ds_qa: scriptedMember("ds_qa", [
+      () =>
+        envelopeText(
+          pick(scenario.qa, qaIndex++)
+            ? { status: "success", passed: true, checked_urls: ["http://site.test/x"] }
+            : {
+                status: "success",
+                passed: false,
+                checked_urls: ["http://site.test/x"],
+                problems: [{ where: "375px", problem: "the manifesto overflows" }],
+              },
+        ),
+    ]),
+    committer: scriptedMember("committer", [
+      envelopeText({ status: "success", commit_message: "feat(portinari): add /dia-dos-pais" }),
+    ]),
+  };
+  const { run, recorder } = makeRun({ dir, git, members, adw: "ds_landing", config: CONFIG });
+  theRun = run;
+  const next = async () => quality(pick(scenario.checks, verify++));
+  const env: AdwEnv = {
+    run,
+    quality: { runTests: next, runQuality: next },
+    changes: {
+      capture: async () => {
+        throw new Error("ds_landing never captures a change set");
+      },
+    },
+    git: { rev: async () => "a".repeat(40) },
+    site: opts.site ?? fakeSite().site,
+  };
+  let error: unknown;
+  let result: Awaited<ReturnType<typeof dsLanding>> | undefined;
+  try {
+    result = await dsLanding(env, { prompt: "a Father's Day page like the screenshot" });
+  } catch (e) {
+    error = e;
+  }
+  return { names: recorder.phaseNames(), result, error, recorder, members };
+}
+
+async function lastCommit(): Promise<{ subject: string; files: string[] }> {
+  const subject = (await git.run(["log", "-1", "--format=%s"])).stdout.trim();
+  const files = (await git.run(["show", "--name-only", "--format=", "HEAD"])).stdout
+    .trim()
+    .split("\n")
+    .filter(Boolean);
+  return { subject, files };
+}
+
+function isOrderedSubsequence(actual: string[], planned: string[]): boolean {
+  let i = 0;
+  for (const name of actual) {
+    while (i < planned.length && planned[i] !== name) i++;
+    if (i === planned.length) return false;
+    i++;
+  }
+  return true;
+}
+
+describe("ds_landing conforms to its catalog plan", () => {
+  const planned = SPEC?.plannedPhases ?? [];
+  const plannedNames = planned.map((p) => p.name);
+
+  it("the all-green run is exactly the plan's certain phases, and is committed once", async () => {
+    const { names, result, error } = await runScenario(SCENARIOS["all green"] as Scenario);
+    expect(error).toBeUndefined();
+    expect(result).toEqual({ accepted: true });
+    expect(names).toEqual(planned.filter((p) => !p.optional).map((p) => p.name));
+    const commit = await lastCommit();
+    expect(commit.subject).toBe("feat(portinari): add /dia-dos-pais");
+    expect(commit.files.sort()).toEqual(
+      [
+        landingSchemaPath(SLUG),
+        `${landingDir(SLUG)}/page.tsx`,
+        PORTINARI_ROUTES,
+        `specs/abc12345_${SLUG}.md`,
+      ].sort(),
+    );
+  });
+
+  it("every scenario runs an ordered subsequence of the plan, and together they reach all of it", async () => {
+    const reached = new Set<string>();
+    for (const scenario of Object.values(SCENARIOS)) {
+      const { names } = await runScenario(scenario);
+      expect(isOrderedSubsequence(names, plannedNames), names.join(" > ")).toBe(true);
+      expect(remainingPlanned(planned, names).every((p) => plannedNames.includes(p.name))).toBe(
+        true,
+      );
+      for (const name of names) reached.add(name);
+    }
+    expect([...reached].sort()).toEqual([...plannedNames].sort());
+  });
+
+  it("phase owners and kinds match the plan", async () => {
+    const { recorder } = await runScenario(SCENARIOS["qa fails once"] as Scenario);
+    for (const phase of recorder.phases.values()) {
+      const plan = planned.find((p) => p.name === phase.name);
+      expect(phase.kind, String(phase.name)).toBe(plan?.kind);
+      if (plan?.kind !== "engineer") expect(phase.owner, String(phase.name)).toBe(plan?.owner);
+    }
+  });
+});
+
+describe("ds_landing paths", () => {
+  it("stops at preflight, before any agent, when Strapi does not answer", async () => {
+    const { names, error, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      site: fakeSite({ strapiUp: false }).site,
+    });
+    expect(error).toBeInstanceOf(BlockedError);
+    expect((error as Error).message).toContain("Strapi isn't running at http://cms.test");
+    expect(names).toEqual(["request", "preflight"]);
+    expect(members.ds_planner.asked).toEqual([]);
+  });
+
+  it("builds the page without its missing components, documents them, and says so", async () => {
+    const { result, names } = await runScenario(SCENARIOS["missing components"] as Scenario);
+    expect(result?.accepted).toBe(true);
+    expect(names.indexOf("document_missing")).toBe(names.indexOf("plan") + 1);
+    const doc = readFileSync(join(dir, MISSING_FILE), "utf8");
+    expect(doc).toContain("# Missing components: dia-dos-pais");
+    expect(doc).toContain("## faq\n\n- **Purpose:** the faq");
+    expect((await lastCommit()).files).toContain(MISSING_FILE);
+    expect(result?.note).toBe(
+      `Built without 1 missing component(s): \`faq\`. Each is written up as a ds_component request in \`${MISSING_FILE}\`.`,
+    );
+  });
+
+  it("writes no MISSING-COMPONENTS.md and no note when nothing is missing", async () => {
+    const { result } = await runScenario(SCENARIOS["all green"] as Scenario);
+    expect(existsSync(join(dir, MISSING_FILE))).toBe(false);
+    expect(result?.note).toBeUndefined();
+  });
+
+  it("names the missing components even when the run is not accepted", async () => {
+    const { result } = await runScenario({
+      ...(SCENARIOS["checks always red"] as Scenario),
+      missing: ["faq"],
+    });
+    expect(result?.accepted).toBe(false);
+    expect(result?.note).toContain("`faq`");
+  });
+
+  it("sends a plan with an unregistered section back to the planner", async () => {
+    const unregistered = [...SECTIONS, "portinari-sections.pricing-table"].map((uid) => ({ uid }));
+    const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plans: [{ sections: unregistered }, {}],
+    });
+    expect(result?.accepted).toBe(true);
+    expect(members.ds_planner.asked).toHaveLength(2);
+    expect(members.ds_planner.asked[1]).toContain("portinari-sections.pricing-table");
+  });
+
+  it("sends a build whose zone lacks a planned section back to the builder", async () => {
+    const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      builderReplies: [builder({ zone: [SECTIONS[0] as string] }), builder()],
+    });
+    expect(result?.accepted).toBe(true);
+    expect(members.ds_builder.asked[1]).toContain("portinari-sections.manifesto");
+  });
+
+  it("waits for Strapi to serve the single type before the content editor writes", async () => {
+    const fake = fakeSite();
+    const { names } = await runScenario(SCENARIOS["all green"] as Scenario, { site: fake.site });
+    expect(fake.calls).toContain(`serves /api/${SLUG}`);
+    expect(names.indexOf("strapi_ready")).toBe(names.indexOf("content") - 1);
+  });
+
+  it("needs the engineer when Strapi never serves the single type", async () => {
+    const { error, names, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      site: fakeSite({ serves: [false] }).site,
+    });
+    expect(error).toBeInstanceOf(BlockedError);
+    expect((error as Error).message).toContain(`never served /api/${SLUG}`);
+    expect(names.at(-1)).toBe("strapi_ready");
+    expect(members.content_editor.asked).toEqual([]);
+  });
+
+  it("sends published content back to the content editor in the same phase", async () => {
+    const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      contentReplies: [content({ content_status: "published" }), content()],
+    });
+    expect(result?.accepted).toBe(true);
+    expect(members.content_editor.asked).toHaveLength(2);
+    expect(members.content_editor.asked[1]).toContain("unpublish");
+  });
+
+  it("QA opens the draft preview and never sees the preview secret", async () => {
+    const { members } = await runScenario(SCENARIOS["all green"] as Scenario);
+    const ask = members.ds_qa.asked[0] ?? "";
+    expect(ask).toContain(
+      "http://site.test/api/preview?secret=<PREVIEW_SECRET from next/.env>&url=/dia-dos-pais&status=draft",
+    );
+  });
+
+  it("a QA failure goes to the builder, then the checks, Strapi and the content editor again", async () => {
+    const { names, result, members } = await runScenario(SCENARIOS["qa fails once"] as Scenario);
+    expect(result?.accepted).toBe(true);
+    expect(names.slice(names.indexOf("qa_1"))).toEqual([
+      "qa_1",
+      "fix_qa",
+      "verify_qa",
+      "strapi_ready_qa",
+      "content_qa",
+      "qa_2",
+      "commit_message",
+      "commit",
+    ]);
+    expect(members.content_editor.asked[1]).toContain("the manifesto overflows");
+  });
+
+  it("commits nothing when QA never passes", async () => {
+    const before = (await git.run(["rev-parse", "HEAD"])).stdout.trim();
+    const { result } = await runScenario(SCENARIOS["qa always fails"] as Scenario);
+    expect(result).toEqual({
+      accepted: false,
+      reason: "the browser check still found blocking problems",
+    });
+    expect((await git.run(["rev-parse", "HEAD"])).stdout.trim()).toBe(before);
+  });
+
+  it("commits nothing when the checks stay red", async () => {
+    const { result, names } = await runScenario(SCENARIOS["checks always red"] as Scenario);
+    expect(result?.accepted).toBe(false);
+    expect(names).not.toContain("content");
+  });
+
+  it("the commit names the draft it was checked against", async () => {
+    const { members } = await runScenario(SCENARIOS["all green"] as Scenario);
+    expect(members.committer.asked[0]).toContain("landing /dia-dos-pais (draft doc123)");
+  });
+});

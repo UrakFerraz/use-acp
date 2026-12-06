@@ -19,7 +19,8 @@ export type AdwId =
   | "plan_build_test_quality"
   | "quality"
   | "simple_sdlc"
-  | "ds_component";
+  | "ds_component"
+  | "ds_landing";
 
 /** An agent name from the config's roster (planner, builder, scout, reviewer, documenter, ...) */
 export type AgentName = string;
@@ -274,6 +275,42 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       agent("qa_1", "ds_qa"),
       agent("fix_qa", "ds_builder", { optional: true }),
       code("verify_qa", QUALITY_OWNER, { optional: true, certainAfter: "fix_qa" }),
+      agent("qa_2", "ds_qa", { optional: true, certainAfter: "fix_qa" }),
+      agent("commit_message", "committer"),
+      code("commit", GIT_OWNER),
+    ],
+  },
+  {
+    id: "ds_landing",
+    script: "adw_ds_landing",
+    name: "Design-system landing page",
+    description:
+      "Build one landing page from the design system's existing sections: a Strapi single type and its Next route, missing components documented instead of faked, checks, review, the content written as a Strapi draft, a browser check of the draft, one commit.",
+    requiredAgents: [
+      "ds_planner",
+      "ds_builder",
+      "ds_reviewer",
+      "content_editor",
+      "ds_qa",
+      "committer",
+    ],
+    roster: DESIGN_SYSTEM_ROSTER,
+    plannedPhases: [
+      request,
+      code("preflight", QUALITY_OWNER),
+      agent("plan", "ds_planner"),
+      code("document_missing", QUALITY_OWNER, { optional: true }),
+      agent("build", "ds_builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),
+      ...reviewLoop(DS_MAX_REVIEWS, "ds_reviewer", "ds_builder"),
+      code("reverify", QUALITY_OWNER, { optional: true }),
+      code("strapi_ready", QUALITY_OWNER),
+      agent("content", "content_editor"),
+      agent("qa_1", "ds_qa"),
+      agent("fix_qa", "ds_builder", { optional: true }),
+      code("verify_qa", QUALITY_OWNER, { optional: true, certainAfter: "fix_qa" }),
+      code("strapi_ready_qa", QUALITY_OWNER, { optional: true, certainAfter: "fix_qa" }),
+      agent("content_qa", "content_editor", { optional: true, certainAfter: "fix_qa" }),
       agent("qa_2", "ds_qa", { optional: true, certainAfter: "fix_qa" }),
       agent("commit_message", "committer"),
       code("commit", GIT_OWNER),

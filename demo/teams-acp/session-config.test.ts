@@ -1,4 +1,4 @@
-import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import type { SessionConfigOption, SessionConfigSelectOption } from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
 import {
   currentValues,
@@ -104,7 +104,8 @@ describe("modelChange and effortChange", () => {
 describe("effortChange above high", () => {
   const withXhigh = (): SessionConfigOption => {
     const option = effortOption() as Extract<SessionConfigOption, { type: "select" }>;
-    return { ...option, options: [...option.options, { value: "xhigh", name: "Extra high" }] };
+    const flat = option.options as SessionConfigSelectOption[];
+    return { ...option, options: [...flat, { value: "xhigh", name: "Extra high" }] };
   };
 
   it("asks for xhigh when the model offers it", () => {

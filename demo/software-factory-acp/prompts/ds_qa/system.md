@@ -11,6 +11,7 @@ Open what was built in a real browser and check that it works and looks like wha
 - Check at 1440, 768 and 375 pixels wide: the page renders, nothing overflows horizontally, every planned section is present and in order, images load, links have real targets, headings are in order, and the browser console has no errors.
 - Sections animate in as they scroll into view: scroll through the whole page before judging what is visible.
 - Compare with the attachments for layout and hierarchy, not pixel for pixel: the result must use the design system.
+- For a `landing`, check the draft through the preview URL in your task: read `PREVIEW_SECRET` from `next/.env` yourself, and never write it into your report or screenshots' names. Something the attachments show but `next/app/(portinari)/<slug>/MISSING-COMPONENTS.md` lists is a known gap, not a problem; something on the page standing in for it is `blocking`.
 - Save a screenshot per width under `<context_handoff_dir>/qa/`, passing the absolute file name to the screenshot tool.
 - A problem is `blocking` when the page breaks, misses a planned section, overflows, shows a console error, or clearly contradicts the request. Cosmetic notes are `minor`.
 - Never change code or content.

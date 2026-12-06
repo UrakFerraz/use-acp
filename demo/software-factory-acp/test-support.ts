@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ADWS, type AdwId, type AdwSpec } from "./adw-catalog.ts";
 import { loadConfig, type SssfConfig } from "./config.ts";
+import type { DevServers } from "./dev-servers.ts";
 import { NodeGit } from "./git.ts";
 import type { MemberLike, MemberLikeReply } from "./member-pool.ts";
 import { MemberPool } from "./member-pool.ts";
@@ -188,4 +189,47 @@ export function makeRun(opts: {
   });
   run.start();
   return { run, recorder };
+}
+
+/**
+ * Dev servers for the design-system ADWs' tests: the site and Strapi answer unless told not to,
+ * and `settle()` returns the scripted generated files, one list per call (the last repeats).
+ */
+export function fakeSite(
+  opts: {
+    nextUp?: boolean;
+    nextSlow?: boolean;
+    strapiUp?: boolean;
+    settles?: string[][];
+    /** strapiServes() answers, one per call (the last repeats); default true */
+    serves?: boolean[];
+  } = {},
+) {
+  let settled = 0;
+  let served = 0;
+  const calls: string[] = [];
+  const site: DevServers = {
+    next: "http://site.test",
+    strapi: "http://cms.test",
+    reachable: async (url) => {
+      calls.push(url);
+      return url.startsWith("http://site.test") ? opts.nextUp !== false : opts.strapiUp !== false;
+    },
+    waitFor: async (url) => {
+      calls.push(url);
+      if (!url.startsWith("http://site.test")) return opts.strapiUp !== false ? "answers" : "down";
+      if (opts.nextSlow) return "slow";
+      return opts.nextUp !== false ? "answers" : "down";
+    },
+    settle: async () => {
+      const list = opts.settles ?? [[]];
+      return list[Math.min(settled++, list.length - 1)] ?? [];
+    },
+    strapiServes: async (apiPath) => {
+      calls.push(`serves ${apiPath}`);
+      const list = opts.serves ?? [true];
+      return list[Math.min(served++, list.length - 1)] ?? true;
+    },
+  };
+  return { site, calls };
 }

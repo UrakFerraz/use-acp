@@ -9,6 +9,7 @@ import { buildReview } from "./build-review.ts";
 import { buildTest } from "./build-test.ts";
 import { document } from "./document.ts";
 import { dsComponent } from "./ds-component.ts";
+import { dsLanding } from "./ds-landing.ts";
 import { plan } from "./plan.ts";
 import { planBuild } from "./plan-build.ts";
 import { planBuildTest } from "./plan-build-test.ts";
@@ -36,6 +37,7 @@ export const ADW_FUNCTIONS: Record<AdwId, AdwFn> = {
   quality,
   simple_sdlc: simpleSdlc,
   ds_component: dsComponent,
+  ds_landing: dsLanding,
 };
 
 /** The real environment an ADW runs in: the workspace's own suite and git history. */

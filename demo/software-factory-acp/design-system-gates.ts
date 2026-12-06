@@ -132,6 +132,93 @@ export const sectionsRegistered: Gate = {
   },
 };
 
+/** The landing's single type, as the playbook lays it out. */
+export function landingSchemaPath(slug: string): string {
+  return `strapi/src/api/${slug}/content-types/${slug}/schema.json`;
+}
+
+export const PORTINARI_ROUTES = "next/lib/portinari/routes.ts";
+
+/**
+ * A landing was built as planned: its single type holds a dynamic zone of exactly the planned
+ * sections, its route exists, and the proxy lets `/<slug>` through.
+ */
+export function landingBuilt(slug: string, sections: string[]): Gate {
+  return {
+    name: `landing_built(${slug})`,
+    run(_envelope, ctx) {
+      const report = new GateReport();
+      const schemaPath = landingSchemaPath(slug);
+      let schema: {
+        kind?: string;
+        options?: { draftAndPublish?: boolean };
+        attributes?: Record<string, { type?: string; components?: string[] }>;
+      } = {};
+      const text = read(join(ctx.workspace, schemaPath));
+      try {
+        schema = text ? JSON.parse(text) : {};
+      } catch {
+        report.check(schemaPath, false, "is not valid JSON");
+        return report;
+      }
+      report.check(schemaPath, text.length > 0, text ? "exists" : "does not exist");
+      if (!text) return report;
+      const single = schema.kind === "singleType";
+      report.check(
+        "kind",
+        single,
+        single ? "singleType" : `${String(schema.kind)}, not singleType`,
+      );
+      report.check(
+        "draftAndPublish",
+        schema.options?.draftAndPublish === true,
+        schema.options?.draftAndPublish === true ? "on" : "off: the draft could not stay a draft",
+      );
+      const zone = schema.attributes?.dynamic_zone;
+      const allowed = new Set(zone?.type === "dynamiczone" ? (zone.components ?? []) : []);
+      report.check(
+        "dynamic_zone",
+        zone?.type === "dynamiczone",
+        zone ? `type ${String(zone.type)}` : "no dynamic_zone attribute",
+      );
+      for (const uid of sections) {
+        report.check(
+          uid,
+          allowed.has(uid),
+          allowed.has(uid) ? "allowed in the zone" : "planned, but not in the dynamic_zone",
+        );
+      }
+      const page = `${landingDir(slug)}/page.tsx`;
+      const hasPage = read(join(ctx.workspace, page)).length > 0;
+      report.check(page, hasPage, hasPage ? "exists" : "does not exist");
+      const routes = read(join(ctx.workspace, PORTINARI_ROUTES));
+      const listed = new RegExp(`['"]${slug}['"]`).test(routes);
+      report.check(
+        PORTINARI_ROUTES,
+        listed,
+        listed ? `lists '${slug}'` : `no '${slug}' in PORTINARI_PATHS: the proxy redirects it`,
+      );
+      return report;
+    },
+  };
+}
+
+/** The content step wrote this landing's single type, not another one. */
+export function contentFor(slug: string): Gate {
+  return {
+    name: `content_for(${slug})`,
+    run(envelope) {
+      const report = new GateReport();
+      const written = String(envelope.single_type ?? "");
+      return report.check(
+        "single_type",
+        written === slug,
+        written === slug ? slug : `"${written}" written, but the page is "${slug}"`,
+      );
+    },
+  };
+}
+
 /** The landing's MISSING-COMPONENTS.md exists and names every missing component. */
 export function missingDocumented(slug: string, missing: { name: string }[]): Gate {
   const path = `${landingDir(slug)}/${MISSING_COMPONENTS_FILE}`;

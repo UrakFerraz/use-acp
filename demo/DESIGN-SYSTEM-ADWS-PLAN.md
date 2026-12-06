@@ -210,6 +210,28 @@ Failed at `revise_1` after 41 minutes; nothing committed. The work it built pass
 - **The gate and the schema check only matched quoted catalog-demos keys.** Prettier writes `manifesto:` unquoted. Fixed in both (factory `9fd22e6`, launchpad `df9bd7f`).
 - **The plan asked for a change no agent may make.** The planner foresaw the quoting problem and planned to fix `.factory/check-strapi-schemas.mjs`; the builder put it back and used `// prettier-ignore`; the reviewer blocked on that; the builder then edited the protected script, which was rolled back and stopped the run. The ds prompts now say `.factory/` is off-limits (except the run's handoff folder), and that a finding needing a change there is a note for the engineer, never blocking.
 
+## Stage 7: what was built
+
+- **The `ds_landing` ADW** (`adws/ds-landing.ts`) runs these phases:
+  - `request` and `preflight` (the site and Strapi must both answer);
+  - `plan` (ds_planner, gated by `sectionsRegistered`);
+  - `document_missing` (code, only when the plan lists missing components);
+  - `build` (ds_builder, gated by `landingBuilt` and, when components are missing, `missingDocumented`);
+  - `verify_i`/`fix_i`, then `review_i`/`revise_i`, then `reverify`;
+  - `strapi_ready`, then `content` (content_editor, gated by `draftOnly` and `contentFor`);
+  - `qa_1`, then on failure `fix_qa`, `verify_qa`, `strapi_ready_qa`, `content_qa` and `qa_2`;
+  - `commit_message` and `commit`.
+- **Review comes before the content, not after it as the design had it.** A revision can change the single type's schema, so writing the draft once, against the reviewed schema, saves a second content pass. The reviewer judges the code; QA judges the content in the draft preview.
+- **The factory writes `MISSING-COMPONENTS.md`.** `missing-components.ts` renders it from the plan, in the playbook's format, each entry ready to paste as a `ds_component` request. The builder is told to leave it as it is. The run's chat ends with a note that names the missing components and that file, whether the run was accepted or not. That note is `AdwResult.note`, which `index.ts` says after the closing line.
+- **`strapi_ready` waits for the new single type.** It waits for the generated types to settle, then for Strapi to serve the new type: `DevServers.strapiServes("/api/<slug>")` waits until it answers 200 or 404, never 403. A type that is never served stops the run as "needs you".
+- **QA opens the draft through `/api/preview`.** It reads `PREVIEW_SECRET` from `next/.env` itself, so the secret never appears in a prompt or a trace. A gap that `MISSING-COMPONENTS.md` lists is not a QA problem; a stand-in for one is blocking.
+- **When QA fails,** the builder fixes the code and the checks run again. Strapi is waited for again, and the content editor corrects the draft from QA's report.
+- **New gates:**
+  - `landingBuilt(slug, sections)`: a singleType with draftAndPublish, whose dynamic zone allows every planned section, plus the page route and the `PORTINARI_PATHS` entry;
+  - `contentFor(slug)`: the content step wrote this page's single type.
+- **Shared with `ds_component`:** `dsSteps`, `checksWithFixes` and `reviewWithRevisions`. Kanban knows `ds_landing`, and the chooser has a rule for it.
+- **Before stage 8:** the content editor's Strapi MCP needs `LAUNCHPAD_STRAPI_TOKEN` in the factory hub's environment, and the hub restarted. Without it the run stops before it starts, and says so.
+
 ## Stage 6b: the rerun that died at the commit message (a3b6dfd5)
 
 These phases all passed: request, preflight, plan, build, `verify_1`, `review_1` (approved in the first round) and `qa_1` (browser). After 18 minutes the run reached `commit_message`. Five minutes later (13:47Z) the factory process was gone; the backend's record reads "the factory process stopped reporting". Nothing was committed: 2.97M tokens, $2.83.
