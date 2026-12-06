@@ -59,7 +59,7 @@ describe("built-in presets", () => {
     );
     expect(cast).toEqual({
       ds_planner: "claude opus xhigh",
-      ds_builder: "agy neon high",
+      ds_builder: "agy Gemini 4 Neon (High) high",
       ds_reviewer: "claude opus high",
       content_editor: "claude opus medium",
       ds_qa: "claude opus medium",
