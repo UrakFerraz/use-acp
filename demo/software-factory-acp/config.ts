@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { McpServer } from "@agentclientprotocol/sdk";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { AGENT_CONFIGS } from "../lib/agents.ts";
@@ -50,6 +51,31 @@ const DefaultsSchema = z.object({
   data_dir: z.string().default(".factory"),
 });
 
+const stringMap = z.record(z.string(), z.string());
+
+/**
+ * An MCP server one agent's session gets (ACP `newSession.mcpServers`). Written as maps in YAML
+ * and turned into ACP's shapes by `toAcpMcpServers`. Any value may name `${VAR}` or
+ * `${VAR:-default}`, read from the factory's environment when the member is created -- secrets
+ * such as API tokens stay out of the roster.
+ */
+const McpServerSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("http"),
+    name: z.string().min(1),
+    url: z.string().min(1),
+    headers: stringMap.default({}),
+  }),
+  z.object({
+    type: z.literal("stdio"),
+    name: z.string().min(1),
+    /** A bare name (npx) is looked up on PATH: ACP wants an absolute path */
+    command: z.string().min(1),
+    args: z.array(z.string()).default([]),
+    env: stringMap.default({}),
+  }),
+]);
+
 const AgentSchema = z.object({
   name: z.string().regex(/^[A-Za-z0-9_-]+$/, "an agent name is a single word"),
   coding_agent: z.string(),
@@ -62,6 +88,16 @@ const AgentSchema = z.object({
   tools: pathList.nullable().default(null),
   /** null = unrestricted (except protected_files) · [] = read-only · [...] = only these paths */
   writes: pathList.nullable().default(null),
+  /** MCP servers this agent's session gets. Per agent only: never inherited from `defaults`. */
+  mcp_servers: z.preprocess(
+    (servers) =>
+      Array.isArray(servers)
+        ? servers.map((s) =>
+            s && typeof s === "object" && !("type" in s) ? { ...s, type: "stdio" } : s,
+          )
+        : servers,
+    z.array(McpServerSchema).default([]),
+  ),
 });
 
 /** One deterministic quality command, as an argv (never a shell string). null = not configured. */
@@ -91,6 +127,7 @@ const ConfigSchema = z.object({
 });
 
 export type AgentConfig = z.infer<typeof AgentSchema>;
+export type McpServerConfig = z.infer<typeof McpServerSchema>;
 export type QualityConfig = z.infer<typeof QualitySchema>;
 
 export interface SssfConfig extends z.infer<typeof ConfigSchema> {
@@ -218,7 +255,11 @@ export function resolveAgent(cfg: SssfConfig, name: AgentName): AgentConfig {
  * actually run -- a known ACP agent with a websocket to reach it, and both prompt files on disk.
  * Returns the problems; an empty list means the config is ready for that ADW.
  */
-export function validateConfig(cfg: SssfConfig, required: AgentName[]): string[] {
+export function validateConfig(
+  cfg: SssfConfig,
+  required: AgentName[],
+  env: EnvLookup = process.env,
+): string[] {
   const problems: string[] = [];
   for (const name of required) {
     const agent = cfg.agents.find((a) => a.name === name);
@@ -239,8 +280,70 @@ export function validateConfig(cfg: SssfConfig, required: AgentName[]): string[]
       const path = agent.prompt_engineering[label];
       if (!existsSync(path)) problems.push(`agent "${name}": ${label} prompt not found: ${path}`);
     }
+    try {
+      toAcpMcpServers(agent.mcp_servers, env);
+    } catch (error) {
+      problems.push(`agent "${name}": ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   return problems;
+}
+
+/** Environment lookups the MCP expansion may read: the process's by default, a fixture in tests. */
+export type EnvLookup = Record<string, string | undefined>;
+
+const ENV_REF = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
+
+/** Expands `${VAR}` / `${VAR:-default}`; a variable that is unset (or empty) with no default throws. */
+export function expandEnv(value: string, env: EnvLookup, where: string): string {
+  return value.replace(ENV_REF, (_match, name: string, fallback: string | undefined) => {
+    const found = env[name];
+    if (found !== undefined && found !== "") return found;
+    if (fallback !== undefined) return fallback;
+    throw new ConfigError(`${where} needs the environment variable ${name}, which is not set`);
+  });
+}
+
+/** A bare command name resolved on PATH, as ACP's stdio servers need an absolute path. */
+export function resolveCommand(command: string, env: EnvLookup): string {
+  if (isAbsolute(command) || command.includes("/")) return resolve(command);
+  for (const dir of (env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, command);
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // not here: keep looking
+    }
+  }
+  throw new ConfigError(`MCP server command "${command}" was not found on PATH`);
+}
+
+/** An agent's `mcp_servers`, expanded and in ACP's `newSession` shape. Throws ConfigError. */
+export function toAcpMcpServers(
+  servers: McpServerConfig[],
+  env: EnvLookup = process.env,
+): McpServer[] {
+  return servers.map((server): McpServer => {
+    const where = `MCP server "${server.name}"`;
+    const pairs = (map: Record<string, string>) =>
+      Object.entries(map).map(([name, value]) => ({ name, value: expandEnv(value, env, where) }));
+    if (server.type === "http") {
+      return {
+        type: "http",
+        name: server.name,
+        url: expandEnv(server.url, env, where),
+        headers: pairs(server.headers),
+      };
+    }
+    return {
+      name: server.name,
+      command: resolveCommand(expandEnv(server.command, env, where), env),
+      args: server.args.map((arg) => expandEnv(arg, env, where)),
+      env: pairs(server.env),
+    };
+  });
 }
 
 /** The websocket the demo reaches an ACP agent on (demo/lib/agents.ts). */
@@ -249,8 +352,10 @@ export function wsUrlFor(codingAgent: string): string | undefined {
 }
 
 /**
- * Upstream's thinking ladder, on the effort levels ACP agents offer (low/medium/high). The value
- * is matched fuzzily against the agent's own options, so an agent without effort just ignores it.
+ * Upstream's thinking ladder, on the effort levels ACP agents offer (low/medium/high, and
+ * xhigh/max on models that have them). The value is matched fuzzily against the agent's own
+ * options; one the agent doesn't offer steps down xhigh -> high (teams-acp/session-config.ts
+ * `effortChange`), and an agent without effort just ignores it.
  */
 export function thinkingToEffort(thinking: Thinking): string | undefined {
   switch (thinking) {
@@ -261,8 +366,10 @@ export function thinkingToEffort(thinking: Thinking): string | undefined {
       return "low";
     case "medium":
       return "medium";
-    default:
+    case "high":
       return "high";
+    default:
+      return thinking;
   }
 }
 

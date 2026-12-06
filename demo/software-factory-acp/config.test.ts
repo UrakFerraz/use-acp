@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: the roster syntax under test is ${VAR}, not a template literal
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,11 +7,13 @@ import { ADWS, CONFIG_PRESETS } from "./adw-catalog.ts";
 import {
   CONFIGS_DIR,
   ConfigError,
+  expandEnv,
   listConfigs,
   loadConfig,
   parseConfig,
   resolveAgent,
   thinkingToEffort,
+  toAcpMcpServers,
   validateConfig,
   workspaceConfigPath,
 } from "./config.ts";
@@ -153,11 +156,98 @@ describe("workspace config", () => {
 });
 
 describe("thinkingToEffort", () => {
-  it("maps upstream's seven levels onto low/medium/high", () => {
+  it("maps upstream's seven levels onto the agents' effort levels, keeping xhigh and max", () => {
     expect(thinkingToEffort("off")).toBeUndefined();
     expect(thinkingToEffort("minimal")).toBe("low");
     expect(thinkingToEffort("medium")).toBe("medium");
-    expect(thinkingToEffort("xhigh")).toBe("high");
-    expect(thinkingToEffort("max")).toBe("high");
+    expect(thinkingToEffort("high")).toBe("high");
+    // a model without them steps down to high when the member connects (effortChange)
+    expect(thinkingToEffort("xhigh")).toBe("xhigh");
+    expect(thinkingToEffort("max")).toBe("max");
+  });
+});
+
+describe("mcp_servers", () => {
+  const path = join(tmpdir(), "x", "sssf.config.yaml");
+  const roster = [
+    "defaults:",
+    "  mcp_servers:",
+    "    - {name: ignored, command: npx}",
+    "agents:",
+    "  - name: content_editor",
+    "    mcp_servers:",
+    "      - type: http",
+    "        name: strapi",
+    '        url: "${STRAPI_URL:-http://localhost:1337}/mcp"',
+    "        headers: {Authorization: 'Bearer ${STRAPI_TOKEN}'}",
+    "  - name: qa",
+    "    mcp_servers:",
+    "      - name: playwright",
+    "        command: node",
+    '        args: ["@playwright/mcp@0.0.86", --headless]',
+    "        env: {DEBUG: '${QA_DEBUG:-0}'}",
+    "  - name: builder",
+  ].join("\n");
+
+  it("parses http and stdio servers per agent, never inherited from defaults", () => {
+    const cfg = parseConfig(roster, "t", path);
+    expect(resolveAgent(cfg, "content_editor").mcp_servers).toEqual([
+      {
+        type: "http",
+        name: "strapi",
+        url: "${STRAPI_URL:-http://localhost:1337}/mcp",
+        headers: { Authorization: "Bearer ${STRAPI_TOKEN}" },
+      },
+    ]);
+    expect(resolveAgent(cfg, "qa").mcp_servers[0]).toMatchObject({
+      type: "stdio",
+      command: "node",
+    });
+    expect(resolveAgent(cfg, "builder").mcp_servers).toEqual([]);
+  });
+
+  it("expands the environment into ACP's shapes, resolving a bare command on PATH", () => {
+    const cfg = parseConfig(roster, "t", path);
+    const env = { STRAPI_TOKEN: "secret", PATH: process.env.PATH };
+    expect(toAcpMcpServers(resolveAgent(cfg, "content_editor").mcp_servers, env)).toEqual([
+      {
+        type: "http",
+        name: "strapi",
+        url: "http://localhost:1337/mcp",
+        headers: [{ name: "Authorization", value: "Bearer secret" }],
+      },
+    ]);
+    const [qa] = toAcpMcpServers(resolveAgent(cfg, "qa").mcp_servers, env);
+    expect(qa).toMatchObject({
+      name: "playwright",
+      args: ["@playwright/mcp@0.0.86", "--headless"],
+      env: [{ name: "DEBUG", value: "0" }],
+    });
+    expect(qa && "command" in qa && qa.command).toMatch(/^\/.*\/node$/);
+  });
+
+  // This roster's agents have no prompt files: only the MCP problems are under test here
+  const mcpProblems = (problems: string[]) => problems.filter((p) => p.includes("MCP server"));
+
+  it("fails validation, naming the variable, only for the agents an ADW needs", () => {
+    const cfg = parseConfig(roster, "t", path);
+    expect(
+      mcpProblems(validateConfig(cfg, ["content_editor"], { PATH: process.env.PATH })),
+    ).toEqual([
+      'agent "content_editor": MCP server "strapi" needs the environment variable STRAPI_TOKEN, which is not set',
+    ]);
+    expect(mcpProblems(validateConfig(cfg, ["builder"], {}))).toEqual([]);
+  });
+
+  it("reports a command that is not on PATH", () => {
+    const cfg = parseConfig(roster.replace("command: node", "command: no-such-mcp"), "t", path);
+    expect(mcpProblems(validateConfig(cfg, ["qa"], { PATH: process.env.PATH }))[0]).toMatch(
+      /"no-such-mcp" was not found on PATH/,
+    );
+  });
+
+  it("an empty variable counts as unset", () => {
+    expect(() => expandEnv("${X}", { X: "" }, "here")).toThrow(/needs the environment variable X/);
+    expect(expandEnv("a${X:-b}c", {}, "here")).toBe("abc");
   });
 });

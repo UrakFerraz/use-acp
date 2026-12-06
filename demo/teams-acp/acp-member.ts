@@ -1,5 +1,6 @@
 import {
   ClientSideConnection,
+  type McpServer,
   PROTOCOL_VERSION,
   type PromptResponse,
   type SessionConfigOption,
@@ -38,6 +39,11 @@ export interface AcpMemberOptions {
    * member works for, and the name it is listed under.
    */
   guard?: MemberGuard;
+  /**
+   * MCP servers the member's session gets (`newSession.mcpServers`). None by default: teams,
+   * the kanban worker and the chooser never pass any.
+   */
+  mcpServers?: McpServer[];
 }
 
 export interface MemberGuard {
@@ -69,6 +75,7 @@ export class AcpMember {
   #logTag: string;
   #onUpdate: ((update: SessionUpdate) => void) | undefined;
   #guard: MemberGuard | undefined;
+  #mcpServers: McpServer[];
   #connection: ClientSideConnection | undefined;
   #stream: Stream | undefined;
   #sessionId: string | undefined;
@@ -94,6 +101,7 @@ export class AcpMember {
     this.#logTag = options.logTag ?? "acp-member";
     this.#onUpdate = options.onUpdate;
     this.#guard = options.guard;
+    this.#mcpServers = options.mcpServers ?? [];
   }
 
   get connected(): boolean {
@@ -169,7 +177,10 @@ export class AcpMember {
       protocolVersion: PROTOCOL_VERSION,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
     });
-    const session = await connection.newSession({ cwd: this.workspace, mcpServers: [] });
+    const session = await connection.newSession({
+      cwd: this.workspace,
+      mcpServers: this.#mcpServers,
+    });
     const { sessionId } = session;
     await this.#applyPreferences(connection, sessionId, session.configOptions);
     this.#connection = connection;
