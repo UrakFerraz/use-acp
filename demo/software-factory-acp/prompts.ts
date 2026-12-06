@@ -8,6 +8,8 @@ export interface PromptVars {
   /** The previous envelope, 2-space JSON, or "(none)" */
   previous_envelope: string;
   context_handoff_dir: string;
+  /** The request's attached images, one `- path` per line, or "(none)" */
+  attachments: string;
 }
 
 // Matches {{key}} anywhere in a template, non-greedy on the key so adjacent placeholders don't

@@ -41,6 +41,12 @@ import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
 import { getObservabilityReporter } from "@/lib/observability-api";
 import { agentForUrl, contextReportRow, toObservabilityEvents } from "@/lib/observability-events";
 import { mergeSessionView } from "@/lib/observability-merge";
+import {
+  acceptImageFiles,
+  type PromptImage,
+  promptBlocks,
+  readPromptImage,
+} from "@/lib/prompt-images";
 import { modeFromConfigOptions } from "@/lib/session-mode";
 import { TEAM_AGENT_ID, teamToApply } from "@/lib/team-selection";
 import { teammateStates } from "@/lib/teammates";
@@ -169,6 +175,7 @@ function AcpDemo() {
   const [customWsUrl, setCustomWsUrl] = useState("ws://localhost:8000/message");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [promptText, setPromptText] = useState("");
+  const [promptImages, setPromptImages] = useState<PromptImage[]>([]);
   // The factory's pages live in the URL hash (#/factory/...), so a run is a link and back works;
   // the hash decides whether the factory view is showing.
   const {
@@ -635,18 +642,13 @@ function AcpDemo() {
 
   const [executePrompt, _isPrompting, promptError] = useAsync(
     useCallback(
-      async (text: string) => {
+      async (text: string, images: PromptImage[] = []) => {
         if (!acp || !activeSessionId) throw new Error("ACP not connected or no active session");
         // A reconnect (e.g. Disconnect → Connect) keeps the session selected but not alive
         await ensureSessionLive(activeSessionId);
         return acp.prompt({
           sessionId: activeSessionId,
-          prompt: [
-            {
-              type: "text",
-              text,
-            },
-          ],
+          prompt: promptBlocks(text, images),
         });
       },
       [acp, activeSessionId, ensureSessionLive],
@@ -833,18 +835,34 @@ function AcpDemo() {
   // Bumped on send so the timeline follows the user's own message even when scrolled up
   const [scrollRequest, setScrollRequest] = useState(0);
 
+  // Only an agent that says it takes images gets them (the Software Factory saves them as files)
+  const acceptsImages = liveCapabilities?.promptCapabilities?.image === true;
+  const sentImages = acceptsImages ? promptImages : [];
+
+  const handleAddImages = async (files: File[]) => {
+    const { accepted, rejected } = acceptImageFiles(promptImages.length, files);
+    for (const line of rejected) toast.error(line);
+    try {
+      const read = await Promise.all(accepted.map(readPromptImage));
+      setPromptImages((prev) => [...prev, ...read]);
+    } catch (error) {
+      toast.error(`Could not read the image: ${error instanceof Error ? error.message : error}`);
+    }
+  };
+
   const handlePrompt = async () => {
-    if (!activeSessionId || !promptText.trim()) return;
+    if (!activeSessionId || (!promptText.trim() && sentImages.length === 0)) return;
     if (blockedModel) {
       toast.error(`${blockedModel} is not allowed for ${agentName}. Pick another model.`);
       return;
     }
     setScrollRequest((n) => n + 1);
 
-    const response = await executePrompt(promptText);
+    const response = await executePrompt(promptText, sentImages);
     if (response) {
       console.log("Prompt response:", response);
       setPromptText(""); // Clear the input after successful prompt
+      setPromptImages([]);
     }
   };
 
@@ -1284,6 +1302,12 @@ function AcpDemo() {
                         sessionMode={composerMode}
                         onSetMode={handleSetSessionMode}
                         isSettingMode={isSettingMode || isSettingConfig}
+                        acceptsImages={acceptsImages}
+                        images={promptImages}
+                        onAddImages={(files) => void handleAddImages(files)}
+                        onRemoveImage={(id) =>
+                          setPromptImages((prev) => prev.filter((image) => image.id !== id))
+                        }
                       />
                     )}
                   </div>

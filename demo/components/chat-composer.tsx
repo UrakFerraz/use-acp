@@ -1,5 +1,6 @@
 import type { AvailableCommand, SessionModeState } from "@agentclientprotocol/sdk";
-import { ArrowUp, Slash, Square } from "lucide-react";
+import { ArrowUp, ImagePlus, Slash, Square, X } from "lucide-react";
+import { useRef, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,6 +23,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { ACCEPTED_IMAGE_TYPES, type PromptImage } from "@/lib/prompt-images";
+
+/** The image files among what was pasted or dropped. */
+function imageFilesOf(list: FileList | null | undefined): File[] {
+  return [...(list ?? [])].filter((file) => file.type.startsWith("image/"));
+}
 
 export function ChatComposer({
   value,
@@ -35,6 +42,10 @@ export function ChatComposer({
   sessionMode,
   onSetMode,
   isSettingMode,
+  acceptsImages = false,
+  images = [],
+  onAddImages,
+  onRemoveImage,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -47,8 +58,17 @@ export function ChatComposer({
   sessionMode: SessionModeState | null | undefined;
   onSetMode: (modeId: string) => void;
   isSettingMode: boolean;
+  /** The agent takes images (promptCapabilities.image): paste, drop and pick are on */
+  acceptsImages?: boolean;
+  images?: PromptImage[];
+  onAddImages?: (files: File[]) => void;
+  onRemoveImage?: (id: string) => void;
 }) {
-  const canSend = !isPrompting && value.trim().length > 0;
+  const shownImages = acceptsImages ? images : [];
+  const canSend = !isPrompting && (value.trim().length > 0 || shownImages.length > 0);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const takesFiles = acceptsImages && !isPrompting && onAddImages !== undefined;
 
   return (
     <form
@@ -57,13 +77,73 @@ export function ChatComposer({
         e.preventDefault();
         if (canSend) onSend();
       }}
+      onDragOver={(e) => {
+        if (!takesFiles || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        setDragging(false);
+        if (!takesFiles) return;
+        const files = imageFilesOf(e.dataTransfer.files);
+        if (files.length === 0) return;
+        e.preventDefault();
+        onAddImages?.(files);
+      }}
     >
-      <InputGroup>
+      {/* Outside the InputGroup: its addons focus the group's first <input> on click */}
+      {acceptsImages && onAddImages && (
+        <input
+          ref={fileInput}
+          type="file"
+          accept={ACCEPTED_IMAGE_TYPES.join(",")}
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = imageFilesOf(e.target.files);
+            e.target.value = "";
+            if (files.length > 0) onAddImages(files);
+          }}
+        />
+      )}
+      <InputGroup className={dragging ? "ring-2 ring-ring" : undefined}>
+        {shownImages.length > 0 && (
+          <InputGroupAddon align="block-start" className="flex-wrap gap-2">
+            {shownImages.map((image) => (
+              <div key={image.id} className="group relative">
+                <img
+                  src={image.previewUrl}
+                  alt={image.name}
+                  title={image.name}
+                  className="size-14 rounded-md border object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => onRemoveImage?.(image.id)}
+                  disabled={isPrompting}
+                  aria-label={`Remove ${image.name}`}
+                  className="absolute -top-1.5 -right-1.5 rounded-full border bg-background p-0.5 text-muted-foreground shadow-sm hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            ))}
+          </InputGroupAddon>
+        )}
         <InputGroupTextarea
           id="promptText"
           aria-label="Message to agent"
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onPaste={(e) => {
+            if (!takesFiles) return;
+            const files = imageFilesOf(e.clipboardData.files);
+            if (files.length === 0) return;
+            // A pasted screenshot is the image itself, not its file name as text
+            e.preventDefault();
+            onAddImages?.(files);
+          }}
           onKeyDown={(e) => {
             // Enter sends, Shift+Enter adds a new line; ignore Enter while an IME is composing
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -76,6 +156,18 @@ export function ChatComposer({
           className="max-h-48 min-h-16"
         />
         <InputGroupAddon align="block-end" className="flex-wrap gap-1">
+          {acceptsImages && onAddImages && (
+            <InputGroupButton
+              variant="outline"
+              size="icon-xs"
+              aria-label="Attach images"
+              title="Attach images (or paste / drop them)"
+              disabled={isPrompting}
+              onClick={() => fileInput.current?.click()}
+            >
+              <ImagePlus />
+            </InputGroupButton>
+          )}
           {availableCommands.length > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

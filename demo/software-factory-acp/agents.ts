@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { z } from "zod";
+import { formatAttachments } from "./attachments.ts";
 import { resolveAgent, wsUrlFor } from "./config.ts";
 import { fieldNames, type OutputType, UsageBreakdown } from "./data-types.ts";
 import { BlockedError } from "./errors.ts";
@@ -88,6 +89,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
     prompt: call.prompt,
     previous_envelope: call.previous ? JSON.stringify(call.previous, null, 2) : "(none)",
     context_handoff_dir: run.contextHandoffDir,
+    attachments: formatAttachments(run.attachments),
   });
   saveAudit(join(agentDir, "prompts"), "system.md", system);
   saveAudit(join(agentDir, "prompts"), "user.md", user);
