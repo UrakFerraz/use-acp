@@ -121,10 +121,10 @@ The plan is saved as `demo/DESIGN-SYSTEM-ADWS-PLAN.md` in use-acp.
   - `design-system.md`: tokens only, no raw hex; which Portinari primitives exist; Tailwind portinari config
   - `component.md`: the files to touch for create and adopt modes, the doc template, the Strapi JSON conventions
   - `landing.md`: single-type layout, populate middleware, public `find` permission bootstrap, preview mapping in `strapi/config/admin.ts`, route under `app/(portinari)/<slug>`
-- **Quality commands.** Set in the roster's `quality:` field, because detection would find the root `yarn` scripts:
-  - `[yarn, --cwd, next, lint]`
-  - `[yarn, --cwd, next, tsc, --noEmit]`
-  - `[node, .factory/check-strapi-schemas.mjs]` (parses every changed schema/component JSON and checks that each component uid named in a dynamic zone exists)
+- **Quality commands.** Set in the roster's `quality:` field, because detection would find the root `yarn` scripts. `next lint` no longer exists in Next 16 and ESLint is broken there, so:
+  - typecheck: `[node, next/node_modules/typescript/bin/tsc, --noEmit, -p, next]`
+  - lint: `[node, .factory/check-format.mjs]` (Prettier on the files the run changed; the repo has 24 older unformatted files)
+  - test: `[node, .factory/check-strapi-schemas.mjs]` (every schema/component JSON parses, every component and dynamic-zone uid exists, and every `portinari-sections.*` has its `.tsx`, `.adapter.ts`, `.md`, `.demo.tsx`, registry, catalog and demo entries)
 - **Protected files.** The launchpad roster protects `.factory/` and `strapi/.env*`.
 
 ### 4. Roles, outputs and deterministic gates
@@ -164,6 +164,18 @@ The plan is saved as `demo/DESIGN-SYSTEM-ADWS-PLAN.md` in use-acp.
 The content is written into the Strapi DB and isn't in git. The commit holds the code, and the run's summary gives the draft's `documentId`.
 
 **Missing components.** The reviewer checks that no section stands in for a missing component, and QA compares the page with the attachments, accepting gaps only where `MISSING-COMPONENTS.md` lists them. The commit includes `MISSING-COMPONENTS.md`, and the run's final message ends with a list of the missing components and that file's path.
+
+## Stage 3: what was built (launchpad `5a8d7f6`, branch `feat/factory-design-system`)
+
+Differences from the design above, which stages 4 and 7 follow:
+
+- **No populate middleware per landing.** Each registry entry carries its section's `populate`; a landing page sends `populate: { dynamic_zone: sectionsPopulate() }` itself.
+- **Landings are marked, not wired by hand.** A single type with `pluginOptions.portinari.landing: true` gets public `find` at Strapi boot and the admin preview at `/<slug>` (`strapi/src/portinari-landings.ts`). The Next route adds its slug to `next/lib/portinari/routes.ts` (`PORTINARI_PATHS`), which `proxy.ts` lets through without a locale.
+- **Section files:** `<name>.tsx` (plain props), `<name>.adapter.ts` (Strapi shape, populate, `FromStrapi`), `<name>.md`, `<name>.demo.tsx`, a `registry.tsx` entry, and entries in `catalog.ts` and `catalog-demos.ts`. `cta-band` is the reference.
+- **The catalog** (`next/components/portinari/catalog.ts`) lists every component; the six `/lancamentos` sections are marked `pageOnly` (adopt candidates for stage 6). The doc renderer is `catalog-markdown.tsx`, because the root `.gitignore` ignores every folder named `docs`.
+- **MCP tools** for `api::<slug>.<slug>` are `get_<slug>`, `write_<slug>`, `publish_<slug>`, `unpublish_<slug>`, `discard_<slug>_draft`. Without a token `/mcp` answers 401.
+- **lint-staged** now runs Prettier on staged files only; the old hook ran `prettier .` on the whole repo and the removed `next lint`, so factory commits in launchpad would have failed.
+- Checked end to end with a temporary single type (since removed): public `find` granted at boot, published view 404, draft view through `/api/preview` rendering the section with clean URLs, and an entry without an image skipped. Draft mode puts stega markers in `<title>`; the landing template strips them.
 
 ## Verification
 - **Unit and integration.** Scripted-member runs in `adws.test.ts` for every path, using `test-support.ts` (`makeRun`, `scriptedMember`, `initRepo`). Also config, gate, catalog and contract tests, a test that `AcpMember` defaults to no MCP servers, and an attachment test.
