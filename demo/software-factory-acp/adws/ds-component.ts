@@ -9,7 +9,12 @@ import {
   type Review,
   ReviewOutput,
 } from "../data-types.ts";
-import { componentDocumented, qaConsistent, reuseConsidered } from "../design-system-gates.ts";
+import {
+  componentDocumented,
+  consoleClean,
+  qaConsistent,
+  reuseConsidered,
+} from "../design-system-gates.ts";
 import type { DevServers, Probe } from "../dev-servers.ts";
 import { BlockedError, RecoverableError } from "../errors.ts";
 import {
@@ -411,7 +416,7 @@ export const dsComponent: AdwFn = async (env, input) => {
                 prompt: input.prompt,
                 previous: checked,
                 vars: { ...WORKFLOW, urls },
-                gates: [qaConsistent],
+                gates: [qaConsistent, consoleClean({ since: Date.now() })],
               }),
           );
           if (qa.passed || i === DS_MAX_QA) break;

@@ -12,6 +12,7 @@ import {
   QaOutput,
 } from "../data-types.ts";
 import {
+  consoleClean,
   contentFor,
   draftOnly,
   landingBuilt,
@@ -180,9 +181,10 @@ export const dsLanding: AdwFn = async (env, input) => {
   const steps = dsSteps(env, site, alreadyDirty, input, LANDING, builderGates);
 
   // QA reads PREVIEW_SECRET itself (the playbook says where): it never goes into a prompt or trace
+  const published = `${site.next}/${plan.slug}`;
   const urls = [
     `- ${site.next}/api/preview?secret=<PREVIEW_SECRET from next/.env>&url=/${plan.slug}&status=draft (the draft: the page to check)`,
-    `- ${site.next}/${plan.slug} (published view: 404 until someone publishes, which is expected)`,
+    `- ${published} (published view: it answers 404 until someone publishes, which is expected; a console error there is not, and the draft view never shows it, so open this one too)`,
   ].join("\n");
 
   let current: Build;
@@ -237,7 +239,7 @@ export const dsLanding: AdwFn = async (env, input) => {
                 prompt: input.prompt,
                 previous: draft,
                 vars: { ...LANDING, urls },
-                gates: [qaConsistent],
+                gates: [qaConsistent, consoleClean({ since: Date.now(), allow404: [published] })],
               }),
           );
           if (qa.passed || i === DS_MAX_QA) break;
