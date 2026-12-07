@@ -283,6 +283,8 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       agent("fix_qa", "ds_builder", { optional: true }),
       code("verify_qa", QUALITY_OWNER, { optional: true, certainAfter: "fix_qa" }),
       agent("qa_2", "ds_qa", { optional: true, certainAfter: "fix_qa" }),
+      // A round that fails goes back here; the round then runs again as <phase>_retry_<n>
+      agent("repair_1", "ds_builder", { optional: true }),
       agent("commit_message", "committer"),
       code("commit", GIT_OWNER),
     ],
@@ -319,6 +321,8 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       code("strapi_ready_qa", QUALITY_OWNER, { optional: true, certainAfter: "fix_qa" }),
       agent("content_qa", "content_editor", { optional: true, certainAfter: "fix_qa" }),
       agent("qa_2", "ds_qa", { optional: true, certainAfter: "fix_qa" }),
+      // A round that fails goes back here; the round then runs again as <phase>_retry_<n>
+      agent("repair_1", "ds_builder", { optional: true }),
       agent("commit_message", "committer"),
       code("commit", GIT_OWNER),
     ],

@@ -11,7 +11,7 @@ import {
 } from "../data-types.ts";
 import { componentDocumented, qaConsistent, reuseConsidered } from "../design-system-gates.ts";
 import type { DevServers, Probe } from "../dev-servers.ts";
-import { BlockedError } from "../errors.ts";
+import { BlockedError, RecoverableError } from "../errors.ts";
 import {
   artifactsExist,
   diffMatchesClaims,
@@ -22,6 +22,7 @@ import {
 import { lowMemoryMessage } from "../memory-guard.ts";
 import { PermissionBreach } from "../permissions.ts";
 import { asEnvelope, type QualityResult } from "../quality.ts";
+import { RecoveryExhaustedError, recover } from "../recovery.ts";
 import { CancelledError, type PhaseHandle } from "../runner.ts";
 import { commit, record, request } from "./helpers.ts";
 import type { AdwEnv, AdwFn } from "./types.ts";
@@ -131,14 +132,18 @@ export function dsSteps(
 export async function checksWithFixes(
   steps: DsSteps,
   build: Build,
+  round = 0,
 ): Promise<{ checks: QualityResult; build: Build }> {
   let checks: QualityResult | undefined;
   let current = build;
   for (let i = 1; i <= MAX_FIX_LOOPS; i++) {
-    checks = await steps.verify(`verify_${i}`, "Typecheck, format and the Strapi schema check");
+    checks = await steps.verify(
+      tagged(`verify_${i}`, round),
+      "Typecheck, format and the Strapi schema check",
+    );
     if (checks.passed || i === MAX_FIX_LOOPS) break;
     current = await steps.fix(
-      `fix_${i}`,
+      tagged(`fix_${i}`, round),
       "Repair what the checks reported, from their verbatim output",
       asEnvelope(checks, "verification"),
     );
@@ -157,6 +162,7 @@ export async function reviewWithRevisions(
   vars: Record<string, string>,
   build: Build,
   description: string,
+  round = 0,
 ): Promise<{ accepted: false; reason: string } | { accepted: true; build: Build }> {
   let review: Review | undefined;
   let current = build;
@@ -164,7 +170,7 @@ export async function reviewWithRevisions(
   for (let i = 1; i <= DS_MAX_REVIEWS; i++) {
     const built = current;
     review = await env.run.phase(
-      { name: `review_${i}`, kind: "agent", owner: "ds_reviewer", description },
+      { name: tagged(`review_${i}`, round), kind: "agent", owner: "ds_reviewer", description },
       (ph) =>
         ph.call({
           output: ReviewOutput,
@@ -175,7 +181,11 @@ export async function reviewWithRevisions(
         }),
     );
     if (review.approved || i === DS_MAX_REVIEWS) break;
-    current = await steps.fix(`revise_${i}`, "Close the reviewer's blocking findings", review);
+    current = await steps.fix(
+      tagged(`revise_${i}`, round),
+      "Close the reviewer's blocking findings",
+      review,
+    );
     revised = true;
   }
   if (!review?.approved) {
@@ -183,12 +193,74 @@ export async function reviewWithRevisions(
   }
   if (revised) {
     const checks = await steps.verify(
-      "reverify",
+      tagged("reverify", round),
       "Re-run the checks: the revision changed code after them",
     );
     if (!checks.passed) return { accepted: false, reason: "the checks failed after the revision" };
   }
   return { accepted: true, build: current };
+}
+
+/** A phase's name in a repair round: nothing the first time, `_retry_<n>` in round n */
+export const tagged = (name: string, round: number) =>
+  round === 0 ? name : `${name}_retry_${round}`;
+
+/**
+ * The development loop a design-system run doesn't leave until the work is done: the build, the
+ * checks with their fixes, the review with its revisions, then `after` (QA, or Strapi + content
+ * + QA), all inside recover(). Checks that stay red, a reviewer that never approves, a QA that
+ * keeps finding problems or a stage that throws send the failure to the builder as `repair_<n>`,
+ * and the round runs again -- checks, review, `after` -- in the same run, until it passes or the
+ * rounds run out (RecoveryExhaustedError). Only a hard failure (cancel, permission breach, the
+ * environment: BlockedError) ends it at once.
+ */
+export async function developUntilDone<T>(
+  env: AdwEnv,
+  steps: DsSteps,
+  input: { prompt: string },
+  vars: Record<string, string>,
+  opts: {
+    build(): Promise<Build>;
+    reviewDescription: string;
+    after(build: Build, round: number): Promise<{ build: Build; result: T }>;
+  },
+): Promise<{ build: Build; result: T }> {
+  let current: Build | undefined;
+  return recover(env.run, {
+    stage: "delivery",
+    repair: async (failure, round) => {
+      current = await steps.fix(`repair_${round}`, "Repair what made the last round fail", {
+        status: "fail",
+        summary: failure,
+        notes_for_next_agent:
+          "The run failed with the error in summary. Fix its cause in the code (read the files, the checks' logs in context_handoff/quality/ and the playbooks); if nothing in the code caused it, change nothing and say so. Report every file you changed.",
+      });
+    },
+    attempt: async (round) => {
+      if (!current) current = await opts.build();
+      const verified = await checksWithFixes(steps, current, round);
+      current = verified.build;
+      if (!verified.checks.passed) {
+        throw new RecoverableError(
+          `the checks still failed after ${MAX_FIX_LOOPS - 1} fix(es): ${verified.checks.failures.join("\n").slice(0, 1500)}`,
+        );
+      }
+      const reviewed = await reviewWithRevisions(
+        env,
+        steps,
+        input,
+        vars,
+        current,
+        opts.reviewDescription,
+        round,
+      );
+      if (!reviewed.accepted) throw new RecoverableError(reviewed.reason);
+      current = reviewed.build;
+      const done = await opts.after(current, round);
+      current = done.build;
+      return done;
+    },
+  });
 }
 
 /** The files the run will commit, as the committer is told: everything an agent touched. */
@@ -296,71 +368,75 @@ export const dsComponent: AdwFn = async (env, input) => {
   const documented = componentDocumented(plan.component);
   const builderGates = [diffMatchesClaims, documented];
 
-  let build: Build = await run.phase(
-    {
-      name: "build",
-      kind: "agent",
-      owner: "ds_builder",
-      retries: 1,
-      description: `Build ${plan.component} with its doc, demo and Strapi component`,
-    },
-    (ph) =>
-      ph.call({
-        output: BuildOutput,
-        prompt: input.prompt,
-        previous: plan,
-        vars: WORKFLOW,
-        gates: builderGates,
-      }),
-  );
-
   const steps = dsSteps(env, site, alreadyDirty, input, WORKFLOW, builderGates);
-  const verified = await checksWithFixes(steps, build);
-  if (!verified.checks.passed) {
-    return {
-      accepted: false,
-      reason: `the checks still failed after ${MAX_FIX_LOOPS - 1} fix(es)`,
-    };
-  }
-  const reviewed = await reviewWithRevisions(
-    env,
-    steps,
-    input,
-    WORKFLOW,
-    verified.build,
-    "Hold the component to the request, the plan and the design system",
-  );
-  if (!reviewed.accepted) return reviewed;
-  build = reviewed.build;
-
   const urls = `- ${site.next}/design-system/${plan.component}`;
-  let qa: Qa | undefined;
-  for (let i = 1; i <= DS_MAX_QA; i++) {
-    const built = build;
-    qa = await run.phase(
-      {
-        name: `qa_${i}`,
-        kind: "agent",
-        owner: "ds_qa",
-        retries: 1,
-        description: `Open ${plan.component}'s page in a browser at three widths`,
+  let build: Build;
+  try {
+    ({ build } = await developUntilDone(env, steps, input, WORKFLOW, {
+      reviewDescription: "Hold the component to the request, the plan and the design system",
+      build: () =>
+        run.phase(
+          {
+            name: "build",
+            kind: "agent",
+            owner: "ds_builder",
+            retries: 1,
+            description: `Build ${plan.component} with its doc, demo and Strapi component`,
+          },
+          (ph) =>
+            ph.call({
+              output: BuildOutput,
+              prompt: input.prompt,
+              previous: plan,
+              vars: WORKFLOW,
+              gates: builderGates,
+            }),
+        ),
+      after: async (built, round) => {
+        let current = built;
+        let qa: Qa | undefined;
+        for (let i = 1; i <= DS_MAX_QA; i++) {
+          const checked = current;
+          qa = await run.phase(
+            {
+              name: tagged(`qa_${i}`, round),
+              kind: "agent",
+              owner: "ds_qa",
+              retries: 1,
+              description: `Open ${plan.component}'s page in a browser at three widths`,
+            },
+            (ph) =>
+              ph.call({
+                output: QaOutput,
+                prompt: input.prompt,
+                previous: checked,
+                vars: { ...WORKFLOW, urls },
+                gates: [qaConsistent],
+              }),
+          );
+          if (qa.passed || i === DS_MAX_QA) break;
+          current = await steps.fix(
+            tagged("fix_qa", round),
+            "Fix what the browser check found",
+            qa,
+          );
+          const checks = await steps.verify(
+            tagged("verify_qa", round),
+            "Re-run the checks after the browser fix",
+          );
+          if (!checks.passed) throw new RecoverableError("the checks failed after the QA fix");
+        }
+        if (!qa?.passed) {
+          throw new RecoverableError(
+            `the browser check still found blocking problems: ${(qa?.problems ?? []).map((p) => `${p.where}: ${p.problem}`).join("; ")}`,
+          );
+        }
+        return { build: current, result: qa };
       },
-      (ph) =>
-        ph.call({
-          output: QaOutput,
-          prompt: input.prompt,
-          previous: built,
-          vars: { ...WORKFLOW, urls },
-          gates: [qaConsistent],
-        }),
-    );
-    if (qa.passed || i === DS_MAX_QA) break;
-    build = await steps.fix("fix_qa", "Fix what the browser check found", qa);
-    const checks = await steps.verify("verify_qa", "Re-run the checks after the browser fix");
-    if (!checks.passed) return { accepted: false, reason: "the checks failed after the QA fix" };
-  }
-  if (!qa?.passed) {
-    return { accepted: false, reason: "the browser check still found blocking problems" };
+    }));
+  } catch (error) {
+    if (error instanceof RecoveryExhaustedError) return { accepted: false, reason: error.message };
+    throw error;
   }
 
   await commitWithMessage(env, input, `${plan.mode} ${plan.component}: ${build.summary}`);

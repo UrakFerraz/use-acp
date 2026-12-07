@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { DS_MAX_QA, MAX_FIX_LOOPS, QUALITY_OWNER } from "../adw-catalog.ts";
+import { DS_MAX_QA, QUALITY_OWNER } from "../adw-catalog.ts";
 import {
   type Build,
   BuildOutput,
@@ -20,17 +20,18 @@ import {
   sectionsRegistered,
 } from "../design-system-gates.ts";
 import type { DevServers } from "../dev-servers.ts";
-import { BlockedError } from "../errors.ts";
+import { BlockedError, RecoverableError } from "../errors.ts";
 import { artifactsExist, diffMatchesClaims, filesNonEmpty } from "../gates.ts";
 import { missingComponentsPath, renderMissingComponents } from "../missing-components.ts";
+import { RecoveryExhaustedError } from "../recovery.ts";
 import {
-  checksWithFixes,
   commitWithMessage,
+  developUntilDone,
   dsSteps,
   preflight,
-  reviewWithRevisions,
   settle,
   siteOf,
+  tagged,
 } from "./ds-component.ts";
 import { request } from "./helpers.ts";
 import type { AdwEnv, AdwFn, AdwResult } from "./types.ts";
@@ -84,8 +85,15 @@ function strapiReady(
     async (ph) => {
       await settle(env, site, ph, alreadyDirty);
       if (!(await site.strapiServes(`/api/${slug}`))) {
-        throw new BlockedError(
-          `Strapi at ${site.strapi} never served /api/${slug}: look at its terminal for a schema error or a stuck reload, then retry`,
+        // Strapi gone altogether is the engineer's to fix; one that is up but never loaded the
+        // schema has a schema or reload error the builder can fix from the code
+        if (!(await site.reachable(`${site.strapi}/_health`))) {
+          throw new BlockedError(
+            `Strapi at ${site.strapi} stopped answering while loading ${slug}: look at its terminal, restart it, then retry`,
+          );
+        }
+        throw new RecoverableError(
+          `Strapi at ${site.strapi} is up but never served /api/${slug}: the single type's schema or its generated types have an error that stops Strapi loading it. Read strapi/src/api/${slug}/ (schema.json, the components it lists) and strapi/types/generated/, run node .factory/check-strapi-schemas.mjs, fix the cause.`,
         );
       }
       ph.phase.summary = `/api/${slug} served`;
@@ -169,97 +177,106 @@ export const dsLanding: AdwFn = async (env, input) => {
       ? [missingDocumented(plan.slug, plan.missing_components)]
       : []),
   ];
-  const build: Build = await run.phase(
-    {
-      name: "build",
-      kind: "agent",
-      owner: "ds_builder",
-      retries: 1,
-      description: `Build /${plan.slug}: its Strapi single type and its Next route`,
-    },
-    (ph) =>
-      ph.call({
-        output: BuildOutput,
-        prompt: input.prompt,
-        previous: plan,
-        vars: LANDING,
-        gates: builderGates,
-      }),
-  );
-
   const steps = dsSteps(env, site, alreadyDirty, input, LANDING, builderGates);
-  const verified = await checksWithFixes(steps, build);
-  if (!verified.checks.passed) {
-    return finish({
-      accepted: false,
-      reason: `the checks still failed after ${MAX_FIX_LOOPS - 1} fix(es)`,
-    });
-  }
-  const reviewed = await reviewWithRevisions(
-    env,
-    steps,
-    input,
-    LANDING,
-    verified.build,
-    "Hold the page to the request, the plan and the design system",
-  );
-  if (!reviewed.accepted) return finish(reviewed);
-  let current = reviewed.build;
-
-  await strapiReady(env, site, alreadyDirty, plan.slug);
-  let content = await writeContent(
-    env,
-    input,
-    plan.slug,
-    "content",
-    current,
-    `Write /${plan.slug}'s content into Strapi as a draft`,
-  );
 
   // QA reads PREVIEW_SECRET itself (the playbook says where): it never goes into a prompt or trace
   const urls = [
     `- ${site.next}/api/preview?secret=<PREVIEW_SECRET from next/.env>&url=/${plan.slug}&status=draft (the draft: the page to check)`,
     `- ${site.next}/${plan.slug} (published view: 404 until someone publishes, which is expected)`,
   ].join("\n");
-  let qa: Qa | undefined;
-  for (let i = 1; i <= DS_MAX_QA; i++) {
-    const written = content;
-    qa = await run.phase(
-      {
-        name: `qa_${i}`,
-        kind: "agent",
-        owner: "ds_qa",
-        retries: 1,
-        description: `Open /${plan.slug}'s draft in a browser at three widths`,
+
+  let current: Build;
+  let content: Content;
+  try {
+    const done = await developUntilDone(env, steps, input, LANDING, {
+      reviewDescription: "Hold the page to the request, the plan and the design system",
+      build: () =>
+        run.phase(
+          {
+            name: "build",
+            kind: "agent",
+            owner: "ds_builder",
+            retries: 1,
+            description: `Build /${plan.slug}: its Strapi single type and its Next route`,
+          },
+          (ph) =>
+            ph.call({
+              output: BuildOutput,
+              prompt: input.prompt,
+              previous: plan,
+              vars: LANDING,
+              gates: builderGates,
+            }),
+        ),
+      // Strapi, the draft and the browser: a failure in any of them goes back to the builder
+      after: async (built, round) => {
+        let work = built;
+        await strapiReady(env, site, alreadyDirty, plan.slug, tagged("strapi_ready", round));
+        let written = await writeContent(
+          env,
+          input,
+          plan.slug,
+          tagged("content", round),
+          work,
+          `Write /${plan.slug}'s content into Strapi as a draft`,
+        );
+        let qa: Qa | undefined;
+        for (let i = 1; i <= DS_MAX_QA; i++) {
+          const draft = written;
+          qa = await run.phase(
+            {
+              name: tagged(`qa_${i}`, round),
+              kind: "agent",
+              owner: "ds_qa",
+              retries: 1,
+              description: `Open /${plan.slug}'s draft in a browser at three widths`,
+            },
+            (ph) =>
+              ph.call({
+                output: QaOutput,
+                prompt: input.prompt,
+                previous: draft,
+                vars: { ...LANDING, urls },
+                gates: [qaConsistent],
+              }),
+          );
+          if (qa.passed || i === DS_MAX_QA) break;
+          // The fix may touch code, schema or neither; the content editor then corrects the draft
+          work = await steps.fix(
+            tagged("fix_qa", round),
+            "Fix what the browser check found in the code",
+            qa,
+          );
+          const checks = await steps.verify(
+            tagged("verify_qa", round),
+            "Re-run the checks after the browser fix",
+          );
+          if (!checks.passed) throw new RecoverableError("the checks failed after the QA fix");
+          await strapiReady(env, site, alreadyDirty, plan.slug, tagged("strapi_ready_qa", round));
+          written = await writeContent(
+            env,
+            input,
+            plan.slug,
+            tagged("content_qa", round),
+            qa,
+            "Correct the draft where the browser check found its content wrong",
+          );
+        }
+        if (!qa?.passed) {
+          throw new RecoverableError(
+            `the browser check still found blocking problems: ${(qa?.problems ?? []).map((p) => `${p.where}: ${p.problem}`).join("; ")}`,
+          );
+        }
+        return { build: work, result: written };
       },
-      (ph) =>
-        ph.call({
-          output: QaOutput,
-          prompt: input.prompt,
-          previous: written,
-          vars: { ...LANDING, urls },
-          gates: [qaConsistent],
-        }),
-    );
-    if (qa.passed || i === DS_MAX_QA) break;
-    // The fix may touch code, schema or neither; the content editor then corrects the draft
-    current = await steps.fix("fix_qa", "Fix what the browser check found in the code", qa);
-    const checks = await steps.verify("verify_qa", "Re-run the checks after the browser fix");
-    if (!checks.passed) {
-      return finish({ accepted: false, reason: "the checks failed after the QA fix" });
+    });
+    current = done.build;
+    content = done.result;
+  } catch (error) {
+    if (error instanceof RecoveryExhaustedError) {
+      return finish({ accepted: false, reason: error.message });
     }
-    await strapiReady(env, site, alreadyDirty, plan.slug, "strapi_ready_qa");
-    content = await writeContent(
-      env,
-      input,
-      plan.slug,
-      "content_qa",
-      qa,
-      "Correct the draft where the browser check found its content wrong",
-    );
-  }
-  if (!qa?.passed) {
-    return finish({ accepted: false, reason: "the browser check still found blocking problems" });
+    throw error;
   }
 
   await commitWithMessage(
