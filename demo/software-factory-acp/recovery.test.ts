@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -161,5 +162,23 @@ describe("recover", () => {
     expect(out).toBe("Hello, world!");
     expect(repairCalls).toBe(2);
     expect(run.finish(true)).toBe("success");
+  });
+});
+
+describe("the factory runs under Node's own type stripping", () => {
+  it("loads every ADW module (vitest transpiles; the hub runs node --experimental-strip-types)", () => {
+    // Parameter properties, enums and namespaces pass tsc and vitest, then crash the hub's factory
+    const out = spawnSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "--input-type=module",
+        "-e",
+        'await import("./adws/index.ts")',
+      ],
+      { cwd: import.meta.dirname, encoding: "utf8", timeout: 30_000 },
+    );
+    expect(out.stderr).not.toMatch(/SyntaxError|ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX/);
+    expect(out.status).toBe(0);
   });
 });
