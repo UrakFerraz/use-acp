@@ -63,6 +63,7 @@ import { imageBlocks, saveAttachments, withAttachments } from "./attachments.ts"
 import { ConfigError, listConfigs, loadConfig, type SssfConfig, validateConfig } from "./config.ts";
 import { NodeGit } from "./git.ts";
 import { MemberPool } from "./member-pool.ts";
+import { procMemory, watchMemory } from "./memory-guard.ts";
 import { createFactoryObservability, observabilityEndpoint } from "./observability.ts";
 import {
   createActivityThrottle,
@@ -483,6 +484,18 @@ class FactoryAgent implements Agent {
     run.start();
     sendPlan();
     await this.#say(session, startLine(adwSpec.name, adwRunId, cfg.id));
+    // The VM freezes when RAM and swap run out: cancel the run first, cleanly
+    const stopWatching = watchMemory(procMemory, (why) => {
+      tracer.event({
+        type: "error",
+        phase_id: null,
+        name: "memory_guard",
+        payload: { reason: why },
+      });
+      void this.#say(session, `Cancelling the run: ${why}.`).catch(() => {});
+      abort.abort();
+      void run.members.cancelAll();
+    });
 
     let reason: string | undefined;
     let note: string | undefined;
@@ -499,6 +512,7 @@ class FactoryAgent implements Agent {
       reason = error instanceof Error ? error.message : String(error);
       run.finish(false, reason);
     } finally {
+      stopWatching();
       closeOpen("interrupted");
       members.closeAll();
       lock.release();

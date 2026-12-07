@@ -1,5 +1,6 @@
 import type { ChangeCapture, ChangeSet } from "../changes.ts";
 import type { DevServers } from "../dev-servers.ts";
+import type { MemoryReader } from "../memory-guard.ts";
 import type { QualityResult } from "../quality.ts";
 import type { Run } from "../runner.ts";
 
@@ -32,6 +33,8 @@ export interface AdwEnv {
   };
   /** The workspace's running dev servers: the design-system ADWs check their work in them */
   site?: DevServers;
+  /** Free memory, read before a design-system run starts; left out, nothing is checked */
+  memory?: MemoryReader;
 }
 
 export interface AdwResult {

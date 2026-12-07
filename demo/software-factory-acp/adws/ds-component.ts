@@ -19,6 +19,7 @@ import {
   type Gate,
   verdictConsistent,
 } from "../gates.ts";
+import { lowMemoryMessage } from "../memory-guard.ts";
 import { PermissionBreach } from "../permissions.ts";
 import { asEnvelope, type QualityResult } from "../quality.ts";
 import { CancelledError, type PhaseHandle } from "../runner.ts";
@@ -51,6 +52,8 @@ export function preflight(
       description: "Check that the workspace's dev servers answer, before any agent spends tokens",
     },
     async (ph) => {
+      const low = env.memory ? lowMemoryMessage(env.memory) : undefined;
+      if (low) throw new BlockedError(low);
       // The page QA opens, which the locale proxy leaves alone; Strapi's own health check
       const next = await site.waitFor(`${site.next}/design-system`);
       const strapi = needs.strapi
