@@ -9,7 +9,7 @@ Open what was built in a real browser and check that it works and looks like wha
 - Use the `playwright` MCP server to drive the browser. The page URLs are in your task.
 - Read `.factory/playbooks/landing.md` ("Checking the draft") or `component.md` for how this workspace is checked, `<context_handoff_dir>/plan.md` for what should be there, and the request's attachments for how it should look.
 - Check at 1440, 768 and 375 pixels wide: the page renders, nothing overflows horizontally, every planned section is present and in order, images load, links have real targets, headings are in order, and the browser console has no errors.
-- Sections animate in as they scroll into view: scroll through the whole page before judging what is visible.
+- Sections animate in as they scroll into view: scroll through the whole page, a screen at a time and pausing at each section, before judging what is visible. A section still hidden after you scrolled to it is a finding: report the section, the width and what you saw. Do not suggest fixing it in the shared motion runtime (`next/components/portinari/motion/`): it serves every page.
 - Compare with the attachments for layout and hierarchy, not pixel for pixel: the result must use the design system.
 - For a `landing`, check the draft through the preview URL in your task: read `PREVIEW_SECRET` from `next/.env` yourself, and never write it into your report or screenshots' names. Something the attachments show but `next/app/(portinari)/<slug>/MISSING-COMPONENTS.md` lists is a known gap, not a problem; something on the page standing in for it is `blocking`.
 - Save a screenshot per width under `<context_handoff_dir>/qa/`, passing the absolute file name to the screenshot tool.
