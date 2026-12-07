@@ -323,6 +323,27 @@ describe("the chat's one-line messages", () => {
       summaryLine({
         ...base,
         status: "fail",
+        blocked: true,
+        failedStage: "verdict",
+        reason: "Adopt 2 sections first:\n- /ds_component Adopt `a`\n- /ds_component Adopt `b`",
+      }),
+    ).toBe(
+      "⚠ Simple SDLC · ab12cd34 · needs you: Adopt 2 sections first: -- then /simple_sdlc\n- /ds_component Adopt `a`\n- /ds_component Adopt `b`",
+    );
+    const question = `Which page should this apply to? ${"(a) one option, ".repeat(12)}or (b) another?`;
+    expect(
+      summaryLine({
+        ...base,
+        status: "fail",
+        blocked: true,
+        failedStage: "verdict",
+        reason: question,
+      }),
+    ).toBe(`⚠ Simple SDLC · ab12cd34 · needs you: ${question} -- then /simple_sdlc`);
+    expect(
+      summaryLine({
+        ...base,
+        status: "fail",
         reason: "the suite still failed after 3 fix attempt(s)",
       }),
     ).toBe(
