@@ -112,6 +112,21 @@ const QualitySchema = z.object({
   test_timeout_seconds: z.number().int().positive().default(600),
 });
 
+/**
+ * What the factory prepares for a planner before it starts, so it doesn't rediscover the repo on
+ * every run. Both commands are the workspace's own, argv lists run from its root.
+ */
+const PlanningSchema = z.object({
+  /**
+   * Prints a markdown brief to stdout (playbooks, components, existing pages, media): the
+   * planner reads it instead of exploring. Gets FACTORY_REQUEST and FACTORY_WORKFLOW.
+   */
+  brief: argv.default(null),
+  /** Formats the spec the factory copies into the repo; the file's path is appended */
+  format: argv.default(null),
+  timeout_seconds: z.number().int().positive().default(60),
+});
+
 const ObservabilitySchema = z.object({
   /** Where the tracer POSTs its batches */
   api: z.string().default("http://127.0.0.1:3010/api/factory/ingest"),
@@ -123,12 +138,14 @@ const ConfigSchema = z.object({
   defaults: DefaultsSchema.prefault({}),
   observability: ObservabilitySchema.prefault({}),
   quality: QualitySchema.nullish(),
+  planning: PlanningSchema.nullish(),
   agents: z.array(AgentSchema).default([]),
 });
 
 export type AgentConfig = z.infer<typeof AgentSchema>;
 export type McpServerConfig = z.infer<typeof McpServerSchema>;
 export type QualityConfig = z.infer<typeof QualitySchema>;
+export type PlanningConfig = z.infer<typeof PlanningSchema>;
 
 export interface SssfConfig extends z.infer<typeof ConfigSchema> {
   /** The preset id this config was loaded as (sssf, frontier, claude, workspace) */

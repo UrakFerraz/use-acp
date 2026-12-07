@@ -22,13 +22,16 @@
 
 {{context_handoff_dir}}
 
+### brief_path
+
+{{brief_path}}
+
 ## Task
 
-Plan the work in `prompt`, following `.factory/playbooks/design-system.md` and the playbook for `workflow`.
+Plan the work in `prompt`, following `.factory/playbooks/design-system.md` and the playbook for `workflow`. Read `brief_path` first when there is one: it already holds what those playbooks would send you to look up.
 
-1. Write the plan to `<context_handoff_dir>/plan.md`.
-2. Copy it into the repo: list `specs/` first, then `mkdir -p specs && cp "<context_handoff_dir>/plan.md" "specs/<adw_id>_<slug>.md"`, where `<adw_id>` is the session directory name inside `context_handoff_dir` (`.../sessions/<adw_id>/context_handoff`). If that name is taken, add `_v2`, `_v3`... Never overwrite a spec, and copy rather than retype.
-3. Emit the Report JSON for your `workflow`.
+1. Write the plan to `<context_handoff_dir>/plan.md`. Write nothing else: the factory copies it into `specs/`.
+2. Emit the Report JSON for your `workflow`.
 
 ### If `workflow` is `component`
 
@@ -52,7 +55,7 @@ Respond with ONLY valid JSON matching `ComponentPlanOutput`:
   "files": ["next/components/portinari/sections/<slug>.tsx"],
   "strapi_uids": ["portinari-sections.<slug>"],
   "qa_url": "http://localhost:3000/design-system/<slug>",
-  "artifacts": ["<context_handoff_dir>/plan.md", "specs/<adw_id>_<slug>.md"],
+  "artifacts": ["<context_handoff_dir>/plan.md"],
   "commit_message": "<one-line git subject for committing THIS PLAN DOCUMENT>",
   "notes_for_next_agent": "<what the builder must know>"
 }
@@ -65,7 +68,7 @@ Follow `.factory/playbooks/landing.md`.
 First decide the `verdict`. It is the most important field: a wrong page built confidently costs more than a question.
 
 - `build`: the request asks for a page, and you know which one. Build it from registered sections; anything genuinely new goes in `missing_components`.
-- `unclear`: the request names no page and no topic, or isn't asking for a page at all (a rule, a preference, a question). Never pick a topic yourself. Set `question` to the one thing the requester must say (which page, which topic), write only `<context_handoff_dir>/plan.md` with your reasoning (no `specs/` copy), and leave `slug`, `title` and `sections` empty. Example: "make every content page use the design system's components" names no page: `unclear`, asking which page or pages it means.
+- `unclear`: the request names no page and no topic, or isn't asking for a page at all (a rule, a preference, a question). Never pick a topic yourself. Set `question` to the one thing the requester must say (which page, which topic), write your reasoning to `<context_handoff_dir>/plan.md`, and leave `slug`, `title` and `sections` empty. Example: "make every content page use the design system's components" names no page: `unclear`, asking which page or pages it means.
 - `needs_adoption`: the page needs sections that already exist in the code but only inside one page (catalog entries with `pageOnly: true`, under `next/app/(portinari)/<route>/_sections/`). They must be adopted as reusable sections first (a `component` run each), so this page is not built now. List each as a missing component with `adopt_from` set to its catalog slug. Example: "convert /lancamentos to a Strapi page" while its hero, gallery and comparison are page-only: `needs_adoption`, never a page with the few sections that happen to be registered.
 
 The factory checks this against the catalog: a page-only section named in `adopt_from` or `closest_existing` stops the run whatever the verdict says.
@@ -101,10 +104,10 @@ Respond with ONLY valid JSON matching `LandingPlanOutput`:
       "adopt_from": "<catalog slug of the page-only section that already does this, or empty>"
     }
   ],
-  "artifacts": ["<context_handoff_dir>/plan.md", "specs/<adw_id>_<slug>.md"],
+  "artifacts": ["<context_handoff_dir>/plan.md"],
   "commit_message": "<one-line git subject for committing THIS PLAN DOCUMENT>",
   "notes_for_next_agent": "<what the builder must know>"
 }
 ```
 
-Both `artifacts` entries are the paths you actually wrote. Gates open them.
+`artifacts` is the plan you actually wrote. Gates open it.

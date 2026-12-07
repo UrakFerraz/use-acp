@@ -113,10 +113,21 @@ function display(argv: string[]): string {
     .join(" ");
 }
 
-interface Spawned {
+export interface Spawned {
   returncode: number;
   stdout: string;
   stderr: string;
+}
+
+/** Runs one argv to completion: its exit code (124 on timeout, 127 if missing) and output. */
+export function runArgv(
+  argv: string[],
+  cwd: string,
+  timeoutSeconds: number,
+  env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal,
+): Promise<Spawned> {
+  return spawnArgv(argv, cwd, timeoutSeconds, env, signal);
 }
 
 function spawnArgv(

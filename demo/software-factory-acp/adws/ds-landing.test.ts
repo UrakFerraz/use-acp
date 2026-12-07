@@ -102,14 +102,13 @@ function planner(run: () => Run, extra: Record<string, unknown> = {}) {
     const handoff = run().contextHandoffDir;
     mkdirSync(handoff, { recursive: true });
     writeFileSync(join(handoff, "plan.md"), "# Plan: dia dos pais\n");
-    put(`specs/abc12345_${SLUG}.md`, "# Plan: dia dos pais\n");
     return envelopeText({
       status: "success",
       summary: "a Father's Day landing",
       slug: SLUG,
       title: "Dia dos Pais",
       sections: SECTIONS.map((uid) => ({ uid, purpose: "", content: "" })),
-      artifacts: [join(handoff, "plan.md"), `specs/abc12345_${SLUG}.md`],
+      artifacts: [join(handoff, "plan.md")],
       ...extra,
     });
   };
@@ -317,7 +316,7 @@ describe("ds_landing paths", () => {
   it("builds the page without its missing components, documents them, and says so", async () => {
     const { result, names } = await runScenario(SCENARIOS["missing components"] as Scenario);
     expect(result?.accepted).toBe(true);
-    expect(names.indexOf("document_missing")).toBe(names.indexOf("verdict") + 1);
+    expect(names.indexOf("document_missing")).toBe(names.indexOf("spec") + 1);
     const doc = readFileSync(join(dir, MISSING_FILE), "utf8");
     expect(doc).toContain("# Missing components: dia-dos-pais");
     expect(doc).toContain("## faq\n\n- **Purpose:** the faq");
@@ -479,6 +478,47 @@ describe("ds_landing paths", () => {
     const { members } = await runScenario(SCENARIOS["all green"] as Scenario);
     expect(members.ds_qa.asked[0]).toContain("http://site.test/dia-dos-pais (published view");
     expect(members.ds_qa.asked[0]).toContain("a console error there is not");
+  });
+
+  describe("planning", () => {
+    it("the planner gets the workspace's brief, written by its script before the plan", async () => {
+      put(
+        ".factory/planning-brief.mjs",
+        'const { FACTORY_WORKFLOW: w, FACTORY_REQUEST: r } = process.env;\nconsole.log("# Brief (" + w + "): " + r);\n',
+      );
+      const { names, members, recorder } = await runScenario(SCENARIOS["all green"] as Scenario);
+      expect(names.slice(0, 4)).toEqual(["request", "preflight", "brief", "plan"]);
+      const ask = members.ds_planner.asked[0] ?? "";
+      const path = /\S+\/context_handoff\/brief\.md/.exec(ask)?.[0] ?? "";
+      expect(path).not.toBe("");
+      expect(readFileSync(path, "utf8")).toBe(
+        "# Brief (landing): a Father's Day page like the screenshot\n",
+      );
+      expect(JSON.stringify(recorder.events.filter((e) => e.name === "brief"))).toContain("KB");
+    });
+
+    it("a brief that fails is skipped: the planner is told to explore, and the run goes on", async () => {
+      put(".factory/planning-brief.mjs", "process.exit(3);\n");
+      const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario);
+      expect(result?.accepted).toBe(true);
+      expect(members.ds_planner.asked[0]).toContain(
+        "(none: read the playbooks and the repo as they say)",
+      );
+    });
+
+    it("the factory, not the planner, copies the plan into specs/, next to an older spec", async () => {
+      put(`specs/abc12345_${SLUG}.md`, "# an older plan\n");
+      await git.run(["add", "--", "specs"]);
+      await git.run(["commit", "-q", "-m", "an older run"]);
+      await runScenario(SCENARIOS["all green"] as Scenario);
+      expect(readFileSync(join(dir, `specs/abc12345_${SLUG}_v2.md`), "utf8")).toBe(
+        "# Plan: dia dos pais\n",
+      );
+      expect(readFileSync(join(dir, `specs/abc12345_${SLUG}.md`), "utf8")).toBe(
+        "# an older plan\n",
+      );
+      expect((await lastCommit()).files).toContain(`specs/abc12345_${SLUG}_v2.md`);
+    });
   });
 
   describe("verdict", () => {

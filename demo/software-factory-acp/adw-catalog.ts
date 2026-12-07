@@ -274,7 +274,9 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
     plannedPhases: [
       request,
       code("preflight", QUALITY_OWNER),
+      code("brief", QUALITY_OWNER),
       agent("plan", "ds_planner"),
+      code("spec", QUALITY_OWNER),
       agent("build", "ds_builder"),
       ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),
       ...reviewLoop(DS_MAX_REVIEWS, "ds_reviewer", "ds_builder"),
@@ -307,8 +309,10 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
     plannedPhases: [
       request,
       code("preflight", QUALITY_OWNER),
+      code("brief", QUALITY_OWNER),
       agent("plan", "ds_planner"),
       code("verdict", QUALITY_OWNER),
+      code("spec", QUALITY_OWNER),
       code("document_missing", QUALITY_OWNER, { optional: true }),
       agent("build", "ds_builder"),
       ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),

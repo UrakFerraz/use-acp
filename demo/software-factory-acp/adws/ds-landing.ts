@@ -27,6 +27,7 @@ import type { DevServers } from "../dev-servers.ts";
 import { BlockedError, RecoverableError } from "../errors.ts";
 import { artifactsExist, diffMatchesClaims, filesNonEmpty } from "../gates.ts";
 import { missingComponentsPath, renderMissingComponents } from "../missing-components.ts";
+import { copySpec, writeBrief } from "../planning.ts";
 import { RecoveryExhaustedError } from "../recovery.ts";
 import {
   commitWithMessage,
@@ -197,6 +198,7 @@ export const dsLanding: AdwFn = async (env, input) => {
   const site = siteOf(env);
   await request(env, input, { attachments: run.attachments.length });
   const alreadyDirty = await preflight(env, site, { strapi: true });
+  const brief = await writeBrief(env, input, LANDING.workflow);
 
   const plan = await run.phase(
     {
@@ -210,11 +212,12 @@ export const dsLanding: AdwFn = async (env, input) => {
       ph.call({
         output: LandingPlanOutput,
         prompt: input.prompt,
-        vars: LANDING,
+        vars: { ...LANDING, brief_path: brief },
         gates: [artifactsExist, filesNonEmpty, landingTarget, sectionsRegistered],
       }),
   );
   await decide(env, plan);
+  await copySpec(env, plan.slug);
   const note = missingNote(plan);
   const finish = (result: AdwResult): AdwResult => (note ? { ...result, note } : result);
   if (plan.missing_components.length > 0) await documentMissing(env, plan);

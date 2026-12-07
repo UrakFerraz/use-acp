@@ -2,7 +2,7 @@
 #
 # Written for launchpad's Portinari design system: the project rules live in the workspace's
 # .factory/playbooks/, the prompts here stay generic. Each role runs where the plan put it:
-#   ds_planner      Claude Opus, xhigh   reuse decisions and the plan
+#   ds_planner      Claude Opus, medium  reuse decisions and the plan, from the planning brief
 #   ds_builder      Antigravity, Gemini 4 Neon (High): agy lists one model per effort
 #   ds_reviewer     Claude Opus, high    after the fixed quality checks
 #   content_editor  Claude Opus, medium  Strapi content as a draft, through Strapi's MCP server
@@ -30,6 +30,13 @@ defaults:
   # Inside .factory/ so its .gitignore covers it; the playbooks and checks next to it stay protected
   data_dir: .factory/runtime
 
+# The planner gets a brief of the workspace before it starts (playbooks, sections and their
+# Strapi fields, the catalog, existing landings, the media library), printed by launchpad's own
+# script, and the factory copies its plan into specs/ and formats it.
+planning:
+  brief: [node, .factory/planning-brief.mjs]
+  format: [node_modules/.bin/prettier, --write]
+
 observability:
   api: http://127.0.0.1:3010/api/factory/ingest
   poll_ms: 500
@@ -46,10 +53,12 @@ quality:
 agents:
   - name: ds_planner
     model: opus
-    thinking: xhigh
+    # medium, not xhigh: with the brief, the plan is a few reuse decisions and the copy
+    thinking: medium
     color: "#d95926"
     purpose: Plan a component or landing page from the request and its attachments, reusing the design system first.
-    writes: [specs/]
+    # plan.md goes to the run's handoff folder (always writable); the factory copies it to specs/
+    writes: []
 
   - name: ds_builder
     coding_agent: agy

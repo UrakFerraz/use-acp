@@ -19,7 +19,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
 | 1 | Shared `LandingPage` component, page error fixed (launchpad) | done |
 | 2 | QA catches console errors (factory) | done |
 | 3 | Planner verdicts: `unclear`, `needs_adoption`, `replaces` (factory) | done |
-| 4 | Fast plan stage: code-built brief, Opus medium, spec copied by code | |
+| 4 | Fast plan stage: code-built brief, Opus medium, spec copied by code | done |
 | 5 | Replay the two requests and a control, then measure | |
 | 6 | Close-out, push to `fork` | |
 
@@ -112,6 +112,41 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
   - The conformance test now gives each scenario a fresh repo, since a committed slug is correctly refused by the next scenario.
   - Factory suite: 442 passed.
 - **Note for the later conversion of `/lancamentos`:** the converted page answers 404 until someone publishes its Strapi entry, so publishing is the requester's step.
+
+## Stage 4 (2026-12-07)
+
+- **`planning:` config section** (`config.ts`, optional): `brief` (argv), `format` (argv; the spec's path is appended) and `timeout_seconds`. Only the design-system roster sets it.
+- **`planning.ts`**, with two code phases. `quality.ts` now exports its command runner as `runArgv`, and both phases reuse it.
+  - **`brief`**, before `plan`:
+    - It runs the workspace's script with `FACTORY_REQUEST` and `FACTORY_WORKFLOW`, writes stdout to `<context_handoff>/brief.md`, and hands the path to the planner as `{{brief_path}}`.
+    - A failing or empty brief is logged and skipped: the planner is told to explore, and the run goes on.
+  - **`spec`**, after `plan` (after `verdict` for landings, so a stopped run leaves no spec):
+    - It copies `plan.md` to `specs/<adw_id>_<slug>.md` (`_v2`, `_v3`… when taken), runs `format` on it, and records it for the run's commit.
+    - The planner no longer copies, lists `specs/` or runs prettier, and its `writes:` is now `[]`.
+- **Both design-system ADWs and their catalog plans** get the `brief` and `spec` phases. `brief` is a certain phase, since both ADWs always run on the design-system roster.
+- **Roster** (`sssf.design-system.config.yaml`): `ds_planner` goes from `thinking: xhigh` to **`medium`**. `planning.brief` is `node .factory/planning-brief.mjs`, and `planning.format` is `node_modules/.bin/prettier --write`.
+- **Planner prompts:**
+  - Start from the brief and open other files only for what it lacks.
+  - Keep plan.md to about 8 KB, with no restated playbook rules or boilerplate.
+  - Write section content field by field, under the Strapi field names.
+  - Write only plan.md.
+- **Launchpad `2ee78ff`: `.factory/planning-brief.mjs`.** It is read-only (it reads the repo and GETs from Strapi) and is allowed through `.factory/.gitignore`. The brief contains:
+  - both playbooks, inline;
+  - each registered section's doc and Strapi fields, plus the shared `portinari.*` components;
+  - the full catalog as a table (with `pageOnly`);
+  - the pages table, and each landing's title, published state and sections;
+  - for a route the request names, its components in order and its page-only sections;
+  - for a catalog slug the request names, its source and doc paths;
+  - the Portinari media library (id, name, size, by folder);
+  - the specs already taken.
+- **Measured on the three requests:** 0.35 s, 38.8–39.7 KB. With Strapi unreachable it still prints everything except titles and media.
+- **Tests:**
+  - The brief reaches the planner, with the request and workflow in its environment.
+  - A failing brief is skipped, and the run is still accepted.
+  - The spec is copied by code and named `_v2` next to an older one.
+  - The `planning` config parses and is only set on the design-system roster.
+  - The prompt-rendering test fills `brief_path`.
+  - Factory suite: 446 passed.
 
 ## Baseline (plan phase)
 

@@ -26,6 +26,7 @@ import {
 } from "../gates.ts";
 import { lowMemoryMessage } from "../memory-guard.ts";
 import { PermissionBreach } from "../permissions.ts";
+import { copySpec, writeBrief } from "../planning.ts";
 import { asEnvelope, type QualityResult } from "../quality.ts";
 import { RecoveryExhaustedError, recover } from "../recovery.ts";
 import { CancelledError, type PhaseHandle } from "../runner.ts";
@@ -353,6 +354,7 @@ export const dsComponent: AdwFn = async (env, input) => {
   const site = siteOf(env);
   await request(env, input, { attachments: run.attachments.length });
   const alreadyDirty = await preflight(env, site, { strapi: false });
+  const brief = await writeBrief(env, input, WORKFLOW.workflow);
 
   const plan = await run.phase(
     {
@@ -366,10 +368,11 @@ export const dsComponent: AdwFn = async (env, input) => {
       ph.call({
         output: ComponentPlanOutput,
         prompt: input.prompt,
-        vars: WORKFLOW,
+        vars: { ...WORKFLOW, brief_path: brief },
         gates: [artifactsExist, filesNonEmpty, reuseConsidered],
       }),
   );
+  await copySpec(env, plan.component);
   const documented = componentDocumented(plan.component);
   const builderGates = [diffMatchesClaims, documented];
 
