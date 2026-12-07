@@ -20,7 +20,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
 | 2 | QA catches console errors (factory) | done |
 | 3 | Planner verdicts: `unclear`, `needs_adoption`, `replaces` (factory) | done |
 | 4 | Fast plan stage: code-built brief, Opus medium, spec copied by code | done |
-| 5 | Replay the two requests and a control, then measure | |
+| 5 | Replay the two requests and a control, then measure | done |
 | 6 | Close-out, push to `fork` | |
 
 ## Stage 0 (2026-12-07)
@@ -147,6 +147,35 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
   - The `planning` config parses and is only set on the design-system roster.
   - The prompt-rendering test fills `brief_path`.
   - Factory suite: 446 passed.
+
+## Stage 5: replay against launchpad (2026-12-07)
+
+The factory hub (pane `av:0.10`) was restarted on this branch. Requests were sent through an untracked ACP driver, `demo/.ds-run.tmp.ts`.
+
+| Run | Request | Result | Plan time | Plan cost | Plan tool calls | plan.md |
+|---|---|---|---|---|---|---|
+| `de8ca70c` | "convert `lancamentos`…" (the `01b8cc0f` request) | ⚠ `needs_adoption`: the five `/ds_component Adopt…` lines, `replaces: lancamentos`; nothing written | 0:59 | $0.59 | 6 | 6.7 KB |
+| `3721cd4a` | "ensure that all content page…" (the `57fb8dd1` request) | ⚠ `unclear`: "convert /lancamentos (adopt its 5 sections first), or a new landing: what topic?"; nothing written | 0:28 | $0.31 | 3 | 2.2 KB |
+| `e6f380fd` | control: `dia-dos-pais` from the registered sections | ⏹ cancelled at `fix_qa` (see below) | 1:13 | $0.79 | 11 | 6.0 KB |
+| `f4633679` | the same control, rerun | ✅ 14 stages, **7:51, $2.68** for the whole run (`/mater`'s run was 18:24, $5.28); launchpad `94adacd` | 1:20 | $0.78 | 10 | 7.5 KB |
+
+- **Plan stage:**
+  - **5–10× faster and 3–7× cheaper.** Run time went from 5:21–5:47 to 0:28–1:20, and cost from $2.08–2.18 to $0.31–0.79.
+  - **A plan that builds a page lands just over the targets** ($0.78 against ≤$0.6, 10 calls against ≤8). The extra calls read the brand voice (`DESIGN/docs/posicionamento-marca.md`, `DESIGN/PLANO.md`) and `/mater`'s spec for its tone. A brand-voice summary in the brief would remove most of them.
+  - **Plan quality held at `medium`.** The adoption plan maps every section, names the Strapi fields for each adoption, and flags the shared product modal as an open question.
+- **The control page:**
+  - **Built:** `page.tsx` is the 16-line `<LandingPage>` template, with header, footer, one h1, manifesto → stats-band → cta-band, and images from the Portinari library.
+  - **Draft view:** 0 console errors at 375, 768 and 1440 px, and no overflow.
+  - **Published view:** a 404 while the page is a draft, plus the two dev messages every not-found page logs.
+- **Found and fixed during the replay:**
+  - **QA blocked on dev-server noise.**
+    - **What happened:** on the draft's published 404, Next's dev server logs "Encountered a script tag…" and "Performance.measure … negative time stamp". It does so on every not-found page, `/nao-existe` included. The `consoleClean` gate ignores both, but the QA prompt (Stage 2) said every error blocks.
+    - **Effect:** in `e6f380fd`, QA failed a correct page. The builder then spent 15 minutes in `fix_qa` editing the shared `landing-page.tsx` and the Portinari `layout.tsx`, and adding two new files. The run was stopped with `POST /guardian/interrupt`, and its files were removed (nothing had been committed).
+    - **Fix:** the QA prompt and the published-URL note now name the same three expected errors as the gate.
+  - **The "needs you" closing line cut the instructions off.** It showed only the reason's first line, clipped to 140 characters, so the adoption list and half of the question were missing. A blocked run now shows its first line whole, and the lines after it one per line.
+- **Follow-ups (not in this branch):**
+  - **`fix_qa` can change shared design-system files** for a page's QA finding, and no review runs before `verify_qa`. It should be held to the run's own files, or sent back through review.
+  - **A brand-voice excerpt in `planning-brief.mjs`.**
 
 ## Baseline (plan phase)
 

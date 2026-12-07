@@ -238,7 +238,7 @@ export const dsLanding: AdwFn = async (env, input) => {
   const published = `${site.next}/${plan.slug}`;
   const urls = [
     `- ${site.next}/api/preview?secret=<PREVIEW_SECRET from next/.env>&url=/${plan.slug}&status=draft (the draft: the page to check)`,
-    `- ${published} (published view: it answers 404 until someone publishes, which is expected; a console error there is not, and the draft view never shows it, so open this one too)`,
+    `- ${published} (published view: it answers 404 until someone publishes, which is expected, and so are the dev server's two not-found messages, the script tag and the negative time stamp; any other console error there is not, and the draft view never shows it, so open this one too)`,
   ].join("\n");
 
   let current: Build;

@@ -324,7 +324,14 @@ export function summaryLine(run: RunLine): string {
     return `⏹ ${head} · cancelled${run.failedStage ? ` at ${run.failedStage}` : ""}`;
   }
   if (run.blocked) {
-    return `⚠ ${head} · needs you: ${reason} -- then /${run.adwKey}`;
+    // What to run is the point of a block, so a list under its first line stays (one per line)...
+    const steps = (run.reason ?? "")
+      .split("\n")
+      .slice(1)
+      .filter((l) => l.trim() !== "");
+    // ...and the question or instruction itself is never clipped: the user has to answer it
+    const ask = firstLine(run.reason ?? "");
+    return [`⚠ ${head} · needs you: ${ask} -- then /${run.adwKey}`, ...steps].join("\n");
   }
   if (run.failedStage) return `❌ ${head} · failed at ${run.failedStage}: ${reason}`;
   return `❌ ${head} · not accepted: ${reason || "acceptance not met"} -- retry with /${run.adwKey}`;

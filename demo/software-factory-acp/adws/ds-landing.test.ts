@@ -477,7 +477,7 @@ describe("ds_landing paths", () => {
   it("QA is told to read the published view's console too", async () => {
     const { members } = await runScenario(SCENARIOS["all green"] as Scenario);
     expect(members.ds_qa.asked[0]).toContain("http://site.test/dia-dos-pais (published view");
-    expect(members.ds_qa.asked[0]).toContain("a console error there is not");
+    expect(members.ds_qa.asked[0]).toContain("any other console error there is not");
   });
 
   describe("planning", () => {
