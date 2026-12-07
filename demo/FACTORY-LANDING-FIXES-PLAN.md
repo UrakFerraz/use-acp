@@ -21,7 +21,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
 | 3 | Planner verdicts: `unclear`, `needs_adoption`, `replaces` (factory) | done |
 | 4 | Fast plan stage: code-built brief, Opus medium, spec copied by code | done |
 | 5 | Replay the two requests and a control, then measure | done |
-| 6 | Close-out, push to `fork` | |
+| 6 | Close-out, push to `fork` | done |
 
 ## Stage 0 (2026-12-07)
 
@@ -176,6 +176,19 @@ The factory hub (pane `av:0.10`) was restarted on this branch. Requests were sen
 - **Follow-ups (not in this branch):**
   - **`fix_qa` can change shared design-system files** for a page's QA finding, and no review runs before `verify_qa`. It should be held to the run's own files, or sent back through review.
   - **A brand-voice excerpt in `planning-brief.mjs`.**
+
+## Stage 6: close-out (2026-12-07)
+
+- **`pnpm typecheck`:** clean.
+- **`pnpm lint:ci`:** clean except for `demo/components/app-sidebar.tsx`, which holds the user's uncommitted edit (not part of this branch).
+- **`pnpm test`:**
+  - **Factory suite:** 446/446.
+  - **Whole repo:** 1585 passed. The failures don't come from this branch:
+    - two untracked `.claude/skills/*` test files import `claude-code/testing`, which doesn't resolve;
+    - under full-suite load, some `examples/langchain-memory` `persistent-saver` tests hit the 5 s timeout, a different set on each run. They pass 5/5 alone, and this branch doesn't touch `examples/`.
+- **Pushed** `feat/factory-landing-fixes` to `fork`, with no PR.
+- **Launchpad commits stay local:** `3fa0a72`, `17f0429`, `48069a4`, `33107e7`, `bc87fcf`, `2ee78ff`, plus the factory's own `94adacd` (`dia-dos-pais`, a draft in Strapi).
+- **Next:** resume `DS-ADOPT-SECTIONS` with the five `/ds_component Adopt…` runs from `de8ca70c`, then send "convert `lancamentos`" again: it should build in place through `replaces`.
 
 ## Baseline (plan phase)
 
