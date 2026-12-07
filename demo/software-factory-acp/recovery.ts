@@ -16,13 +16,17 @@ import { CancelledError, type Run } from "./runner.ts";
 
 /** The rounds ran out with the stage still failing */
 export class RecoveryExhaustedError extends Error {
-  constructor(
-    readonly stage: string,
-    readonly rounds: number,
-    readonly last: string,
-  ) {
+  // Plain fields, not parameter properties: Node's type stripping can't run those
+  readonly stage: string;
+  readonly rounds: number;
+  readonly last: string;
+
+  constructor(stage: string, rounds: number, last: string) {
     super(`${stage} still failed after ${rounds} repair round(s): ${last}`);
     this.name = "RecoveryExhaustedError";
+    this.stage = stage;
+    this.rounds = rounds;
+    this.last = last;
   }
 }
 
