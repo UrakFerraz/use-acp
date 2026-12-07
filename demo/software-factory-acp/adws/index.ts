@@ -2,6 +2,7 @@ import type { AdwId } from "../adw-catalog.ts";
 import { capture } from "../changes.ts";
 import { devServers } from "../dev-servers.ts";
 import { rev } from "../git.ts";
+import { procMemory } from "../memory-guard.ts";
 import { runQuality, runTests } from "../quality.ts";
 import type { Run } from "../runner.ts";
 import { build } from "./build.ts";
@@ -50,6 +51,7 @@ export function adwEnv(run: Run): AdwEnv {
     },
     changes: { capture: (params) => capture(run.git, run.contextHandoffDir, params) },
     site: devServers(run.workspace, run.git),
+    memory: procMemory,
     git: {
       rev: async (ref) => {
         const sha = await rev(run.git, ref);

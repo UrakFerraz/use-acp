@@ -9,6 +9,7 @@ import type { DevServers } from "../dev-servers.ts";
 import { BlockedError } from "../errors.ts";
 import type { NodeGit } from "../git.ts";
 import type { MemberLike } from "../member-pool.ts";
+import type { MemoryReader } from "../memory-guard.ts";
 import type { QualityResult } from "../quality.ts";
 import { CancelledError, type Run } from "../runner.ts";
 import {
@@ -134,6 +135,7 @@ async function runScenario(
     plannerReplies?: (run: () => Run) => ReturnType<typeof planner>[];
     builderReplies?: ReturnType<typeof builder>[];
     committer?: MemberLike & { asked: string[] };
+    memory?: MemoryReader;
   } = {},
 ) {
   let review = 0;
@@ -187,6 +189,7 @@ async function runScenario(
     },
     git: { rev: async () => "a".repeat(40) },
     site: opts.site ?? fakeSite().site,
+    memory: opts.memory,
   };
   let error: unknown;
   let result: Awaited<ReturnType<typeof dsComponent>> | undefined;
@@ -270,6 +273,30 @@ describe("ds_component paths", () => {
     expect(String(error)).toContain("yarn dev");
     expect(names).toEqual(["request", "preflight"]);
     expect(members.ds_planner.asked).toHaveLength(0);
+  });
+
+  it("stops at preflight, before any agent, when memory is short, and names the biggest processes", async () => {
+    const memory: MemoryReader = {
+      read: () => ({ headroomMb: 2000, stallPercent: 0 }),
+      largest: () => [{ name: "next-server", mb: 700 }],
+    };
+    const { names, error, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      memory,
+    });
+    expect(error).toBeInstanceOf(BlockedError);
+    expect(String(error)).toContain("only 2000 MB");
+    expect(String(error)).toContain("next-server 700 MB");
+    expect(names).toEqual(["request", "preflight"]);
+    expect(members.ds_planner.asked).toHaveLength(0);
+  });
+
+  it("runs when memory is enough", async () => {
+    const memory: MemoryReader = {
+      read: () => ({ headroomMb: 20_000, stallPercent: 0 }),
+      largest: () => [],
+    };
+    const { error } = await runScenario(SCENARIOS["all green"] as Scenario, { memory });
+    expect(error).toBeUndefined();
   });
 
   it("tells a server that listens but never answers apart from one that isn't running", async () => {
