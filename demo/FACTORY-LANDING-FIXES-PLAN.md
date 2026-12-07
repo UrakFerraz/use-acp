@@ -15,13 +15,28 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
 
 | # | Stage | Status |
 |---|---|---|
-| 0 | Clean up the two runs (launchpad) | |
+| 0 | Clean up the two runs (launchpad) | done |
 | 1 | Shared `LandingPage` component, page error fixed (launchpad) | |
 | 2 | QA catches console errors (factory) | |
 | 3 | Planner verdicts: `unclear`, `needs_adoption`, `replaces` (factory) | |
 | 4 | Fast plan stage: code-built brief, Opus medium, spec copied by code | |
 | 5 | Replay the two requests and a control, then measure | |
 | 6 | Close-out, push to `fork` | |
+
+## Stage 0 (2026-12-07)
+
+- Launchpad, local commits:
+  - `3fa0a72` reverts `/argilas`.
+  - `17f0429` reverts `/lancamentos-2026`.
+  - `48069a4` re-applies the adapter fix that strips draft stega markers from enum fields (pillar accent, link variant, stats-band tone). It is a real bug fix, kept from the lancamentos-2026 run.
+- Strapi: the FACTORY admin token cannot delete entries (403). That is fine, because removing the two single types made Strapi drop their tables on reload; `data.db` has no `argilas` or `lancamentos_2026` table left.
+- Checks:
+  - `/api/argilas` and `/api/lancamentos-2026` return 404.
+  - `check-strapi-schemas` passes (39 components, 13 content types), and so does `check-format`.
+  - `/lancamentos` and `/mater` return 200.
+  - `/argilas` redirects to `/en/argilas`, like any non-Portinari path.
+  - `/lancamentos-2026` serves the not-found page with a 200 status until the Next dev server restarts (the proxy still has the old `PORTINARI_PATHS` loaded).
+- Incident: a `git reset --hard` in launchpad discarded the user's uncommitted edits to `AGENTS.md`, `next/next.config.mjs`, `next/proxy.ts` and `scripts/dev.mts`. All four were restored from Claude Code's file-history snapshots and the session transcripts (`ded60a61`, `e88dd591`), and they match the snapshots byte for byte. From now on, launchpad work uses only `git revert` and `git commit`, never `reset`.
 
 ## Baseline (plan phase)
 
