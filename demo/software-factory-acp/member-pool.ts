@@ -127,6 +127,15 @@ export class MemberPool {
     return member;
   }
 
+  /**
+   * Closes and forgets one member, so the next `get` starts a fresh one: for a member whose
+   * connection died mid-run.
+   */
+  reset(name: AgentName): void {
+    this.#members.get(name)?.close();
+    this.#members.delete(name);
+  }
+
   /** Every member created so far (whether or not it has connected yet). */
   active(): MemberLike[] {
     return [...this.#members.values()];

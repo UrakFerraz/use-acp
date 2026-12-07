@@ -472,7 +472,8 @@ class FactoryAgent implements Agent {
           session,
           stageUpdate(adwRunId, info(phase), {
             status: ok ? "completed" : "failed",
-            outcome: phase.outcome,
+            // "recovered" is set later, by the round that repairs it: never at a phase's end
+            outcome: phase.outcome === "recovered" ? undefined : phase.outcome,
             summary,
             durationMs,
           }),
@@ -520,7 +521,7 @@ class FactoryAgent implements Agent {
       session.active = undefined;
     }
 
-    const failed = run.phases.find((p) => p.status === "fail");
+    const failed = run.phases.find((p) => p.status === "fail" && p.outcome !== "recovered");
     await this.#say(
       session,
       summaryLine({

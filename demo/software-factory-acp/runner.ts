@@ -32,8 +32,11 @@ export interface Phase {
   /** the gate-correction attempt the phase is on (0 until a gate fails) */
   attempt: number;
   error: string | null;
-  /** Why a failed phase failed, when it wasn't the work's fault: cancelled, or the user must act */
-  outcome?: "cancelled" | "blocked";
+  /**
+   * Why a failed phase failed, when it wasn't the work's fault (cancelled, or the user must act),
+   * or `recovered`: it failed, and a later round of the same run repaired it
+   */
+  outcome?: "cancelled" | "blocked" | "recovered";
   /** One line on what the phase produced (an envelope's summary, a verdict, a sha) */
   summary?: string;
   startedAt: string;
@@ -106,6 +109,8 @@ export class Run {
   cost = 0;
 
   #seq = 0;
+  /** >0 while a recover() round runs: a failure there doesn't end the run yet */
+  #recovering = 0;
   #finished: FactoryRunStatus | undefined;
   #touched = new Set<string>();
   #sent = new Set<AgentName>();
@@ -237,15 +242,55 @@ export class Run {
       });
       this.updatePhase(phase);
       // A failed phase ends the run on the spot, as upstream's does: the trace must not read
-      // "running" while the ADW unwinds.
-      this.tracer.run({
-        status: this.signal?.aborted ? "cancelled" : "fail",
-        ended_at: phase.endedAt,
-        error: phase.error,
-      });
+      // "running" while the ADW unwinds. Inside recover() the run goes on, so it stays running.
+      if (this.#recovering === 0) {
+        this.tracer.run({
+          status: this.signal?.aborted ? "cancelled" : "fail",
+          ended_at: phase.endedAt,
+          error: phase.error,
+        });
+      }
       this.#onPhaseEnd?.(phase);
       throw error;
     }
+  }
+
+  /** Runs `fn` as one recovery round: a phase failing inside it leaves the run running. */
+  async recovering<T>(fn: () => Promise<T>): Promise<T> {
+    this.#recovering++;
+    try {
+      return await fn();
+    } finally {
+      this.#recovering--;
+    }
+  }
+
+  /** Marks every failed phase from `fromSeq` on as recovered: a later round repaired it. */
+  markRecovered(fromSeq: number): Phase[] {
+    const healed = this.phases.filter(
+      (p) => p.seq >= fromSeq && p.status === "fail" && p.outcome === undefined,
+    );
+    for (const phase of healed) {
+      phase.outcome = "recovered";
+      this.tracer.event({
+        type: "log",
+        phase_id: phase.phaseId,
+        name: phase.params.name,
+        payload: { recovered: true },
+      });
+    }
+    return healed;
+  }
+
+  /** The seq the next phase gets */
+  get nextSeq(): number {
+    return this.#seq + 1;
+  }
+
+  /** A member whose connection died: start a fresh one, which needs its system prompt again */
+  resetMember(agent: AgentName): void {
+    this.members.reset(agent);
+    this.#sent.delete(agent);
   }
 
   /** Re-sends a phase's current state (attempt, status, error, end). */
@@ -427,7 +472,10 @@ export class Run {
    */
   finish(accepted = true, reason = ""): FactoryRunStatus {
     if (this.#finished) return this.#finished;
-    const phasesOk = this.phases.length > 0 && this.phases.every((p) => p.status === "success");
+    // A phase that failed and was repaired later in the run doesn't count against it
+    const phasesOk =
+      this.phases.length > 0 &&
+      this.phases.every((p) => p.status === "success" || p.outcome === "recovered");
     const ok = phasesOk && accepted;
     if (phasesOk && !accepted) {
       this.tracer.event({
@@ -439,7 +487,7 @@ export class Run {
     }
     const status: FactoryRunStatus = this.signal?.aborted ? "cancelled" : ok ? "success" : "fail";
     this.#finished = status;
-    const failed = this.phases.find((p) => p.status === "fail");
+    const failed = this.phases.find((p) => p.status === "fail" && p.outcome !== "recovered");
     this.tracer.run({
       status,
       ended_at: new Date().toISOString(),

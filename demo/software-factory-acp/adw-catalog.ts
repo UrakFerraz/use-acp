@@ -118,6 +118,8 @@ function reviewLoop(
 
 /** Upstream constants, shared with the ADW implementations so the plan and the code agree. */
 export const MAX_FIX_LOOPS = 3;
+/** Rounds of repair -> verify -> review -> retry a failed stage gets before the run gives up */
+export const MAX_RECOVERIES = 3;
 export const BUILD_REVIEW_MAX_REVISIONS = 3;
 export const SDLC_MAX_REVISIONS = 2;
 /** Design-system ADWs: review rounds, and browser checks (one fix between them) */
