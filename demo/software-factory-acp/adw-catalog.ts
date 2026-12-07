@@ -20,7 +20,8 @@ export type AdwId =
   | "quality"
   | "simple_sdlc"
   | "ds_component"
-  | "ds_landing";
+  | "ds_landing"
+  | "hello_world";
 
 /** An agent name from the config's roster (planner, builder, scout, reviewer, documenter, ...) */
 export type AgentName = string;
@@ -128,6 +129,8 @@ export const SDLC_MAX_REVISIONS = 2;
 export const DS_MAX_REVIEWS = 2;
 export const DS_MAX_QA = 2;
 export const DESIGN_SYSTEM_ROSTER = "design-system";
+/** Every role on agy's cheapest model: the roster hello_world runs its fault matrix on */
+export const AGY_CHEAP_ROSTER = "agy-cheap";
 
 export const ADWS: [AdwSpec, ...AdwSpec[]] = [
   {
@@ -320,6 +323,27 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       code("commit", GIT_OWNER),
     ],
   },
+  {
+    id: "hello_world",
+    script: "adw_hello_world",
+    name: "Hello world (recovery test)",
+    description:
+      "Write hello.mjs that prints Hello, world!: build, checks, review, a smoke run, one commit. Any failure goes back to the builder and the round runs again in the same run. Takes --fault to inject failures on purpose; meant for a scratch repo, not real work.",
+    requiredAgents: ["builder", "reviewer", "committer"],
+    roster: AGY_CHEAP_ROSTER,
+    acceptsFaults: true,
+    plannedPhases: [
+      request,
+      code("preflight", QUALITY_OWNER),
+      agent("build", "builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "verify", false),
+      ...reviewLoop(BUILD_REVIEW_MAX_REVISIONS),
+      code("smoke", QUALITY_OWNER),
+      agent("repair_1", "builder", { optional: true }),
+      agent("commit_message", "committer"),
+      code("commit", GIT_OWNER),
+    ],
+  },
 ];
 
 export const ADW_CONFIG_ID = "adw";
@@ -384,6 +408,12 @@ export const CONFIG_PRESETS: [ConfigPreset, ...ConfigPreset[]] = [
     name: "Design system",
     description:
       "For ds_component and ds_landing: Opus plans (xhigh), reviews and checks in a browser, Antigravity builds, a Strapi MCP editor writes drafts, OpenCode writes commit messages.",
+  },
+  {
+    id: "agy-cheap",
+    name: "agy, cheapest model",
+    description:
+      "For hello_world: builder, reviewer and committer all on agy Gemini 4 Hydrogen (Low). No Claude, no OpenCode.",
   },
 ];
 export const DEFAULT_CONFIG_ID = "claude";
