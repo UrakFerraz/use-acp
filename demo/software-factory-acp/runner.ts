@@ -6,7 +6,8 @@ import type { AdwSpec, AgentName } from "./adw-catalog.ts";
 import { type AgentCall, executeAgentCall } from "./agents.ts";
 import type { SssfConfig } from "./config.ts";
 import { checkPhaseParams, type PhaseParams } from "./data-types.ts";
-import { BlockedError } from "./errors.ts";
+import { BlockedError, RecoverableError } from "./errors.ts";
+import { corruptOne, type FaultPlan } from "./faults.ts";
 import { commitPaths, type Git } from "./git.ts";
 import { type ToolCallSpan, ToolCallTracker } from "./member-events.ts";
 import type { MemberPool } from "./member-pool.ts";
@@ -68,6 +69,8 @@ export interface RunDeps {
   engineer: string;
   acpSessionId?: string;
   signal?: AbortSignal;
+  /** Faults to inject on purpose (`--fault`), for an ADW that accepts them */
+  faults?: FaultPlan;
   /** Fired as a phase starts/ends, so index.ts can stream plan/tool_call updates to the chat */
   onPhaseStart?: (phase: Phase) => void;
   onPhaseEnd?: (phase: Phase) => void;
@@ -103,6 +106,7 @@ export class Run {
   readonly engineer: string;
   readonly acpSessionId: string | undefined;
   readonly signal: AbortSignal | undefined;
+  readonly faults: FaultPlan | undefined;
   readonly startedAt = new Date().toISOString();
   readonly phases: Phase[] = [];
   tokens = 0;
@@ -136,6 +140,7 @@ export class Run {
     this.engineer = deps.engineer;
     this.acpSessionId = deps.acpSessionId;
     this.signal = deps.signal;
+    this.faults = deps.faults;
     this.#onPhaseStart = deps.onPhaseStart;
     this.#onPhaseEnd = deps.onPhaseEnd;
     this.#onActivity = deps.onActivity;
@@ -210,7 +215,7 @@ export class Run {
     };
 
     try {
-      const result = await fn(handle);
+      const result = await fn(this.#inject(phase, handle));
       phase.status = "success";
       phase.endedAt = new Date().toISOString();
       this.tracer.event({
@@ -253,6 +258,39 @@ export class Run {
       this.#onPhaseEnd?.(phase);
       throw error;
     }
+  }
+
+  /** Fires the phase's injected fault, if one is pending for its stage (see faults.ts) */
+  #inject(phase: Phase, handle: PhaseHandle): PhaseHandle {
+    const fault = this.faults?.take(phase.params.name);
+    if (!fault) return handle;
+    const flag = `--fault ${fault.stage}:${fault.kind}`;
+    const note = (extra: Record<string, unknown> = {}) =>
+      this.tracer.event({
+        type: "log",
+        phase_id: phase.phaseId,
+        name: "fault_injected",
+        payload: { stage: fault.stage, kind: fault.kind, phase: phase.params.name, ...extra },
+      });
+    if (fault.kind === "throw") {
+      note();
+      throw new RecoverableError(
+        `injected fault: ${phase.params.name} failed on purpose (${flag})`,
+      );
+    }
+    if (fault.kind === "corrupt") {
+      const ours = this.touchedPaths.filter((p) => !p.startsWith(this.cfg.defaults.data_dir));
+      note({ file: corruptOne(this.workspace, ours) ?? null });
+      return handle;
+    }
+    note();
+    return {
+      ...handle,
+      call: async (call) => {
+        await handle.call(call);
+        throw new Error(`${phase.params.owner} reported status="fail": injected fault (${flag})`);
+      },
+    };
   }
 
   /** Runs `fn` as one recovery round: a phase failing inside it leaves the run running. */

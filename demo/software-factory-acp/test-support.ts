@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { ADWS, type AdwId, type AdwSpec } from "./adw-catalog.ts";
 import { loadConfig, type SssfConfig } from "./config.ts";
 import type { DevServers } from "./dev-servers.ts";
+import type { FaultPlan } from "./faults.ts";
 import { NodeGit } from "./git.ts";
 import type { MemberLike, MemberLikeReply } from "./member-pool.ts";
 import { MemberPool } from "./member-pool.ts";
@@ -162,6 +163,7 @@ export function makeRun(opts: {
   onActivity?: (phase: Phase, line: string) => void;
   observability?: FactoryObservability;
   acpSessionId?: string;
+  faults?: FaultPlan;
 }) {
   const recorder = recordingTracer();
   const cfg = opts.config ?? TEST_CONFIG;
@@ -185,6 +187,7 @@ export function makeRun(opts: {
     sessionDir: join(opts.dir, cfg.defaults.data_dir, "sessions", "abc12345"),
     engineer: "tester",
     signal: opts.signal,
+    faults: opts.faults,
     onActivity: opts.onActivity,
   });
   run.start();

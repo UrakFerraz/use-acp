@@ -59,6 +59,8 @@ export interface AdwSpec {
    * still works.
    */
   roster?: string;
+  /** Takes `--fault` (faults.ts): an ADW built to prove the run repairs itself, never a real one */
+  acceptsFaults?: boolean;
 }
 
 const request: PlannedPhase = { name: "request", kind: "engineer", owner: ENGINEER_OWNER };
@@ -434,13 +436,15 @@ export interface ParsedAdwCommand {
   base?: string;
   /** --config: a config preset id, overriding the session's for this run */
   config?: string;
+  /** --fault: faults to inject on purpose (faults.ts), only for an ADW that accepts them */
+  fault?: string;
   prompt: string;
 }
 
-const FLAG_RE = /^--(agent|base|config)(?:=|\s+)(\S+)\s*/;
+const FLAG_RE = /^--(agent|base|config|fault)(?:=|\s+)(\S+)\s*/;
 
 /**
- * Parses `/adwid [--agent name] [--base ref] [--config id] rest of the message...`, flags in any
+ * Parses `/adwid [--agent name] [--base ref] [--config id] [--fault spec] rest of the message...`, flags in any
  * order before the request. Falls through to a plain prompt (no adwId) when the text has no
  * leading ADW slash command, so callers can always send whatever the user typed the same way.
  */
@@ -459,6 +463,7 @@ export function parseAdwCommand(text: string): ParsedAdwCommand {
     if (name === "agent") parsed.agent = value;
     else if (name === "base") parsed.base = value;
     else if (name === "config") parsed.config = value;
+    else if (name === "fault") parsed.fault = value;
     remainder = remainder.slice(whole.length);
   }
   parsed.prompt = remainder.trim();

@@ -61,6 +61,7 @@ import {
 import { ADW_FUNCTIONS, adwEnv } from "./adws/index.ts";
 import { imageBlocks, saveAttachments, withAttachments } from "./attachments.ts";
 import { ConfigError, listConfigs, loadConfig, type SssfConfig, validateConfig } from "./config.ts";
+import { FaultPlan, parseFaults } from "./faults.ts";
 import { NodeGit } from "./git.ts";
 import { MemberPool } from "./member-pool.ts";
 import { procMemory, watchMemory } from "./memory-guard.ts";
@@ -314,6 +315,22 @@ class FactoryAgent implements Agent {
     if (!adwSpec) throw RequestError.invalidParams(params, `Unknown ADW ${adwId}`);
     const request = resolvePrompt(session.workspace, parsed.adwId ? parsed.prompt : text);
 
+    // Injected faults exist to prove a run repairs itself: only an ADW built for that takes them
+    let faults: FaultPlan | undefined;
+    if (parsed.fault) {
+      const refusal = !adwSpec.acceptsFaults
+        ? `${adwSpec.name} doesn't take --fault: only an ADW built to test recovery does`
+        : undefined;
+      try {
+        if (refusal) throw new Error(refusal);
+        faults = new FaultPlan(parseFaults(parsed.fault));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await this.#say(session, message);
+        throw RequestError.invalidRequest(undefined, message);
+      }
+    }
+
     // Fail fast (upstream's agents.validate): nothing spawns against a half-valid config.
     const configId = parsed.config ?? session.record.configId;
     const required = adwSpec.id === "prompt" ? [parsed.agent ?? "builder"] : adwSpec.requiredAgents;
@@ -451,6 +468,7 @@ class FactoryAgent implements Agent {
       engineer: await engineerName(git),
       acpSessionId: session.id,
       signal: abort.signal,
+      faults,
       onPhaseStart: (phase) => {
         outcomes.push(outcomeOf(phase));
         open.set(callId(phase), phase);

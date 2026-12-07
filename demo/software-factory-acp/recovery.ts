@@ -1,5 +1,8 @@
 import { MAX_RECOVERIES } from "./adw-catalog.ts";
 import { BlockedError } from "./errors.ts";
+
+export { RecoverableError } from "./errors.ts";
+
 import { PermissionBreach } from "./permissions.ts";
 import { CancelledError, type Run } from "./runner.ts";
 
@@ -10,18 +13,6 @@ import { CancelledError, type Run } from "./runner.ts";
  * change stop it at once: the user cancelled, a permission was breached, or the environment is
  * wrong (BlockedError: a dev server down, memory short, a bridge not running).
  */
-
-/**
- * A failure the run can repair: a code stage found the work broken (Strapi never loaded the
- * schema, the smoke test printed the wrong thing). Throw it instead of BlockedError when the
- * fix is in the code, not in the user's environment.
- */
-export class RecoverableError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "RecoverableError";
-  }
-}
 
 /** The rounds ran out with the stage still failing */
 export class RecoveryExhaustedError extends Error {
