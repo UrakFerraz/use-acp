@@ -47,9 +47,13 @@ export function parseFaults(spec: string): Fault[] {
     });
 }
 
-/** A phase belongs to a stage when it is the stage itself or a numbered round (`verify_2`) */
+/**
+ * A phase belongs to a stage when it is the stage itself, a numbered round (`verify_2`) or a
+ * repair round's run of either (`verify_1_retry_1`): a fault still fires when an earlier failure
+ * sent the run into recovery before the stage's first plain run.
+ */
 export function phaseOfStage(phaseName: string, stage: string): boolean {
-  return phaseName === stage || new RegExp(`^${stage}_\\d+$`).test(phaseName);
+  return new RegExp(`^${stage}(?:_\\d+)?(?:_retry_\\d+)?$`).test(phaseName);
 }
 
 /** The run's pending faults: each one is taken by the first phase of its stage. */

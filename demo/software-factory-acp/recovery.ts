@@ -27,7 +27,7 @@ export class RecoveryExhaustedError extends Error {
 }
 
 /**
- * - `hard`: stop now (cancelled, permission breach, the environment is wrong)
+ * - `hard`: stop now (cancelled, permission breach, the environment is wrong, a bug in the factory)
  * - `infra`: an agent's connection died; a fresh member and the same stage again, no repair
  * - `work`: the work is wrong (an agent's `fail`, a gate, a check, a timeout); repair it
  */
@@ -42,6 +42,14 @@ export function classifyFailure(error: unknown, signal?: AbortSignal): FailureKi
     error instanceof CancelledError ||
     error instanceof PermissionBreach ||
     error instanceof BlockedError
+  ) {
+    return "hard";
+  }
+  // A bug in the factory's own code: no agent can repair it, and retrying only burns rounds
+  if (
+    error instanceof TypeError ||
+    error instanceof ReferenceError ||
+    error instanceof SyntaxError
   ) {
     return "hard";
   }

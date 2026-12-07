@@ -47,10 +47,12 @@ describe("parseFaults", () => {
 });
 
 describe("FaultPlan", () => {
-  it("matches a stage and its numbered rounds, not its retries", () => {
+  it("matches a stage, its numbered rounds and their repair-round runs", () => {
     expect(phaseOfStage("verify", "verify")).toBe(true);
     expect(phaseOfStage("verify_2", "verify")).toBe(true);
-    expect(phaseOfStage("smoke_retry_1", "smoke")).toBe(false);
+    expect(phaseOfStage("smoke_retry_1", "smoke")).toBe(true);
+    expect(phaseOfStage("verify_1_retry_2", "verify")).toBe(true);
+    expect(phaseOfStage("repair_1", "smoke")).toBe(false);
     expect(phaseOfStage("verifyx", "verify")).toBe(false);
   });
   it("hands each fault out once", () => {

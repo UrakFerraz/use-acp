@@ -67,6 +67,7 @@ describe("classifyFailure", () => {
     const aborted = new AbortController();
     aborted.abort();
     expect(classifyFailure(new RecoverableError("x"), aborted.signal)).toBe("hard");
+    expect(classifyFailure(new TypeError("cannot read properties of undefined"))).toBe("hard");
   });
   it("tells a dead connection from broken work", () => {
     expect(classifyFailure(new Error("ACP connection closed"))).toBe("infra");

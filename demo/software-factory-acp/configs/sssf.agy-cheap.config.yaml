@@ -1,0 +1,59 @@
+# sssf.agy-cheap.config.yaml: every role on Antigravity's cheapest model, for the hello_world ADW
+# that proves a run repairs itself (--fault). Cheap enough to run a fault matrix on.
+#   builder     agy, Gemini 4 Hydrogen (Low)
+#   reviewer    agy, Gemini 4 Hydrogen (Low)
+#   committer   agy, Gemini 4 Hydrogen (Low)
+# agy carries the effort in the model id: thinking stays low so the factory never swaps in
+# Hydrogen (Medium). No Claude, no OpenCode.
+#
+# Meant for a scratch git repo (~/dev/factory-hello) whose .factory/ holds check-hello.mjs.
+defaults:
+  coding_agent: agy
+  model: Gemini 4 Hydrogen (Low)
+  thinking: low
+  harness_engineering: []
+  tools: [read, bash, edit, write, grep, find, ls]
+  protected_files:
+    - .factory/
+    - .env
+    - .env.*
+  data_dir: .factory/runtime
+
+observability:
+  api: http://127.0.0.1:3010/api/factory/ingest
+  poll_ms: 500
+
+quality:
+  # The file parses
+  lint: [node, --check, hello.mjs]
+  # It prints exactly "Hello, world!"
+  test: [node, .factory/check-hello.mjs]
+  timeout_seconds: 60
+  test_timeout_seconds: 60
+
+agents:
+  - name: builder
+    color: "#3987e5"
+    purpose: Implement the request exactly; report every changed file in the envelope.
+    prompt_engineering:
+      system: ../prompts/builder/system.md
+      user: ../prompts/builder/user.md
+    tools: [read, grep, find, ls, bash, edit, write]
+
+  - name: reviewer
+    color: "#c98500"
+    purpose: Confirm that what was built is what was asked for; change nothing.
+    prompt_engineering:
+      system: ../prompts/reviewer/system.md
+      user: ../prompts/reviewer/user.md
+    writes: []
+    tools: [read, grep, find, ls, bash, write]
+
+  - name: committer
+    color: "#d55181"
+    purpose: Write the commit message for verified work, in the repository's own style; the factory commits.
+    prompt_engineering:
+      system: ../prompts/committer/system.md
+      user: ../prompts/committer/user.md
+    writes: []
+    tools: [read, grep, find, ls, bash]

@@ -34,8 +34,9 @@ describe("built-in presets", () => {
     expect(files).toHaveLength(CONFIG_PRESETS.length);
   });
 
-  // The design-system roster staffs its own ADWs only (ds_component, ds_landing)
-  const GENERAL_PRESETS = CONFIG_PRESETS.map((p) => p.id).filter((id) => id !== "design-system");
+  // A roster an ADW is bound to (design-system, agy-cheap) staffs that ADW only
+  const BOUND = new Set(ADWS.map((adw) => adw.roster).filter(Boolean));
+  const GENERAL_PRESETS = CONFIG_PRESETS.map((p) => p.id).filter((id) => !BOUND.has(id));
 
   it.each(GENERAL_PRESETS)("%s is valid for every ADW not bound to its own roster", (id) => {
     const cfg = loadConfig(id);
