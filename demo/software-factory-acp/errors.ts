@@ -17,3 +17,15 @@ export class AgentTimeoutError extends Error {
     this.name = "AgentTimeoutError";
   }
 }
+
+/**
+ * A failure the run can repair: a code stage found the work broken (Strapi never loaded the
+ * schema, the smoke test printed the wrong thing). Throw it instead of BlockedError when the
+ * fix is in the code, not in the user's environment; recover() sends it back to the builder.
+ */
+export class RecoverableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RecoverableError";
+  }
+}
