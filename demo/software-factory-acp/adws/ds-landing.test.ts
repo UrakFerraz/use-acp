@@ -267,7 +267,10 @@ describe("ds_landing conforms to its catalog plan", () => {
   it("every scenario runs an ordered subsequence of the plan, and together they reach all of it", async () => {
     const reached = new Set<string>();
     for (const scenario of Object.values(SCENARIOS)) {
-      const { names } = await runScenario(scenario);
+      const { names: all } = await runScenario(scenario);
+      // The first round is the plan; a repair round re-runs the loop as <phase>_retry_<n>
+      const repair = all.indexOf("repair_1");
+      const names = repair === -1 ? all : all.slice(0, repair + 1);
       expect(isOrderedSubsequence(names, plannedNames), names.join(" > ")).toBe(true);
       expect(remainingPlanned(planned, names).every((p) => plannedNames.includes(p.name))).toBe(
         true,
@@ -351,13 +354,36 @@ describe("ds_landing paths", () => {
     expect(names.indexOf("strapi_ready")).toBe(names.indexOf("content") - 1);
   });
 
-  it("needs the engineer when Strapi never serves the single type", async () => {
-    const { error, names, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+  it("sends a Strapi that is up but never serves the type back to the builder, then waits again", async () => {
+    const { result, names, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      site: fakeSite({ serves: [false, true] }).site,
+    });
+    expect(result?.accepted).toBe(true);
+    expect(names).toContain("strapi_ready");
+    expect(names).toContain("repair_1");
+    expect(names).toContain("strapi_ready_retry_1");
+    // the content editor wrote once, after Strapi served
+    expect(members.content_editor.asked).toHaveLength(1);
+  });
+
+  it("gives up when Strapi never loads the type in any round, naming the error", async () => {
+    const { result, names, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
       site: fakeSite({ serves: [false] }).site,
     });
+    expect(result?.accepted).toBe(false);
+    expect(result?.reason).toContain(`is up but never served /api/${SLUG}`);
+    expect(names).toContain("repair_3");
+    expect(members.content_editor.asked).toEqual([]);
+    expect(names).not.toContain("commit");
+  });
+
+  it("needs the engineer when Strapi itself stops answering while it loads the type", async () => {
+    const { error, names, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      site: fakeSite({ serves: [false], strapiGoesDown: true }).site,
+    });
     expect(error).toBeInstanceOf(BlockedError);
-    expect((error as Error).message).toContain(`never served /api/${SLUG}`);
-    expect(names.at(-1)).toBe("strapi_ready");
+    expect((error as Error).message).toContain("stopped answering");
+    expect(names).not.toContain("repair_1");
     expect(members.content_editor.asked).toEqual([]);
   });
 
@@ -397,10 +423,8 @@ describe("ds_landing paths", () => {
   it("commits nothing when QA never passes", async () => {
     const before = (await git.run(["rev-parse", "HEAD"])).stdout.trim();
     const { result } = await runScenario(SCENARIOS["qa always fails"] as Scenario);
-    expect(result).toEqual({
-      accepted: false,
-      reason: "the browser check still found blocking problems",
-    });
+    expect(result?.accepted).toBe(false);
+    expect(result?.reason).toContain("the browser check still found blocking problems");
     expect((await git.run(["rev-parse", "HEAD"])).stdout.trim()).toBe(before);
   });
 

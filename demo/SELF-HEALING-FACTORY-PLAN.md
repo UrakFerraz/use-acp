@@ -122,3 +122,15 @@
   - `~/.cache/use-acp/hello-matrix.sh` runs the matrix with `demo/.hello-run.tmp.ts`, an untracked driver;
   - `START=<n> FAULT_SETS="<set> …"` picks the runs;
   - the logs go to `~/.cache/use-acp/hello-<n>.log` and `hello-matrix.log`.
+
+## Stage F: done (2026-12-07)
+
+- **`developUntilDone` (`adws/ds-component.ts`)** runs a design-system run's whole delivery inside `recover()`: the build, the checks with their fixes, the review with its revisions, then the ADW's tail. A round that fails (checks still red after their fixes, a reviewer that never approves, a QA that keeps finding problems, a phase that throws) goes to the builder as `repair_<n>`, with the failure text; the round then runs again as `<phase>_retry_<n>`, up to 3 rounds. `RecoveryExhaustedError` becomes `{ accepted: false, reason }`.
+- **`ds_component`**: QA runs inside the loop.
+- **`ds_landing`**: Strapi readiness, the content draft and QA all run inside it.
+  - `strapi_ready` throws a recoverable error with the schema paths and the check to run when Strapi is up but never serves the type; the builder repairs it and the round runs again.
+  - When Strapi stops answering altogether it throws `BlockedError`, because only the engineer can restart it.
+- **What stays a hard stop:** cancel, the memory guard, permission breach, preflight, and `BlockedError`.
+- **Both catalog entries** list `repair_1` as an optional phase. Retry rounds appear in the trace as `<phase>_retry_<n>`.
+- **Tests:** 480 in the factory, kanban and catalog suites, including recoveries that end accepted (checks red for a whole round, QA failing twice, Strapi serving only on the second wait) and the cases that still stop.
+- **Not run on the real landing yet.** That rerun is your call: it takes Strapi, the Next dev server and Claude's plan, build and QA phases.

@@ -243,7 +243,10 @@ describe("ds_component conforms to its catalog plan", () => {
   it("every scenario runs an ordered subsequence of the plan, and together they reach all of it", async () => {
     const reached = new Set<string>();
     for (const scenario of Object.values(SCENARIOS)) {
-      const { names } = await runScenario(scenario);
+      const { names: all } = await runScenario(scenario);
+      // The first round is the plan; a repair round re-runs the loop as <phase>_retry_<n>
+      const repair = all.indexOf("repair_1");
+      const names = repair === -1 ? all : all.slice(0, repair + 1);
       expect(isOrderedSubsequence(names, plannedNames), names.join(" > ")).toBe(true);
       // what is still to come is always what the plan says can come next
       expect(remainingPlanned(planned, names).every((p) => plannedNames.includes(p.name))).toBe(
@@ -360,10 +363,10 @@ describe("ds_component paths", () => {
 
   it("commits nothing when QA never passes", async () => {
     const { result, names } = await runScenario(SCENARIOS["qa always fails"] as Scenario);
-    expect(result).toEqual({
-      accepted: false,
-      reason: "the browser check still found blocking problems",
-    });
+    expect(result?.accepted).toBe(false);
+    expect(result?.reason).toContain("delivery still failed after 3 repair round(s)");
+    expect(result?.reason).toContain("the browser check still found blocking problems");
+    expect(names).toContain("repair_3");
     expect(names).not.toContain("commit");
     expect((await lastCommit()).subject).toBe("launchpad");
   });
@@ -371,7 +374,9 @@ describe("ds_component paths", () => {
   it("commits nothing when the checks stay red", async () => {
     const { result, names } = await runScenario(SCENARIOS["checks always red"] as Scenario);
     expect(result?.accepted).toBe(false);
-    expect(names).toEqual([
+    expect(result?.reason).toContain("the checks still failed after 2 fix(es)");
+    // the first round, then three repair rounds; nothing is reviewed, checked in a browser or committed
+    expect(names.slice(0, 10)).toEqual([
       "request",
       "preflight",
       "plan",
@@ -381,7 +386,52 @@ describe("ds_component paths", () => {
       "verify_2",
       "fix_2",
       "verify_3",
+      "repair_1",
     ]);
+    expect(names).toContain("repair_3");
+    expect(names.some((n) => n.startsWith("review") || n === "commit")).toBe(false);
+  });
+
+  it("checks that stay red for a whole round get a repair, and the run still ends accepted", async () => {
+    const { result, names } = await runScenario({
+      checks: [false, false, false, true],
+      reviews: [true],
+      qa: [true],
+    });
+    expect(result).toEqual({ accepted: true });
+    expect(names).toContain("repair_1");
+    expect(names).toContain("verify_1_retry_1");
+    expect(names.at(-1)).toBe("commit");
+    expect((await lastCommit()).subject).toBe("feat(portinari): add the quote band");
+  });
+
+  it("a QA that fails twice in a round goes back to the builder and the browser runs again", async () => {
+    const { result, names } = await runScenario({
+      checks: [true],
+      reviews: [true],
+      qa: [false, false, true],
+    });
+    expect(result).toEqual({ accepted: true });
+    expect(names.slice(names.indexOf("qa_1"))).toEqual([
+      "qa_1",
+      "fix_qa",
+      "verify_qa",
+      "qa_2",
+      "repair_1",
+      "verify_1_retry_1",
+      "review_1_retry_1",
+      "qa_1_retry_1",
+      "commit_message",
+      "commit",
+    ]);
+  });
+
+  it("a stage failing hard is never repaired", async () => {
+    const { names, error } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      site: fakeSite({ nextUp: false }).site,
+    });
+    expect(error).toBeInstanceOf(BlockedError);
+    expect(names).not.toContain("repair_1");
   });
 
   it("re-runs the checks after an approved revision", async () => {

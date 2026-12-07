@@ -206,6 +206,8 @@ export function fakeSite(
     settles?: string[][];
     /** strapiServes() answers, one per call (the last repeats); default true */
     serves?: boolean[];
+    /** Strapi's health check answers until the first strapiServes() call, then not at all */
+    strapiGoesDown?: boolean;
   } = {},
 ) {
   let settled = 0;
@@ -216,7 +218,8 @@ export function fakeSite(
     strapi: "http://cms.test",
     reachable: async (url) => {
       calls.push(url);
-      return url.startsWith("http://site.test") ? opts.nextUp !== false : opts.strapiUp !== false;
+      if (url.startsWith("http://site.test")) return opts.nextUp !== false;
+      return opts.strapiUp !== false && !(opts.strapiGoesDown && served > 0);
     },
     waitFor: async (url) => {
       calls.push(url);
