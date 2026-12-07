@@ -17,7 +17,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
 |---|---|---|
 | 0 | Clean up the two runs (launchpad) | done |
 | 1 | Shared `LandingPage` component, page error fixed (launchpad) | done |
-| 2 | QA catches console errors (factory) | |
+| 2 | QA catches console errors (factory) | done |
 | 3 | Planner verdicts: `unclear`, `needs_adoption`, `replaces` (factory) | |
 | 4 | Fast plan stage: code-built brief, Opus medium, spec copied by code | |
 | 5 | Replay the two requests and a control, then measure | |
@@ -52,6 +52,26 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
   - Its h2s (Origem, Natureza, Lapidação, A arte em detalhes) are the same as before.
   - `tsc`, `check-format` and `check-strapi-schemas` pass.
 - The factory's `landingBuilt` gate only checks that page.tsx exists. Stage 2 makes it check that the page uses `<LandingPage>` and `instant = false`.
+
+## Stage 2 (2026-12-07)
+
+- **`consoleClean` gate** (`design-system-gates.ts`) on QA in both `ds_landing` and `ds_component`:
+  - It reads the Playwright MCP's `console-<start>.log` files under `.factory/runtime/playwright/`. Each line's ms offset plus the file's start time gives an absolute time, so only errors logged since the QA phase began count, even in a log that spans phases.
+  - A pass with any `[ERROR]` line, or an uncaught page error (a line with no level), is refused, and QA has to report the error with `passed: false`. From there the existing fix round takes it, so there is no QA retry loop.
+  - Left out:
+    - the published view's own 404 for a landing that is still a draft (`allow404`);
+    - two pieces of Next dev noise that appear on every not-found page: React's "Encountered a script tag" warning about the layout's motion bootstrap, and the dev performance track's "negative time stamp".
+- **`landingBuilt`** now also requires the page to render `<LandingPage>` and to export `instant = false`.
+- **QA instructions:**
+  - `ds_landing` tells QA to open the published view too: "a console error there is not [expected], and the draft view never shows it".
+  - `ds_qa/system.md` says to read the console on every URL; any error or Next dev-overlay "issue" is blocking.
+- **Against real logs:**
+  - This session's browser logs: the gate flags the prerender errors on `/lancamentos-2026`, `/mater` and `/argilas`, the ones QA missed.
+  - The factory runs' own QA logs: 0, since they only ever had the draft view.
+- **Tests:** 4 for `consoleClean`, 1 for the stricter page check, and 2 in `ds-landing.test.ts` (QA's false pass is refused and the fix round runs; QA is told about the published view's console). The factory suite passes (428).
+  - In the full repo suite, the two catalog-conformance tests and three others hit vitest's 5 s timeout when everything runs in parallel. They take about 1.8 s alone, both before and after this stage.
+  - The two `.claude/skills/*` suites (the user's untracked folders) and an OpenCode session-database test also fail. All of these are outside this work.
+- Noticed, outside scope: `/design-system/<unknown slug>` logs "runtime data during prerendering". Real slugs are clean.
 
 ## Baseline (plan phase)
 

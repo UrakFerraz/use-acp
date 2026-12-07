@@ -139,6 +139,9 @@ export function landingSchemaPath(slug: string): string {
 
 export const PORTINARI_ROUTES = "next/lib/portinari/routes.ts";
 
+/** The shared landing page every landing's page.tsx renders. */
+export const LANDING_PAGE_MODULE = "@/components/portinari/sections/landing-page";
+
 /**
  * A landing was built as planned: its single type holds a dynamic zone of exactly the planned
  * sections, its route exists, and the proxy lets `/<slug>` through.
@@ -189,8 +192,28 @@ export function landingBuilt(slug: string, sections: string[]): Gate {
         );
       }
       const page = `${landingDir(slug)}/page.tsx`;
-      const hasPage = read(join(ctx.workspace, page)).length > 0;
-      report.check(page, hasPage, hasPage ? "exists" : "does not exist");
+      const pageText = read(join(ctx.workspace, page));
+      report.check(page, pageText.length > 0, pageText ? "exists" : "does not exist");
+      if (pageText) {
+        // The page's whole shape (chrome, h1, zone) lives in LandingPage: a page that rebuilds
+        // it drifts from every other landing
+        const shared = /<LandingPage\b/.test(pageText);
+        report.check(
+          "LandingPage",
+          shared,
+          shared
+            ? "renders the shared LandingPage"
+            : `does not render <LandingPage> from ${LANDING_PAGE_MODULE}: copy the playbook's page.tsx exactly`,
+        );
+        const blocking = /export\s+const\s+instant\s*=\s*false\b/.test(pageText);
+        report.check(
+          "instant",
+          blocking,
+          blocking
+            ? "instant = false"
+            : "no `export const instant = false`: Next.js logs an uncached-data error on every request",
+        );
+      }
       const routes = read(join(ctx.workspace, PORTINARI_ROUTES));
       const listed = new RegExp(`['"]${slug}['"]`).test(routes);
       report.check(
@@ -290,3 +313,100 @@ export const qaConsistent: Gate = {
     return report;
   },
 };
+
+/** Where the ds_qa roster's Playwright MCP writes its console logs (`--output-dir`). */
+export const PLAYWRIGHT_OUTPUT = ".factory/runtime/playwright";
+
+/**
+ * Console errors that are Next.js dev noise on every not-found page (an unpublished draft's
+ * published view is one), never the page's own: React warns about the layout's inline motion
+ * bootstrap when it re-renders client-side, and the dev performance track trips over a
+ * negative timestamp.
+ */
+const BENIGN_DEV_ERRORS = [
+  /Encountered a script tag while rendering React component/,
+  /Failed to execute 'measure' on 'Performance'.*negative time stamp/,
+];
+
+const LOG_NAME = /^console-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.log$/;
+// `[  1338ms] [ERROR] text`; an uncaught page error has no level: `[  1239ms] TypeError: ...`
+const LOG_LINE = /^\[\s*(\d+)ms\] (?:\[([A-Z]+)\] )?(.*)$/;
+const NOT_FOUND =
+  /^Failed to load resource: the server responded with a status of 404 .*@ (\S+?)(?::\d+)?$/;
+
+export interface ConsoleError {
+  /** the log file, relative to the workspace */
+  file: string;
+  /** when the browser logged it, epoch ms */
+  at: number;
+  text: string;
+}
+
+/**
+ * The console errors the browser logged since `since`, read from the Playwright MCP's
+ * `console-<start time>.log` files: each line's offset from the file's start gives its time, so
+ * a log that spans several phases only counts this one's. A 404 for a URL in `allow404` (an
+ * unpublished draft's published view) and Next's dev noise on not-found pages are left out.
+ */
+export function consoleErrors(
+  workspace: string,
+  opts: { since: number; allow404?: string[]; dir?: string },
+): ConsoleError[] {
+  const dir = opts.dir ?? PLAYWRIGHT_OUTPUT;
+  const allowed = new Set((opts.allow404 ?? []).map((url) => url.replace(/\/$/, "")));
+  let names: string[];
+  try {
+    names = readdirSync(join(workspace, dir));
+  } catch {
+    return [];
+  }
+  const out: ConsoleError[] = [];
+  for (const name of names.sort()) {
+    const m = LOG_NAME.exec(name);
+    if (!m) continue;
+    const start = Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`);
+    for (const line of read(join(workspace, dir, name)).split("\n")) {
+      const l = LOG_LINE.exec(line);
+      if (!l) continue;
+      const at = start + Number(l[1]);
+      const level = l[2];
+      const text = l[3] ?? "";
+      if (at < opts.since) continue;
+      if (level !== undefined && level !== "ERROR") continue;
+      const notFound = NOT_FOUND.exec(text);
+      if (notFound && allowed.has((notFound[1] ?? "").replace(/\/$/, ""))) continue;
+      if (BENIGN_DEV_ERRORS.some((re) => re.test(text))) continue;
+      out.push({ file: `${dir}/${name}`, at, text });
+    }
+  }
+  return out;
+}
+
+/**
+ * QA can't pass a page whose browser console logged an error during its check: the error is a
+ * blocking problem, whatever the page looks like. Built when the QA phase starts, so only that
+ * phase's logs count.
+ */
+export function consoleClean(opts: { since: number; allow404?: string[]; dir?: string }): Gate {
+  return {
+    name: "console_clean",
+    run(envelope, ctx) {
+      const report = new GateReport();
+      const errors = consoleErrors(ctx.workspace, opts);
+      const passed = envelope.passed === true;
+      const sample = errors
+        .slice(0, 3)
+        .map((e) => e.text.slice(0, 160))
+        .join(" | ");
+      return report.check(
+        "browser console",
+        !passed || errors.length === 0,
+        errors.length === 0
+          ? "no console error"
+          : passed
+            ? `passed=true, but the browser logged ${errors.length} console error(s) during this check: ${sample}. A console error is a blocking problem: report it in problems with passed=false`
+            : `${errors.length} console error(s), reported as failed`,
+      );
+    },
+  };
+}

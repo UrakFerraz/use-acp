@@ -7,6 +7,7 @@ import { loadConfig } from "../config.ts";
 import {
   landingDir,
   landingSchemaPath,
+  PLAYWRIGHT_OUTPUT,
   PORTINARI_ROUTES,
   SECTION_REGISTRY,
 } from "../design-system-gates.ts";
@@ -127,7 +128,7 @@ function builder(opts: { zone?: string[] } = {}) {
     );
     put(
       `${landingDir(SLUG)}/page.tsx`,
-      `export default function Page() { return null; } // ${++edits}\n`,
+      `export const instant = false;\nexport default function Page() { return <LandingPage singleType="${SLUG}" />; } // ${++edits}\n`,
     );
     put(PORTINARI_ROUTES, `export const PORTINARI_PATHS = ['lancamentos', '${SLUG}'] as const;\n`);
     return envelopeText({
@@ -158,6 +159,8 @@ async function runScenario(
     contentReplies?: string[];
     /** One planner reply per entry, each overriding the default plan's fields */
     plans?: Record<string, unknown>[];
+    /** Replaces the scenario's QA replies */
+    qaReplies?: Parameters<typeof scriptedMember>[1];
   } = {},
 ) {
   let review = 0;
@@ -183,19 +186,22 @@ async function runScenario(
         ),
     ]),
     content_editor: scriptedMember("content_editor", opts.contentReplies ?? [content()]),
-    ds_qa: scriptedMember("ds_qa", [
-      () =>
-        envelopeText(
-          pick(scenario.qa, qaIndex++)
-            ? { status: "success", passed: true, checked_urls: ["http://site.test/x"] }
-            : {
-                status: "success",
-                passed: false,
-                checked_urls: ["http://site.test/x"],
-                problems: [{ where: "375px", problem: "the manifesto overflows" }],
-              },
-        ),
-    ]),
+    ds_qa: scriptedMember(
+      "ds_qa",
+      opts.qaReplies ?? [
+        () =>
+          envelopeText(
+            pick(scenario.qa, qaIndex++)
+              ? { status: "success", passed: true, checked_urls: ["http://site.test/x"] }
+              : {
+                  status: "success",
+                  passed: false,
+                  checked_urls: ["http://site.test/x"],
+                  problems: [{ where: "375px", problem: "the manifesto overflows" }],
+                },
+          ),
+      ],
+    ),
     committer: scriptedMember("committer", [
       envelopeText({ status: "success", commit_message: "feat(portinari): add /dia-dos-pais" }),
     ]),
@@ -418,6 +424,54 @@ describe("ds_landing paths", () => {
       "commit",
     ]);
     expect(members.content_editor.asked[1]).toContain("the manifesto overflows");
+  });
+
+  it("QA can't pass a page whose browser console logged an error: the fix round takes it", async () => {
+    /** What the Playwright MCP writes when the page errors during this check */
+    const browserError = () => {
+      const start = Date.now();
+      const stamp = new Date(start).toISOString().replace(/[:.]/g, "-");
+      put(
+        `${PLAYWRIGHT_OUTPUT}/console-${stamp}.log`,
+        `[       5ms] [ERROR] Error: Route "/${SLUG}": Next.js encountered uncached data during prerendering.\n`,
+      );
+    };
+    const urls = { checked_urls: ["http://site.test/dia-dos-pais"] };
+    const { names, result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      qaReplies: [
+        () => {
+          browserError();
+          return envelopeText({ status: "success", passed: true, ...urls });
+        },
+        envelopeText({
+          status: "success",
+          passed: false,
+          ...urls,
+          problems: [
+            { where: "published view", problem: "console: uncached data during prerendering" },
+          ],
+        }),
+        envelopeText({ status: "success", passed: true, ...urls }),
+      ],
+    });
+    expect(result?.accepted).toBe(true);
+    expect(members.ds_qa.asked[1]).toContain("console error");
+    expect(names.slice(names.indexOf("qa_1"))).toEqual([
+      "qa_1",
+      "fix_qa",
+      "verify_qa",
+      "strapi_ready_qa",
+      "content_qa",
+      "qa_2",
+      "commit_message",
+      "commit",
+    ]);
+  });
+
+  it("QA is told to read the published view's console too", async () => {
+    const { members } = await runScenario(SCENARIOS["all green"] as Scenario);
+    expect(members.ds_qa.asked[0]).toContain("http://site.test/dia-dos-pais (published view");
+    expect(members.ds_qa.asked[0]).toContain("a console error there is not");
   });
 
   it("commits nothing when QA never passes", async () => {

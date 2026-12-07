@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CATALOG_DEMOS,
   componentDocumented,
+  consoleClean,
+  consoleErrors,
   contentFor,
   draftOnly,
   landingBuilt,
   landingDir,
   landingSchemaPath,
   missingDocumented,
+  PLAYWRIGHT_OUTPUT,
   PORTINARI_ROUTES,
   qaConsistent,
   registeredSections,
@@ -20,6 +23,15 @@ import {
 } from "./design-system-gates.ts";
 
 let workspace: string;
+
+const LANDING_PAGE = [
+  "import { LandingPage, landingMetadata } from '@/components/portinari/sections/landing-page';",
+  "export const instant = false;",
+  "const SINGLE_TYPE = 'verao';",
+  "export const generateMetadata = () => landingMetadata(SINGLE_TYPE);",
+  "export default function VeraoPage() { return <LandingPage singleType={SINGLE_TYPE} />; }",
+  "",
+].join("\n");
 const ctx = () => ({ workspace });
 
 function put(path: string, text: string): void {
@@ -147,9 +159,22 @@ describe("landingBuilt", () => {
 
   function built() {
     put(landingSchemaPath("verao"), schema());
-    put(`${landingDir("verao")}/page.tsx`, "export default function Page() { return null; }\n");
+    put(`${landingDir("verao")}/page.tsx`, LANDING_PAGE);
     put(PORTINARI_ROUTES, "export const PORTINARI_PATHS = ['lancamentos', 'verao'] as const;\n");
   }
+
+  it("fails a page that rebuilds the landing instead of rendering LandingPage, or may not block", async () => {
+    built();
+    put(
+      `${landingDir("verao")}/page.tsx`,
+      "export default async function Page() { return <main><SectionZone /></main>; }\n",
+    );
+    const report = await landingBuilt("verao", sections).run({}, ctx());
+    expect(report.violations).toEqual([
+      expect.stringContaining("does not render <LandingPage>"),
+      expect.stringContaining("export const instant = false"),
+    ]);
+  });
 
   it("passes when the single type, its zone, the route and the proxy entry are all there", async () => {
     built();
@@ -233,5 +258,90 @@ describe("qaConsistent", () => {
     expect((await qaConsistent.run(lostShot, ctx())).violations).toEqual([
       expect.stringContaining("screenshot not found"),
     ]);
+  });
+});
+
+describe("consoleClean", () => {
+  const PUBLISHED = "http://localhost:3000/verao";
+  /**
+   * A Playwright MCP console log that started at `start`: `[offset] [LEVEL] text` per entry,
+   * and an entry's continuation lines (offset null) as they come, unprefixed
+   */
+  function browserLog(start: number, lines: [number | null, string][]): void {
+    const stamp = new Date(start).toISOString().replace(/[:.]/g, "-");
+    put(
+      `${PLAYWRIGHT_OUTPUT}/console-${stamp}.log`,
+      lines
+        .map(([offset, text]) =>
+          offset === null ? text : `[${String(offset).padStart(8)}ms] ${text}`,
+        )
+        .join("\n"),
+    );
+  }
+
+  it("passes a clean console, the draft's own 404 and Next's dev noise on not-found pages", async () => {
+    const since = Date.parse("2026-12-07T16:00:00.000Z");
+    browserLog(since, [
+      [10, "[INFO] %cDownload the React DevTools for a better development experience"],
+      [20, "[WARNING] Route /verao is rendering with server caches disabled."],
+      [
+        30,
+        `[ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ ${PUBLISHED}:1`,
+      ],
+      [
+        40,
+        "[ERROR] Encountered a script tag while rendering React component. Scripts inside React",
+      ],
+      [
+        50,
+        "TypeError: Failed to execute 'measure' on 'Performance': '\u200bPage [Prerender]' cannot have a negative time stamp.",
+      ],
+    ]);
+    expect(consoleErrors(workspace, { since, allow404: [PUBLISHED] })).toEqual([]);
+    const report = await consoleClean({ since, allow404: [PUBLISHED] }).run(
+      { passed: true },
+      ctx(),
+    );
+    expect(report.passed).toBe(true);
+  });
+
+  it("refuses a pass when the browser logged an error, an uncaught one included", async () => {
+    const since = Date.parse("2026-12-07T16:00:00.000Z");
+    browserLog(since, [
+      [10, '[ERROR] Error: Route "/verao": Next.js encountered uncached data during prerendering.'],
+      [null, "    at fetchSingleType (about://React/Server/file.js:171:80)"],
+      [30, "TypeError: Cannot read properties of undefined (reading 'map')"],
+      [
+        40,
+        "[ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://localhost:1337/uploads/x.jpg:1",
+      ],
+    ]);
+    const errors = consoleErrors(workspace, { since, allow404: [PUBLISHED] });
+    expect(errors.map((e) => e.text)).toEqual([
+      expect.stringContaining("uncached data during prerendering"),
+      expect.stringContaining("TypeError: Cannot read properties"),
+      expect.stringContaining("uploads/x.jpg"),
+    ]);
+    const pass = await consoleClean({ since, allow404: [PUBLISHED] }).run({ passed: true }, ctx());
+    expect(pass.violations).toEqual([expect.stringContaining("3 console error(s)")]);
+    // QA that reported the failure is consistent: the fix round takes it from there
+    const fail = await consoleClean({ since, allow404: [PUBLISHED] }).run({ passed: false }, ctx());
+    expect(fail.passed).toBe(true);
+  });
+
+  it("counts only what was logged since the QA phase started, even in a log that spans phases", async () => {
+    const start = Date.parse("2026-12-07T16:00:00.000Z");
+    browserLog(start, [
+      [1_000, "[ERROR] an error from the previous QA round"],
+      [90_000, "[LOG] [HMR] connected"],
+    ]);
+    const since = start + 60_000;
+    expect(consoleErrors(workspace, { since })).toEqual([]);
+    expect(consoleErrors(workspace, { since: start })).toHaveLength(1);
+  });
+
+  it("passes when the browser wrote no log at all", async () => {
+    const report = await consoleClean({ since: 0 }).run({ passed: true }, ctx());
+    expect(report.passed).toBe(true);
   });
 });

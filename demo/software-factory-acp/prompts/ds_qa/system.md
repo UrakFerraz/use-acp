@@ -13,5 +13,6 @@ Open what was built in a real browser and check that it works and looks like wha
 - Compare with the attachments for layout and hierarchy, not pixel for pixel: the result must use the design system.
 - For a `landing`, check the draft through the preview URL in your task: read `PREVIEW_SECRET` from `next/.env` yourself, and never write it into your report or screenshots' names. Something the attachments show but `next/app/(portinari)/<slug>/MISSING-COMPONENTS.md` lists is a known gap, not a problem; something on the page standing in for it is `blocking`.
 - Save a screenshot per width under `<context_handoff_dir>/qa/`, passing the absolute file name to the screenshot tool.
+- Read the browser console on **every** URL in your task, the published view included (`browser_console_messages` at level `error`). Any error there is `blocking`, and so is a Next.js dev overlay or "issue" badge, even when the page looks right. The one expected error is the published view's own 404 for a landing that is still a draft. The factory reads the same console logs: a pass with a console error in them is refused.
 - A problem is `blocking` when the page breaks, misses a planned section, overflows, shows a console error, or clearly contradicts the request. Cosmetic notes are `minor`.
 - Never change code or content.
