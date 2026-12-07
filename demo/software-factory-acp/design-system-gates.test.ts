@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  adoptionRequest,
+  adoptionsNeeded,
+  CATALOG,
   CATALOG_DEMOS,
+  catalogItems,
   componentDocumented,
   consoleClean,
   consoleErrors,
@@ -12,6 +16,7 @@ import {
   landingBuilt,
   landingDir,
   landingSchemaPath,
+  landingTarget,
   missingDocumented,
   PLAYWRIGHT_OUTPUT,
   PORTINARI_ROUTES,
@@ -343,5 +348,157 @@ describe("consoleClean", () => {
   it("passes when the browser wrote no log at all", async () => {
     const report = await consoleClean({ since: 0 }).run({ passed: true }, ctx());
     expect(report.passed).toBe(true);
+  });
+});
+
+describe("catalog and adoptions", () => {
+  const ref = (name: string) => ["$", "{", name, "}"].join("");
+  beforeEach(() => {
+    put(
+      CATALOG,
+      [
+        "const C = 'components/portinari';",
+        "const MATER = 'app/(portinari)/mater/_sections';",
+        "export const CATALOG: CatalogEntry[] = [",
+        "  {",
+        "    slug: 'cta-band',",
+        "    name: 'CtaBand',",
+        "    category: 'sections',",
+        `    file: \`${ref("C")}/sections/cta-band.tsx\`,`,
+        "    strapi: 'portinari-sections.cta-band',",
+        "    summary:",
+        "      'Closing band over a photo.',",
+        "  },",
+        "  {",
+        "    slug: 'mater-gallery',",
+        "    name: 'Gallery',",
+        "    category: 'sections',",
+        `    file: \`${ref("MATER")}/gallery.tsx\`,`,
+        "    pageOnly: true,",
+        "    summary: 'Mosaic (/mater only).',",
+        "  },",
+        "  {",
+        "    slug: 'button',",
+        "    name: 'Button',",
+        "    category: 'actions',",
+        "    file: 'components/portinari/actions/button.tsx',",
+        "    summary: 'A button.',",
+        "  },",
+        "];",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("reads every entry, resolving the file's constant prefixes", () => {
+    expect(catalogItems(workspace)).toEqual([
+      {
+        slug: "cta-band",
+        file: "components/portinari/sections/cta-band.tsx",
+        strapi: "portinari-sections.cta-band",
+        pageOnly: false,
+      },
+      {
+        slug: "mater-gallery",
+        file: "app/(portinari)/mater/_sections/gallery.tsx",
+        strapi: undefined,
+        pageOnly: true,
+      },
+      {
+        slug: "button",
+        file: "components/portinari/actions/button.tsx",
+        strapi: undefined,
+        pageOnly: false,
+      },
+    ]);
+  });
+
+  it("finds a page-only section from adopt_from or the first word of closest_existing, never a registered one", () => {
+    const viaAdopt = adoptionsNeeded(
+      { missing_components: [{ name: "gallery", adopt_from: "mater-gallery" }] },
+      workspace,
+    );
+    expect(viaAdopt).toEqual([
+      {
+        slug: "mater-gallery",
+        file: "app/(portinari)/mater/_sections/gallery.tsx",
+        wanted: "gallery",
+      },
+    ]);
+    const viaProse = adoptionsNeeded(
+      {
+        missing_components: [
+          { name: "gallery", closest_existing: "mater-gallery (pageOnly; adopt it)" },
+        ],
+      },
+      workspace,
+    );
+    expect(viaProse.map((a) => a.slug)).toEqual(["mater-gallery"]);
+    const registered = adoptionsNeeded(
+      {
+        missing_components: [{ name: "quote", closest_existing: "cta-band, but it closes a page" }],
+      },
+      workspace,
+    );
+    expect(registered).toEqual([]);
+  });
+
+  it("a conversion needs every page-only section under the route it replaces", () => {
+    expect(adoptionsNeeded({ replaces: "mater" }, workspace).map((a) => a.slug)).toEqual([
+      "mater-gallery",
+    ]);
+    expect(adoptionsNeeded({ replaces: "lancamentos" }, workspace)).toEqual([]);
+  });
+
+  it("writes each adoption as the ds_component request to paste", () => {
+    const [adoption] = adoptionsNeeded({ replaces: "mater" }, workspace);
+    expect(adoptionRequest(adoption as never)).toBe(
+      "/ds_component Adopt the page-only section `mater-gallery` (next/app/(portinari)/mater/_sections/gallery.tsx) as a reusable Portinari section with its Strapi component",
+    );
+  });
+});
+
+describe("landingTarget", () => {
+  const build = { verdict: "build", slug: "verao", title: "Verão" };
+
+  it("passes a free slug with a title, and any needs_adoption plan", async () => {
+    expect((await landingTarget.run(build, ctx())).passed).toBe(true);
+    expect((await landingTarget.run({ verdict: "needs_adoption" }, ctx())).passed).toBe(true);
+  });
+
+  it("fails a build with no slug or title, and an unclear plan with no question", async () => {
+    const empty = await landingTarget.run({ verdict: "build", slug: "", title: "" }, ctx());
+    expect(empty.violations).toEqual([
+      expect.stringContaining("needs a kebab-case slug"),
+      expect.stringContaining("needs a title"),
+    ]);
+    expect((await landingTarget.run({ verdict: "unclear" }, ctx())).violations).toEqual([
+      expect.stringContaining("`question` is empty"),
+    ]);
+    expect(
+      (await landingTarget.run({ verdict: "unclear", question: "Which page?" }, ctx())).passed,
+    ).toBe(true);
+  });
+
+  it("fails a slug another single type or route already has, pointing at replaces for a route", async () => {
+    put("strapi/src/api/verao/content-types/verao/schema.json", "{}");
+    put(`${landingDir("verao")}/page.tsx`, "export default function Page() {}\n");
+    const report = await landingTarget.run(build, ctx());
+    expect(report.violations).toEqual([
+      expect.stringContaining("another single type has this slug"),
+      expect.stringContaining('set replaces: "verao"'),
+    ]);
+  });
+
+  it("lets a conversion take over its own static route, and only that", async () => {
+    put(`${landingDir("lancamentos")}/page.tsx`, "export default function Page() {}\n");
+    const takeover = { ...build, slug: "lancamentos", replaces: "lancamentos" };
+    expect((await landingTarget.run(takeover, ctx())).passed).toBe(true);
+    const renamed = await landingTarget.run({ ...takeover, slug: "lancamentos-2026" }, ctx());
+    expect(renamed.violations).toEqual([
+      expect.stringContaining("a conversion keeps the route's slug"),
+    ]);
+    const nothing = await landingTarget.run({ ...build, slug: "mater", replaces: "mater" }, ctx());
+    expect(nothing.violations).toEqual([expect.stringContaining("there is nothing to replace")]);
   });
 });

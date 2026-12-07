@@ -109,6 +109,9 @@ export const sectionsRegistered: Gate = {
   name: "sections_registered",
   run(envelope, ctx) {
     const report = new GateReport();
+    if ((envelope.verdict ?? "build") !== "build") {
+      return report.check("verdict", true, `${String(envelope.verdict)}: no page is built`);
+    }
     const known = new Set(registeredSections(ctx.workspace));
     const sections = Array.isArray(envelope.sections) ? envelope.sections : [];
     report.check(
@@ -126,6 +129,159 @@ export const sectionsRegistered: Gate = {
         known.has(uid)
           ? "registered"
           : `not in ${SECTION_REGISTRY} -- use a registered section, or list it in missing_components`,
+      );
+    }
+    return report;
+  },
+};
+
+export const CATALOG = `${PORTINARI_DIR}/catalog.ts`;
+
+export interface CatalogItem {
+  slug: string;
+  /** from next/, e.g. app/(portinari)/lancamentos/_sections/hero.tsx */
+  file: string;
+  strapi?: string;
+  pageOnly: boolean;
+}
+
+/**
+ * The design system's catalog (`catalog.ts`), read as text: each `{ slug: ..., file: ...,
+ * pageOnly: true }` entry, with the file's `${CONST}` prefixes resolved from the file's own
+ * `const X = '...'` lines.
+ */
+export function catalogItems(workspace: string): CatalogItem[] {
+  const text = read(join(workspace, CATALOG));
+  const consts = new Map(
+    [...text.matchAll(/^const\s+([A-Z_]+)\s*=\s*['"`]([^'"`]*)['"`]\s*;/gm)].map((m) => [
+      m[1] ?? "",
+      m[2] ?? "",
+    ]),
+  );
+  const items: CatalogItem[] = [];
+  for (const block of text.split(/\{\s*\n\s*slug:/).slice(1)) {
+    const entry = `slug:${block.split(/\n\s{2}\},?\s*\n/)[0] ?? ""}`;
+    const slug = /slug:\s*['"]([^'"]+)['"]/.exec(entry)?.[1];
+    const file = /file:\s*['"`]([^'"`]+)['"`]/.exec(entry)?.[1];
+    if (!slug || !file) continue;
+    items.push({
+      slug,
+      file: file.replace(/\$\{([A-Z_]+)\}/g, (_, name: string) => consts.get(name) ?? ""),
+      strapi: /strapi:\s*['"]([^'"]+)['"]/.exec(entry)?.[1],
+      pageOnly: /pageOnly:\s*true/.test(entry),
+    });
+  }
+  return items;
+}
+
+/** A page-only section a landing needs adopted before it can be built. */
+export interface Adoption {
+  /** the catalog slug, e.g. lancamentos-hero */
+  slug: string;
+  /** from next/ */
+  file: string;
+  /** what the landing called it, when it came from missing_components */
+  wanted?: string;
+}
+
+/**
+ * The page-only sections a landing plan can't be built without. They're decided from the
+ * catalog, not taken on the planner's word:
+ *   - a missing component whose `adopt_from` (or `closest_existing`) is a page-only entry;
+ *   - for a plan that `replaces` a static route, every page-only section still under it.
+ */
+export function adoptionsNeeded(
+  plan: {
+    replaces?: string;
+    missing_components?: { name: string; adopt_from?: string; closest_existing?: string }[];
+  },
+  workspace: string,
+): Adoption[] {
+  const pageOnly = catalogItems(workspace).filter((item) => item.pageOnly);
+  const bySlug = new Map(pageOnly.map((item) => [item.slug, item]));
+  const found = new Map<string, Adoption>();
+  for (const missing of plan.missing_components ?? []) {
+    for (const candidate of [missing.adopt_from, missing.closest_existing]) {
+      // closest_existing is prose ("lancamentos-hero (pageOnly; adopt it)"): its first word
+      const slug = (candidate ?? "").trim().split(/[\s(,;:]/)[0] ?? "";
+      const item = bySlug.get(slug);
+      if (item) {
+        found.set(item.slug, { slug: item.slug, file: item.file, wanted: missing.name });
+        break;
+      }
+    }
+  }
+  if (plan.replaces) {
+    const under = `app/(portinari)/${plan.replaces}/`;
+    for (const item of pageOnly) {
+      if (item.file.startsWith(under) && !found.has(item.slug)) {
+        found.set(item.slug, { slug: item.slug, file: item.file });
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+/** The ds_component request that adopts one page-only section. */
+export function adoptionRequest(adoption: Adoption): string {
+  return `/ds_component Adopt the page-only section \`${adoption.slug}\` (next/${adoption.file}) as a reusable Portinari section with its Strapi component`;
+}
+
+/**
+ * A landing plan that builds names a page it may build: a slug and title, a slug no other
+ * landing or route has, and, when it `replaces` a static route, that route's own slug.
+ */
+export const landingTarget: Gate = {
+  name: "landing_target",
+  run(envelope, ctx) {
+    const report = new GateReport();
+    const verdict = String(envelope.verdict ?? "build");
+    if (verdict === "unclear") {
+      const question = String(envelope.question ?? "").trim();
+      return report.check(
+        "question",
+        question.length > 0,
+        question
+          ? "asks the requester one question"
+          : "verdict is unclear but `question` is empty: ask what would make the request plannable",
+      );
+    }
+    if (verdict !== "build") return report.check("verdict", true, verdict);
+    const slug = String(envelope.slug ?? "");
+    const replaces = String(envelope.replaces ?? "");
+    report.check("slug", slug.length > 0, slug || "a page to build needs a kebab-case slug");
+    report.check(
+      "title",
+      String(envelope.title ?? "").length > 0,
+      envelope.title ? String(envelope.title) : "a page to build needs a title",
+    );
+    if (!slug) return report;
+    const api = `strapi/src/api/${slug}`;
+    const apiTaken = existsSync(join(ctx.workspace, api));
+    report.check(
+      api,
+      !apiTaken,
+      apiTaken ? "already exists: another single type has this slug" : "free",
+    );
+    const route = landingDir(slug);
+    const routeTaken = existsSync(join(ctx.workspace, route));
+    if (replaces) {
+      report.check(
+        "replaces",
+        replaces === slug && routeTaken,
+        replaces !== slug
+          ? `replaces "${replaces}" but the slug is "${slug}": a conversion keeps the route's slug`
+          : routeTaken
+            ? `takes over the static ${route}`
+            : `${route} does not exist: there is nothing to replace`,
+      );
+    } else {
+      report.check(
+        route,
+        !routeTaken,
+        routeTaken
+          ? `already exists: pick another slug, or set replaces: "${slug}" to convert that page`
+          : "free",
       );
     }
     return report;

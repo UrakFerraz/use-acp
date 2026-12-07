@@ -18,7 +18,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
 | 0 | Clean up the two runs (launchpad) | done |
 | 1 | Shared `LandingPage` component, page error fixed (launchpad) | done |
 | 2 | QA catches console errors (factory) | done |
-| 3 | Planner verdicts: `unclear`, `needs_adoption`, `replaces` (factory) | |
+| 3 | Planner verdicts: `unclear`, `needs_adoption`, `replaces` (factory) | done |
 | 4 | Fast plan stage: code-built brief, Opus medium, spec copied by code | |
 | 5 | Replay the two requests and a control, then measure | |
 | 6 | Close-out, push to `fork` | |
@@ -72,6 +72,46 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
   - In the full repo suite, the two catalog-conformance tests and three others hit vitest's 5 s timeout when everything runs in parallel. They take about 1.8 s alone, both before and after this stage.
   - The two `.claude/skills/*` suites (the user's untracked folders) and an OpenCode session-database test also fail. All of these are outside this work.
 - Noticed, outside scope: `/design-system/<unknown slug>` logs "runtime data during prerendering". Real slugs are clean.
+
+## Stage 3 (2026-12-07)
+
+- **Plan output** (`data-types.ts`):
+  - `LandingPlanOutput` gets `verdict` (`build` | `needs_adoption` | `unclear`, default `build`), `question` and `replaces`.
+  - `slug` and `title` are now optional, because an `unclear` plan has neither.
+  - `MissingComponent` gets `adopt_from`.
+- **New `verdict` code phase**, right after `plan` (also added to the ADW catalog):
+  - `unclear` throws `BlockedError` with the planner's question.
+  - It throws `BlockedError` when `needs_adoption`, **or** whenever `adoptionsNeeded()` finds page-only sections from the catalog: the planner's `adopt_from`, the first word of `closest_existing`, and every page-only section under a route the plan `replaces`. The message lists one `/ds_component Adopt the page-only section …` request per section.
+  - Nothing is built, and spec copies the planner left in `specs/` are removed.
+  - Genuinely new missing components still build a partial page with MISSING-COMPONENTS.md, as before.
+- **Gates:**
+  - `catalogItems()` reads `catalog.ts` as text, resolving its `${CONST}` prefixes.
+  - The new `landingTarget` gate checks the plan's target:
+    - a `build` needs a slug and a title;
+    - the slug must not be another single type's;
+    - an existing route is only allowed through `replaces`, with the same slug, and the gate's message points the planner at `replaces`;
+    - an `unclear` plan needs a question.
+  - `sectionsRegistered` only demands sections for a `build`.
+- **On the real launchpad catalog:**
+  - `adoptionsNeeded({ replaces: "lancamentos" })` lists exactly the 5 page-only sections.
+  - The `01b8cc0f` run's real `closest_existing` ("lancamentos-hero (pageOnly; adopt it)…") resolves to `lancamentos-hero`.
+- **Prompts:**
+  - `ds_planner/user.md` defines the three verdicts, each with the example of one of the two bad runs: "make every content page use…" is `unclear`, and "convert /lancamentos" is `needs_adoption` while its sections are page-only. It also says to never duplicate an existing landing.
+  - `ds_builder/user.md` covers `replaces`.
+- **Launchpad `bc87fcf`:** the playbook gets "Converting an existing page": keep the route, adopt first, then replace page.tsx, and the content editor carries the old copy over as a draft.
+- **Deviation from the plan:** the duplicate-*title* check isn't in code, because titles live in Strapi's data, not in the repo. The planner prompt forbids duplicates, and Stage 4's brief lists every existing landing with its title.
+- **Tests:**
+  - 6 verdict scenarios in `ds-landing.test.ts`:
+    - unclear stops, with its question and no spec left;
+    - unclear without a question goes back to the planner;
+    - `build` over a page-only section stops;
+    - a conversion stops until its sections are adopted;
+    - `needs_adoption` with nothing page-only says so;
+    - a taken route points at `replaces`.
+  - 8 gate tests for the catalog, adoptions and `landingTarget`.
+  - The conformance test now gives each scenario a fresh repo, since a committed slug is correctly refused by the next scenario.
+  - Factory suite: 442 passed.
+- **Note for the later conversion of `/lancamentos`:** the converted page answers 404 until someone publishes its Strapi entry, so publishing is the requester's step.
 
 ## Baseline (plan phase)
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { adwById, remainingPlanned } from "../adw-catalog.ts";
 import { loadConfig } from "../config.ts";
 import {
+  CATALOG,
   landingDir,
   landingSchemaPath,
   PLAYWRIGHT_OUTPUT,
@@ -34,7 +35,8 @@ function put(path: string, text: string): void {
   writeFileSync(join(dir, path), text);
 }
 
-beforeEach(async () => {
+/** A launchpad-like repo with the registry and the proxy's routes committed. */
+async function freshWorkspace(): Promise<void> {
   dir = mkdtempSync(join(tmpdir(), "factory-ds-landing-"));
   git = await initRepo(dir);
   put(
@@ -44,7 +46,9 @@ beforeEach(async () => {
   put(PORTINARI_ROUTES, "export const PORTINARI_PATHS = ['lancamentos'] as const;\n");
   await git.run(["add", "--", SECTION_REGISTRY, PORTINARI_ROUTES]);
   await git.run(["commit", "-q", "-m", "launchpad"]);
-});
+}
+
+beforeEach(freshWorkspace);
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -273,6 +277,9 @@ describe("ds_landing conforms to its catalog plan", () => {
   it("every scenario runs an ordered subsequence of the plan, and together they reach all of it", async () => {
     const reached = new Set<string>();
     for (const scenario of Object.values(SCENARIOS)) {
+      // Each scenario builds /dia-dos-pais: a repo where an earlier one did has the slug taken
+      rmSync(dir, { recursive: true, force: true });
+      await freshWorkspace();
       const { names: all } = await runScenario(scenario);
       // The first round is the plan; a repair round re-runs the loop as <phase>_retry_<n>
       const repair = all.indexOf("repair_1");
@@ -310,7 +317,7 @@ describe("ds_landing paths", () => {
   it("builds the page without its missing components, documents them, and says so", async () => {
     const { result, names } = await runScenario(SCENARIOS["missing components"] as Scenario);
     expect(result?.accepted).toBe(true);
-    expect(names.indexOf("document_missing")).toBe(names.indexOf("plan") + 1);
+    expect(names.indexOf("document_missing")).toBe(names.indexOf("verdict") + 1);
     const doc = readFileSync(join(dir, MISSING_FILE), "utf8");
     expect(doc).toContain("# Missing components: dia-dos-pais");
     expect(doc).toContain("## faq\n\n- **Purpose:** the faq");
@@ -472,6 +479,127 @@ describe("ds_landing paths", () => {
     const { members } = await runScenario(SCENARIOS["all green"] as Scenario);
     expect(members.ds_qa.asked[0]).toContain("http://site.test/dia-dos-pais (published view");
     expect(members.ds_qa.asked[0]).toContain("a console error there is not");
+  });
+
+  describe("verdict", () => {
+    /** `${NAME}` as it reads in catalog.ts's source */
+    const ref = (name: string) => ["$", "{", name, "}"].join("");
+    /** launchpad's catalog: the registered sections, and /lancamentos's page-only ones */
+    function catalog(): void {
+      put(
+        CATALOG,
+        [
+          "const C = 'components/portinari';",
+          "const LANCAMENTOS = 'app/(portinari)/lancamentos/_sections';",
+          "export const CATALOG: CatalogEntry[] = [",
+          "  {",
+          "    slug: 'cta-band',",
+          "    category: 'sections',",
+          `    file: \`${ref("C")}/sections/cta-band.tsx\`,`,
+          "    strapi: 'portinari-sections.cta-band',",
+          "    summary: 'Closing band.',",
+          "  },",
+          "  {",
+          "    slug: 'lancamentos-hero',",
+          "    category: 'sections',",
+          `    file: \`${ref("LANCAMENTOS")}/hero.tsx\`,`,
+          "    pageOnly: true,",
+          "    summary: 'Full-height opening (/lancamentos only).',",
+          "  },",
+          "  {",
+          "    slug: 'lancamentos-comparison',",
+          "    category: 'sections',",
+          `    file: \`${ref("LANCAMENTOS")}/comparison.tsx\`,`,
+          "    pageOnly: true,",
+          "    summary: 'Specification table (/lancamentos only).',",
+          "  },",
+          "];",
+          "",
+        ].join("\n"),
+      );
+    }
+    const SPEC = `specs/abc12345_${SLUG}.md`;
+
+    it("an unclear request stops before anything is built, with the planner's question", async () => {
+      const question =
+        "Which page should use the design system's sections: a new landing, or /lancamentos?";
+      const { names, error, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [{ verdict: "unclear", question, slug: "", title: "", sections: [] }],
+      });
+      expect(error).toBeInstanceOf(BlockedError);
+      expect((error as Error).message).toContain(question);
+      expect(names.at(-1)).toBe("verdict");
+      expect(members.ds_builder.asked).toHaveLength(0);
+      expect(existsSync(join(dir, SPEC))).toBe(false);
+    });
+
+    it("an unclear verdict without a question goes back to the planner", async () => {
+      const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [
+          { verdict: "unclear", slug: "", title: "", sections: [] },
+          { verdict: "unclear", question: "Which page?", slug: "", title: "", sections: [] },
+        ],
+      });
+      expect(members.ds_planner.asked).toHaveLength(2);
+      expect(members.ds_planner.asked[1]).toContain("`question` is empty");
+    });
+
+    it("a page needing a page-only section stops, listing the adoptions, even when the planner says build", async () => {
+      catalog();
+      const { names, error, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [
+          {
+            verdict: "build",
+            missing_components: [
+              { name: "hero", closest_existing: "lancamentos-hero (pageOnly; adopt it)" },
+              { name: "faq", closest_existing: "none" },
+            ],
+          },
+        ],
+      });
+      expect(error).toBeInstanceOf(BlockedError);
+      const message = (error as Error).message;
+      expect(message).toContain("/dia-dos-pais needs 1 page-only section(s) adopted");
+      expect(message).toContain(
+        "/ds_component Adopt the page-only section `lancamentos-hero` (next/app/(portinari)/lancamentos/_sections/hero.tsx)",
+      );
+      expect(message).not.toContain("faq");
+      expect(names).not.toContain("build");
+      expect(members.ds_builder.asked).toHaveLength(0);
+      expect(existsSync(join(dir, SPEC))).toBe(false);
+    });
+
+    it("converting a static page stops until every section under its route is adopted", async () => {
+      catalog();
+      put("next/app/(portinari)/lancamentos/page.tsx", "export default function Page() {}\n");
+      const { error } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [{ slug: "lancamentos", replaces: "lancamentos" }],
+      });
+      expect(error).toBeInstanceOf(BlockedError);
+      const message = (error as Error).message;
+      expect(message).toContain("/lancamentos needs 2 page-only section(s)");
+      expect(message).toContain("`lancamentos-hero`");
+      expect(message).toContain("`lancamentos-comparison`");
+    });
+
+    it("a needs_adoption verdict with nothing page-only to adopt still stops, and says so", async () => {
+      catalog();
+      const { error } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [{ verdict: "needs_adoption" }],
+      });
+      expect(error).toBeInstanceOf(BlockedError);
+      expect((error as Error).message).toContain(
+        "none of its missing components is a page-only section",
+      );
+    });
+
+    it("a slug that is already a route goes back to the planner, pointing at replaces", async () => {
+      put("next/app/(portinari)/lancamentos/page.tsx", "export default function Page() {}\n");
+      const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [{ slug: "lancamentos" }, {}],
+      });
+      expect(members.ds_planner.asked[1]).toContain('set replaces: "lancamentos"');
+    });
   });
 
   it("commits nothing when QA never passes", async () => {

@@ -154,15 +154,36 @@ export const MissingComponent = z.object({
   suggested_props: z.string().default(""),
   suggested_strapi_fields: z.string().default(""),
   closest_existing: z.string().default(""),
+  /**
+   * The catalog slug of a page-only section that already does this (`lancamentos-hero`): it
+   * needs adopting as a reusable section, not creating
+   */
+  adopt_from: z.string().default(""),
 });
 
 /** The plan for one landing page, built only from sections that exist. */
 export const LandingPlanOutput = output(
   "LandingPlanOutput",
   PlanOutput.schema.extend({
+    /**
+     * build: the page can be made from registered sections (genuinely new ones may still be
+     * missing) · needs_adoption: it needs page-only sections adopted first · unclear: the
+     * request names no page, or isn't a page request at all
+     */
+    verdict: z.enum(["build", "needs_adoption", "unclear"]).default("build"),
+    /** for `unclear`: the one question whose answer would make the request plannable */
+    question: z.string().default(""),
+    /**
+     * An existing static Portinari route this landing takes over (`lancamentos`): the slug is
+     * then the same, and the page becomes the Strapi one
+     */
+    replaces: z.string().default(""),
     /** kebab-case: the URL, the Strapi api id and the single type name */
-    slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug is kebab-case"),
-    title: z.string().min(1),
+    slug: z
+      .string()
+      .regex(/^([a-z0-9]+(?:-[a-z0-9]+)*)?$/, "slug is kebab-case")
+      .default(""),
+    title: z.string().default(""),
     /** the page, in order: registered section uids only */
     sections: z
       .array(
