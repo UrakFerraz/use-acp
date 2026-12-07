@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DS_MAX_QA, QUALITY_OWNER } from "../adw-catalog.ts";
 import {
@@ -12,10 +12,13 @@ import {
   QaOutput,
 } from "../data-types.ts";
 import {
+  adoptionRequest,
+  adoptionsNeeded,
   consoleClean,
   contentFor,
   draftOnly,
   landingBuilt,
+  landingTarget,
   missingDocumented,
   qaConsistent,
   sectionsRegistered,
@@ -124,6 +127,53 @@ function writeContent(
   );
 }
 
+/**
+ * Stops the run before anything is built when the plan can't be: the request names no page
+ * (the planner's `unclear`), or the page needs page-only sections adopted first. The adoptions
+ * come from the catalog, so a planner that says `build` over a page-only section is still
+ * stopped. Spec copies the planner made go too: nothing of a page that won't exist stays.
+ */
+function decide(env: AdwEnv, plan: LandingPlan): Promise<void> {
+  const { run } = env;
+  return run.phase(
+    {
+      name: "verdict",
+      kind: "code",
+      owner: QUALITY_OWNER,
+      description: "Build the page, or stop for an answer or for sections to adopt first",
+    },
+    async (ph) => {
+      const dropSpecs = () => {
+        for (const artifact of plan.artifacts) {
+          if (artifact.startsWith("specs/")) rmSync(join(run.workspace, artifact), { force: true });
+        }
+      };
+      if (plan.verdict === "unclear") {
+        dropSpecs();
+        ph.log({ verdict: "unclear", question: plan.question });
+        throw new BlockedError(
+          `The request doesn't say which page to build, so nothing was built. ${plan.question} Answer it in a new request.`,
+        );
+      }
+      const adoptions = adoptionsNeeded(plan, run.workspace);
+      if (plan.verdict === "needs_adoption" || adoptions.length > 0) {
+        dropSpecs();
+        ph.log({ verdict: "needs_adoption", adopt: adoptions.map((a) => a.slug).join(", ") });
+        const steps = adoptions.map((a) => `- ${adoptionRequest(a)}`).join("\n");
+        throw new BlockedError(
+          adoptions.length > 0
+            ? `${plan.slug ? `/${plan.slug}` : "This page"} needs ${adoptions.length} page-only section(s) adopted into the design system first, so nothing was built. Run each, then this request again:\n${steps}`
+            : `The planner says this page needs sections adopted first, but none of its missing components is a page-only section in the catalog: ${plan.summary}`,
+        );
+      }
+      ph.log({ verdict: "build", slug: plan.slug, replaces: plan.replaces || null });
+      ph.phase.summary = plan.replaces
+        ? `build /${plan.slug}, replacing the static page`
+        : `build /${plan.slug}`;
+    },
+  );
+}
+
 /** The chat note naming what the page was built without, and where that is written down. */
 export function missingNote(plan: LandingPlan): string | undefined {
   if (plan.missing_components.length === 0) return undefined;
@@ -161,9 +211,10 @@ export const dsLanding: AdwFn = async (env, input) => {
         output: LandingPlanOutput,
         prompt: input.prompt,
         vars: LANDING,
-        gates: [artifactsExist, filesNonEmpty, sectionsRegistered],
+        gates: [artifactsExist, filesNonEmpty, landingTarget, sectionsRegistered],
       }),
   );
+  await decide(env, plan);
   const note = missingNote(plan);
   const finish = (result: AdwResult): AdwResult => (note ? { ...result, note } : result);
   if (plan.missing_components.length > 0) await documentMissing(env, plan);

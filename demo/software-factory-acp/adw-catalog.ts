@@ -308,6 +308,7 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       request,
       code("preflight", QUALITY_OWNER),
       agent("plan", "ds_planner"),
+      code("verdict", QUALITY_OWNER),
       code("document_missing", QUALITY_OWNER, { optional: true }),
       agent("build", "ds_builder"),
       ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),
