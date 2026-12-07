@@ -16,7 +16,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
 | # | Stage | Status |
 |---|---|---|
 | 0 | Clean up the two runs (launchpad) | done |
-| 1 | Shared `LandingPage` component, page error fixed (launchpad) | |
+| 1 | Shared `LandingPage` component, page error fixed (launchpad) | done |
 | 2 | QA catches console errors (factory) | |
 | 3 | Planner verdicts: `unclear`, `needs_adoption`, `replaces` (factory) | |
 | 4 | Fast plan stage: code-built brief, Opus medium, spec copied by code | |
@@ -37,6 +37,21 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS` stages 1–5 resume after this
   - `/argilas` redirects to `/en/argilas`, like any non-Portinari path.
   - `/lancamentos-2026` serves the not-found page with a 200 status until the Next dev server restarts (the proxy still has the old `PORTINARI_PATHS` loaded).
 - Incident: a `git reset --hard` in launchpad discarded the user's uncommitted edits to `AGENTS.md`, `next/next.config.mjs`, `next/proxy.ts` and `scripts/dev.mts`. All four were restored from Claude Code's file-history snapshots and the session transcripts (`ded60a61`, `e88dd591`), and they match the snapshots byte for byte. From now on, launchpad work uses only `git revert` and `git commit`, never `reset`.
+
+## Stage 1 (2026-12-07)
+
+- Launchpad `33107e7` (local):
+  - `next/components/portinari/sections/landing-page.tsx` exports `LandingPage` and `landingMetadata`. It owns the whole page: the site header and footer, the visually hidden `Heading` h1 from the entry's title, the zone and `MotionRuntime`.
+  - `<main>` gets `pt-header` so the first section clears the fixed header.
+  - The chrome's links and brand lines come from the campaign data `/lancamentos` already uses, with no `#anchor` links.
+  - The component is not exported from `sections/index.ts`, because it is server-only.
+- **The page error was a missing opt-in.** Under Cache Components, a landing that reads Strapi per request (the uncached dev path in `lib/strapi/client.ts`) and answers 404 until published has to say it may block: `export const instant = false`. That follows Next 16.3's own guide (`migrating-to-cache-components.md`), and a route that can prerender still ships a static shell. Suspense alone would not do: a `notFound()` inside a streamed boundary answers 200.
+- `/mater`'s page.tsx went from 59 lines to 15. The landing playbook template is now that file, and the playbook says the published view's console must be clean and that QA opens both views.
+- Check:
+  - Playwright on `/mater`, published and draft, at 375, 768 and 1440 px: 0 console errors, one h1, header and footer present, no horizontal overflow.
+  - Its h2s (Origem, Natureza, Lapidação, A arte em detalhes) are the same as before.
+  - `tsc`, `check-format` and `check-strapi-schemas` pass.
+- The factory's `landingBuilt` gate only checks that page.tsx exists. Stage 2 makes it check that the page uses `<LandingPage>` and `instant = false`.
 
 ## Baseline (plan phase)
 
