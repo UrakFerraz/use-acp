@@ -207,6 +207,19 @@ describe("hello_world", () => {
     expect(status).toBe("success");
   });
 
+  it("review:reject,revise:agent_fail -- forces the revise path, then repairs its failure", async () => {
+    const { names, status } = await runHello({ faults: "review:reject,revise:agent_fail" });
+    expect(names.slice(4, 10)).toEqual([
+      "review_1",
+      "revise_1",
+      "repair_1",
+      "verify_1_retry_1",
+      "review_1_retry_1",
+      "smoke_retry_1",
+    ]);
+    expect(status).toBe("success");
+  });
+
   it("build:agent_fail -- even the first build recovers, through a repair", async () => {
     const { names, status } = await runHello({ faults: "build:agent_fail" });
     expect(names.slice(2, 5)).toEqual(["build", "repair_1", "verify_1_retry_1"]);

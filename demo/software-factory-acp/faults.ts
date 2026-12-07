@@ -11,8 +11,10 @@ import { join } from "node:path";
  * - `agent_fail`: the stage's agent answers, then its envelope counts as `status: "fail"`
  * - `corrupt`: before the stage runs, a file the run wrote is broken, so the checks find a real
  *   error to repair
+ * - `reject`: a review stage's verdict turns into a block, so the revise path runs (a cheap
+ *   reviewer approves a hello world on the first try)
  */
-export const FAULT_KINDS = ["throw", "agent_fail", "corrupt"] as const;
+export const FAULT_KINDS = ["throw", "agent_fail", "corrupt", "reject"] as const;
 export type FaultKind = (typeof FAULT_KINDS)[number];
 
 export interface Fault {

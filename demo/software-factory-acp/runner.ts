@@ -284,6 +284,19 @@ export class Run {
       return handle;
     }
     note();
+    if (fault.kind === "reject") {
+      return {
+        ...handle,
+        call: async (call) => {
+          const verdict = await handle.call(call);
+          return {
+            ...verdict,
+            approved: false,
+            blocking: [`injected fault (${flag}): revise once before approval`],
+          };
+        },
+      };
+    }
     return {
       ...handle,
       call: async (call) => {
