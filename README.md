@@ -137,8 +137,8 @@ node demo/hub/cli.ts --port 3004 -- npx @google/gemini-cli --experimental-acp
 # Claude Code ACP
 node demo/hub/cli.ts --port 3003 -- npx @agentclientprotocol/claude-agent-acp
 
-# OpenCode ACP, with REA's MCP server off: its 207 tools overflow the 128k models behind omniroute
-OPENCODE_CONFIG_CONTENT='{"mcp":{"rea":{"enabled":false}}}' node demo/hub/cli.ts --port 3006 -- opencode acp
+# OpenCode ACP
+node demo/hub/cli.ts --port 3006 -- opencode acp
 
 # Codex ACP
 node demo/hub/cli.ts --port 3005 -- npx @agentclientprotocol/codex-acp@1.13.0
@@ -183,7 +183,7 @@ they are independent.
 
 ```bash
 # The members it delegates to (each in its own terminal)
-OPENCODE_CONFIG_CONTENT='{"mcp":{"rea":{"enabled":false}}}' node demo/hub/cli.ts --port 3006 -- opencode acp
+node demo/hub/cli.ts --port 3006 -- opencode acp
 node demo/hub/cli.ts --port 3003 -- npx @agentclientprotocol/claude-agent-acp
 node demo/hub/cli.ts --port 3007 -- node demo/agy-acp/index.ts --workspace $PWD
 

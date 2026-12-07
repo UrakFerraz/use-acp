@@ -128,7 +128,7 @@ const LAUNCHERS = new Set([
 ]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
 
-/** A word as a shell reads it: `"rea"` is rea */
+/** A word as a shell reads it: `"serena"` is serena */
 const unquote = (word: string) => word.replace(/^(["'])(.*)\1$/, "$2");
 
 /**
@@ -228,7 +228,7 @@ const AGENT_PROGRAMS =
 const MCP_PROGRAM = /(^|[^a-z0-9])mcp([^a-z0-9]|$)/i;
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 /**
- * An argument that starts an MCP server: `rea mcp`, `serena start-mcp-server`, `--mcp`. A path or
+ * An argument that starts an MCP server: `serena start-mcp-server`, `--mcp`. A path or
  * a file name (`src/mcp/x.ts`, `mcp-server.test.ts`) doesn't count.
  */
 const MCP_ARGUMENT = /^-{0,2}([a-z0-9]+-)*mcp(-[a-z0-9]+)*$/i;

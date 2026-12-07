@@ -6,13 +6,11 @@ A lista fica em `demo/lib/agents.ts` (`AGENT_CONFIGS`). Cada entrada tem `id`, n
 |---|---|---|---|---|
 | `claude` | Claude Code | 3003 | `npx @agentclientprotocol/claude-agent-acp` | O adaptador ACP oficial do Claude Code, com o login do Claude Code. Usado também pelo roster padrão do factory, pela maioria dos times e pelo chooser do kanban |
 | `codex` | Codex | 3005 | `npx @agentclientprotocol/codex-acp@1.13.0` | Versão fixada no comando |
-| `opencode` | OpenCode | 3006 | `opencode acp` | Modelos restritos a `omniroute/omini-unlimited` e `9router/9router-unlimited`, que são gateways locais (ver [Cards](cards-e-configuracao.md#modelos-permitidos)). O hub sobe com o servidor MCP do REA desligado (ver abaixo) |
+| `opencode` | OpenCode | 3006 | `opencode acp` | Modelos restritos a `omniroute/omini-unlimited` e `9router/9router-unlimited`, que são gateways locais (ver [Cards](cards-e-configuracao.md#modelos-permitidos)) |
 | `agy` | Antigravity | 3007 | `node demo/agy-acp/index.ts --workspace $PWD` | A ponte própria, descrita abaixo. O esforço vai embutido no id do modelo (`effortInModelId`) |
 | `teams` | Agents Teams | 3008 | `node demo/teams-acp/index.ts --workspace $PWD` | Um agente que delega a outros. Não tem modelo para escolher no card. Ver [Agents Teams](../03-agents-teams/README.md) |
 | `software-factory` | Software Factory | 3009 | `node demo/software-factory-acp/index.ts --workspace $PWD` | Executa ADWs. No card, escolhem-se o ADW e o roster. Ver [Software Factory](../04-software-factory/README.md) |
 | `custom` | Custom Harness | 8000 | O seu | A URL é editável no modal |
-
-**OpenCode sem o REA.** O OpenCode carrega os servidores MCP da configuração global (`~/.config/opencode/`). Com o do REA, que tem 207 ferramentas, cada pedido passa de 200 mil tokens antes de qualquer conversa, e nenhum modelo por trás do `omini-unlimited` aceita mais que 128 mil: o turno falha com "Input exceeds context window". Por isso o hub 3006 sobe com `OPENCODE_CONFIG_CONTENT='{"mcp":{"rea":{"enabled":false}}}'` na frente do comando, que desliga o REA só para esse processo. A configuração global continua igual, e os agentes OpenCode do Newio mantêm o REA.
 
 Um hub do **Gemini CLI** (`npx @google/gemini-cli --experimental-acp`, porta 3004) está comentado na lista.
 
