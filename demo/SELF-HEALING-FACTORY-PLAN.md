@@ -102,3 +102,23 @@
   - nothing gets pushed until the end, and then only to `fork`.
 - **Launchpad:** untouched until stage F's rerun, and you choose that one.
 - **Runs:** before each real run, preflight checks memory (`FACTORY_MIN_HEADROOM_MB`).
+
+## Stage E: results (2026-12-07, agy Gemini 4 Hydrogen (Low) everywhere)
+
+| Run | Faults | Result | Stages | Time | Tokens | What happened |
+|---|---|---|---|---|---|---|
+| `10a447c4` | none | ✅ | 8 | 50 s | 69k | build → verify → review → smoke → commit |
+| `d764d868` | `smoke:throw` | ✅ | 12 | 67 s | 80k | smoke failed → `repair_1` → verify, review, smoke again → commit |
+| `2a01e9f6` | `verify:corrupt` | ✅ | 10 | 59 s | 81k | the corrupted `hello.mjs` failed `verify_1` → `fix_1` → `verify_2` passed |
+| `3f81032d` | `build:agent_fail`, `verify:corrupt`, `smoke:throw` | ✅ | 15 | 79 s | 90k | build failed → `repair_1`; in that round `verify_1_retry_1` caught the corruption → `fix_1_retry_1`; `smoke_retry_1` failed → `repair_2` → the third round passed |
+| `cfe19aa4` | `review:reject`, `revise:agent_fail` | ✅ | 12 | 61 s | 67k | the forced block sent it to `revise_1`, which failed → `repair_1` → the round ran again |
+
+- **Every run ended ✅ in one run, with one commit.** Before each run, the scratch repo (`~/dev/factory-hello`) gets a reset commit that removes `hello.mjs`.
+- **Found by the real runs:**
+  - **The factory crashed at start-up** with "ACP connection closed". `RecoveryExhaustedError` used TypeScript parameter properties, and Node's `--experimental-strip-types`, which the hub uses, can't run them; vitest and tsc accept them. Fixed in `beaedd9`, with a test that loads the ADW modules under Node itself.
+  - **"Nothing to commit".** A second run in the same repo found `hello.mjs` already right and committed nothing. Fixed in the matrix with the reset commit, not in the factory.
+  - **The revise fault never fired.** The cheap reviewer approves on its first try, so `revise:agent_fail` alone never runs. The new fault kind `reject` turns the review's verdict into a block, which forces the revise path (`73159ce`).
+- **How to reproduce:**
+  - `~/.cache/use-acp/hello-matrix.sh` runs the matrix with `demo/.hello-run.tmp.ts`, an untracked driver;
+  - `START=<n> FAULT_SETS="<set> …"` picks the runs;
+  - the logs go to `~/.cache/use-acp/hello-<n>.log` and `hello-matrix.log`.
