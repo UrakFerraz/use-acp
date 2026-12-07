@@ -94,7 +94,6 @@ function planner(run: () => Run, extra: Record<string, unknown> = {}) {
     const handoff = run().contextHandoffDir;
     mkdirSync(handoff, { recursive: true });
     writeFileSync(join(handoff, "plan.md"), "# Plan: quote band\n");
-    put("specs/abc12345_quote-band.md", "# Plan: quote band\n");
     return envelopeText({
       status: "success",
       summary: "a quote band section",
@@ -102,7 +101,7 @@ function planner(run: () => Run, extra: Record<string, unknown> = {}) {
       component: SLUG,
       kind: "section",
       reuse: [{ component: "cta-band", used: false, reason: "no quote layout" }],
-      artifacts: [join(handoff, "plan.md"), "specs/abc12345_quote-band.md"],
+      artifacts: [join(handoff, "plan.md")],
       ...extra,
     });
   };
@@ -376,10 +375,12 @@ describe("ds_component paths", () => {
     expect(result?.accepted).toBe(false);
     expect(result?.reason).toContain("the checks still failed after 2 fix(es)");
     // the first round, then three repair rounds; nothing is reviewed, checked in a browser or committed
-    expect(names.slice(0, 10)).toEqual([
+    expect(names.slice(0, 12)).toEqual([
       "request",
       "preflight",
+      "brief",
       "plan",
+      "spec",
       "build",
       "verify_1",
       "fix_1",

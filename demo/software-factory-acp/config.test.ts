@@ -67,7 +67,7 @@ describe("built-in presets", () => {
       cfg.agents.map((a) => [a.name, [a.coding_agent, a.model, a.thinking].join(" ")]),
     );
     expect(cast).toEqual({
-      ds_planner: "claude opus xhigh",
+      ds_planner: "claude opus medium",
       ds_builder: "agy Gemini 4 Neon (High) high",
       ds_reviewer: "claude opus high",
       content_editor: "claude opus medium",
@@ -84,6 +84,15 @@ describe("built-in presets", () => {
     expect(cfg.defaults.data_dir).toBe(".factory/runtime");
     expect(cfg.defaults.protected_files).toContain(".factory/");
     expect(cfg.quality?.test).toEqual(["node", ".factory/check-strapi-schemas.mjs"]);
+  });
+
+  it("only the design-system roster briefs its planner, from the workspace's own script", () => {
+    expect(loadConfig("design-system").planning).toEqual({
+      brief: ["node", ".factory/planning-brief.mjs"],
+      format: ["node_modules/.bin/prettier", "--write"],
+      timeout_seconds: 60,
+    });
+    expect(loadConfig("claude").planning ?? null).toBeNull();
   });
 
   it("the design-system roster names the missing Strapi token", () => {
