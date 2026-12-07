@@ -106,13 +106,13 @@ describe("protected processes", () => {
     expect(executables(["bash", "-lc", "rg foo"])).toEqual(["bash", "rg"]);
     expect(executables(["rg", "foo"])).toEqual(["rg"]);
     // A quoted first word, and a title npm rewrote into one string
-    expect(executables(["sh", "-c", '"rea"', "mcp"])).toEqual(["sh", "rea"]);
-    expect(executables(["npm exec rea-agents@6.5.0 mcp"])).toEqual(["npm", "rea-agents@6.5.0"]);
+    expect(executables(["sh", "-c", '"serena"', "mcp"])).toEqual(["sh", "serena"]);
+    expect(executables(["npm exec serena-agent@1.2.0 mcp"])).toEqual(["npm", "serena-agent@1.2.0"]);
   });
 
   test("the names a program goes by", () => {
     expect(programNames("@scope/pkg@1.2.3")).toEqual(["@scope/pkg"]);
-    expect(programNames("rea-agents@6.5.0")).toEqual(["rea-agents"]);
+    expect(programNames("serena-agent@1.2.0")).toEqual(["serena-agent"]);
     expect(programNames("rg")).toEqual(["rg"]);
     expect(programNames("/n/node_modules/@anthropic-ai/claude-agent-sdk/cli.js")).toEqual([
       "cli.js",
@@ -152,13 +152,13 @@ describe("protected processes", () => {
 
   test("an MCP server is protected however it is started, each process of its chain", () => {
     const tokens = protectedTokens(["opencode", "acp"]);
-    // REA's MCP server as it runs on a real machine: npm rewrote its title into one string
-    expect(isProtected(["npm exec rea-agents@6.5.0 mcp"], tokens)).toBe(true);
-    expect(isProtected(["sh", "-c", '"rea"', "mcp"], tokens)).toBe(true);
-    expect(isProtected(["node", "/h/.npm/_npx/ad9a/node_modules/.bin/rea", "mcp"], tokens)).toBe(
+    // An MCP server as it runs on a real machine: npm rewrote its title into one string
+    expect(isProtected(["npm exec serena-agent@1.2.0 mcp"], tokens)).toBe(true);
+    expect(isProtected(["sh", "-c", '"serena"', "mcp"], tokens)).toBe(true);
+    expect(isProtected(["node", "/h/.npm/_npx/ad9a/node_modules/.bin/serena", "mcp"], tokens)).toBe(
       true,
     );
-    expect(isProtected(["sh", "-c", "rea mcp"], tokens)).toBe(true);
+    expect(isProtected(["sh", "-c", "serena mcp"], tokens)).toBe(true);
     expect(
       isProtected(
         ["uvx", "--from", "git+https://github.com/oraios/serena", "serena", "start-mcp-server"],
@@ -184,7 +184,7 @@ describe("protected processes", () => {
     expect(isProtected(["node", "/home/u/dev/opencode-plugin/build.js"], opencode)).toBe(false);
     // A project folder named for MCP or Claude doesn't protect the tools run in it
     expect(
-      isProtected(["node", "/home/u/dev/rea-mcp/node_modules/.bin/vitest", "run"], opencode),
+      isProtected(["node", "/home/u/dev/serena-mcp/node_modules/.bin/vitest", "run"], opencode),
     ).toBe(false);
     expect(isProtected(["/home/u/dev/claude-code-notes/node_modules/.bin/tsc"], opencode)).toBe(
       false,

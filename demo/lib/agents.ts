@@ -36,10 +36,7 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     id: "opencode",
     name: "OpenCode",
     wsUrl: "ws://localhost:3006/message",
-    // REA's MCP server (207 tools, ~200k tokens of definitions) is off for this OpenCode only:
-    // with it no request fits the 128k models behind omniroute/omini-unlimited. The global
-    // config keeps it, so Newio's OpenCode agents still have REA.
-    command: `OPENCODE_CONFIG_CONTENT='{"mcp":{"rea":{"enabled":false}}}' node demo/hub/cli.ts --port 3006 -- opencode acp`,
+    command: "node demo/hub/cli.ts --port 3006 -- opencode acp",
     allowedModels: ["omniroute/omini-unlimited", "9router/9router-unlimited"],
   },
   {
