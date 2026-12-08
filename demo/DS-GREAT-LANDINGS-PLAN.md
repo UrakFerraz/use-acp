@@ -216,7 +216,7 @@ After run 1, `/lancamentos` with the adopted hero was checked: one h1, the same 
 - **Phases:** `build_sections`, `verify_1`, `review_1` and `qa_1` all passed first time. QA scored **12/12** checklist items with no fix round.
 - **Result:** 16 phases, **21m 32s, 11.95M tokens, $8.12**. Launchpad `be4dba2`: the page and the adopted `collection` section (with a `portinari.swatch` block).
 - **QA minors** (not blocking):
-  - The hero's `#` button reads "Conheça a coleção → ↓". The run 1 arrow rule led the editor to add "→" next to the hero's ↓ icon. The guide is now fixed (`0ed5754`); the draft's label still has both.
+  - The hero's `#` button reads "Conheça a coleção → ↓". The run 1 arrow rule led the editor to add "→" next to the hero's ↓ icon. The guide is now fixed (`0ed5754`, narrowed in the next commit to the hero's primary button, the only link the hero draws ↓ on). The draft label was corrected through Strapi's MCP to "Conheça a coleção"; a read-back showed it was the draft's only change.
   - At 1440×900 the hero buttons sit on the fold.
 
 ### Outcome
@@ -231,3 +231,12 @@ After run 1, `/lancamentos` with the adopted hero was checked: one h1, the same 
 - The design system grows with each run: run 2 adopted only one section, so it was 10 min and $2.29 cheaper than run 1.
 - The cost now sits mostly in the Opus xhigh builder. If cost matters more than first-pass quality, `thinking: high` is the lever to try.
 - Not done: the hub-only restart stopped launchpad's dev servers, and the user restarted them.
+
+### Found after the runs: both landings were published
+
+The two landings are published in Strapi: `dia-dos-pais` at 00:36:25 and `colecao-argilas` at 00:54:18 (local time).
+
+- **Not the factory:** neither run's events contain a `publish_*` call, and the `FACTORY` token only has read, create and update on landings (`strapi/src/portinari-landings.ts`).
+- **Timing:** dia-dos-pais was published after run 1 ended. colecao-argilas was published while run 2's QA was browsing Next.
+- **Likely cause:** a publish from the Strapi admin.
+- **Consequence:** the corrected colecao-argilas label is in the draft only, and the public page still shows the old one until it is published again.
