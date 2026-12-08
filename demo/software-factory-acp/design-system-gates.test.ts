@@ -20,12 +20,15 @@ import {
   landingTarget,
   missingDocumented,
   PLAYWRIGHT_OUTPUT,
+  SITE_DIR,
   SITE_ROUTES,
   qaConsistent,
   registeredSections,
   reuseConsidered,
   SECTION_REGISTRY,
+  sectionComponentPath,
   sectionsResolvable,
+  sectionsWired,
 } from "./design-system-gates.ts";
 
 let workspace: string;
@@ -450,6 +453,44 @@ describe("catalog and in-run sections", () => {
         (await sectionsResolvable.run({ verdict: "unclear", sections: [] }, ctx())).passed,
       ).toBe(true);
     });
+  });
+});
+
+describe("sectionsWired", () => {
+  const quote = { uid: "site-sections.quote", source: "new" };
+
+  it("passes a section registered, with its Strapi component, doc, demo and catalog demo", async () => {
+    put(sectionComponentPath(quote.uid), "{}");
+    put(`${SITE_DIR}/sections/quote.md`, "# Quote\n");
+    put(`${SITE_DIR}/sections/quote.demo.tsx`, "export default () => null;\n");
+    put(CATALOG_DEMOS, "export const DEMOS = {\n  quote: () => import('./x'),\n};\n");
+    const report = await sectionsWired([quote]).run({}, ctx());
+    expect(report.violations).toEqual([]);
+  });
+
+  it("names every piece a section lacks", async () => {
+    const report = await sectionsWired([{ uid: "site-sections.faq", source: "new" }]).run(
+      {},
+      ctx(),
+    );
+    expect(report.violations).toEqual([
+      expect.stringContaining(`no entry in ${SECTION_REGISTRY}`),
+      expect.stringContaining("strapi/src/components/site-sections/faq.json does not exist"),
+      expect.stringContaining("no faq.md"),
+      expect.stringContaining("no faq.demo.tsx"),
+      expect.stringContaining("has no 'faq' entry"),
+    ]);
+  });
+
+  it("an adopted section must leave the catalog's page-only list", async () => {
+    put(
+      CATALOG,
+      "export const CATALOG = [\n  {\n    slug: 'principal-quote',\n    file: 'app/(site)/principal/_sections/quote.tsx',\n    pageOnly: true,\n  },\n];\n",
+    );
+    const report = await sectionsWired([
+      { uid: "site-sections.cta-band", source: "adopt", adopt_from: "principal-quote" },
+    ]).run({}, ctx());
+    expect(report.violations.at(-1)).toContain("still lists principal-quote as pageOnly");
   });
 });
 
