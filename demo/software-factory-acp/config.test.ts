@@ -68,7 +68,7 @@ describe("built-in presets", () => {
     );
     expect(cast).toEqual({
       ds_planner: "claude opus medium",
-      ds_builder: "agy Gemini 4 Neon (High) high",
+      ds_builder: "claude opus xhigh",
       ds_reviewer: "claude opus high",
       content_editor: "claude opus medium",
       ds_qa: "claude opus medium",
@@ -79,9 +79,8 @@ describe("built-in presets", () => {
     // Only the editor reaches Strapi, only QA a browser
     expect(resolveAgent(cfg, "content_editor").mcp_servers.map((m) => m.name)).toEqual(["strapi"]);
     expect(resolveAgent(cfg, "ds_qa").mcp_servers.map((m) => m.name)).toEqual(["playwright"]);
-    expect(resolveAgent(cfg, "ds_builder").mcp_servers).toEqual([]);
-    // The planner and reviewer read Swiper's docs: carousels are built with Swiper
-    for (const role of ["ds_planner", "ds_reviewer"]) {
+    // The planner, builder and reviewer read Swiper's docs: carousels are built with Swiper
+    for (const role of ["ds_planner", "ds_builder", "ds_reviewer"]) {
       expect(resolveAgent(cfg, role).mcp_servers).toEqual([
         { type: "http", name: "swiper", url: "https://swiperjs.com/mcp", headers: {} },
       ]);

@@ -296,7 +296,7 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
     script: "adw_ds_landing",
     name: "Design-system landing page",
     description:
-      "Build one landing page from the design system's existing sections: a Strapi single type and its Next route, missing components documented instead of faked, checks, review, the content written as a Strapi draft, a browser check of the draft, one commit.",
+      "Design one landing page from the workspace's design guide and build it: the sections it needs adopted or built, a Strapi single type and its Next route, checks, review, the content written as a Strapi draft, a browser check of the draft, one commit.",
     requiredAgents: [
       "ds_planner",
       "ds_builder",
@@ -314,6 +314,8 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       code("verdict", QUALITY_OWNER),
       code("spec", QUALITY_OWNER),
       code("document_missing", QUALITY_OWNER, { optional: true }),
+      // Only when the page needs sections the registry lacks: adopted or new, built before it
+      agent("build_sections", "ds_builder", { optional: true }),
       agent("build", "ds_builder"),
       ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),
       ...reviewLoop(DS_MAX_REVIEWS, "ds_reviewer", "ds_builder"),
@@ -416,7 +418,7 @@ export const CONFIG_PRESETS: [ConfigPreset, ...ConfigPreset[]] = [
     id: "design-system",
     name: "Design system",
     description:
-      "For ds_component and ds_landing: Opus plans (xhigh), reviews and checks in a browser, Antigravity builds, a Strapi MCP editor writes drafts, OpenCode writes commit messages.",
+      "For ds_component and ds_landing, from the workspace's design guide: Opus plans (medium), builds (xhigh, with the Swiper MCP), reviews and checks in a browser, a Strapi MCP editor writes drafts, agy writes commit messages.",
   },
   {
     id: "agy-cheap",

@@ -6,6 +6,7 @@ import { adwById, remainingPlanned } from "../adw-catalog.ts";
 import { loadConfig } from "../config.ts";
 import {
   CATALOG,
+  CATALOG_DEMOS,
   landingDir,
   landingSchemaPath,
   PLAYWRIGHT_OUTPUT,
@@ -74,11 +75,14 @@ interface Scenario {
   qa: boolean[];
   /** The plan's missing components */
   missing?: string[];
+  /** The plan builds a new section, portinari-sections.faq, before the page */
+  newSection?: boolean;
 }
 
 const SCENARIOS: Record<string, Scenario> = {
   "all green": { checks: [true], reviews: [true], qa: [true] },
   "missing components": { checks: [true], reviews: [true], qa: [true], missing: ["faq"] },
+  "new section": { checks: [true], reviews: [true], qa: [true], newSection: true },
   "checks always red": { checks: [false], reviews: [true], qa: [true] },
   "checks red once": { checks: [false, true], reviews: [true], qa: [true] },
   "review rejects once": { checks: [true], reviews: [false, true], qa: [true] },
@@ -155,6 +159,54 @@ function builder(opts: { zone?: string[] } = {}) {
   };
 }
 
+const FAQ = "portinari-sections.faq";
+/** The page with a new FAQ section before the closing band */
+const WITH_FAQ = [...SECTIONS.slice(0, -1), FAQ, ...SECTIONS.slice(-1)];
+
+/** A plan whose page needs one section built (new) or adopted, before the closing band. */
+function sectionPlan(section: Record<string, unknown>): Record<string, unknown> {
+  const sections: Record<string, unknown>[] = SECTIONS.map((uid) => ({ uid }));
+  sections.splice(-1, 0, section);
+  return { sections };
+}
+
+/**
+ * The builder's sections phase: each section registered and wired as the component playbook
+ * says; `pageOnly` set when an adopted section's catalog entry is left page-only.
+ */
+function sectionBuilder(
+  opts: { uid?: string; documented?: boolean; catalog?: string } = {},
+): () => string {
+  return () => {
+    const uid = opts.uid ?? FAQ;
+    const name = uid.replace("portinari-sections.", "");
+    put(
+      SECTION_REGISTRY,
+      `export const SECTIONS = {\n${[...SECTIONS, uid].map((u) => `  '${u}': {},`).join("\n")}\n};\n`,
+    );
+    const json = `strapi/src/components/portinari-sections/${name}.json`;
+    put(json, "{}\n");
+    const base = `next/components/portinari/sections/${name}`;
+    put(`${base}.tsx`, `export const Section = () => null; // ${++edits}\n`);
+    const files = [SECTION_REGISTRY, json, `${base}.tsx`];
+    if (opts.documented !== false) {
+      put(`${base}.md`, `# ${name}\n`);
+      put(`${base}.demo.tsx`, "export default function Demo() { return null; }\n");
+      put(CATALOG_DEMOS, `export const DEMOS = {\n  '${name}': () => import('./x'),\n};\n`);
+      files.push(`${base}.md`, `${base}.demo.tsx`, CATALOG_DEMOS);
+    }
+    if (opts.catalog !== undefined) {
+      put(CATALOG, opts.catalog);
+      files.push(CATALOG);
+    }
+    return envelopeText({
+      status: "success",
+      summary: `${uid} built`,
+      changed_files: files,
+    });
+  };
+}
+
 function content(extra: Record<string, unknown> = {}) {
   return envelopeText({
     status: "success",
@@ -171,7 +223,7 @@ async function runScenario(
   scenario: Scenario,
   opts: {
     site?: DevServers;
-    builderReplies?: ReturnType<typeof builder>[];
+    builderReplies?: (() => string)[];
     contentReplies?: string[];
     /** One planner reply per entry, each overriding the default plan's fields */
     plans?: Record<string, unknown>[];
@@ -185,14 +237,17 @@ async function runScenario(
   let theRun: Run | undefined;
   const currentRun = () => theRun as Run;
   const missing = (scenario.missing ?? []).map((name) => ({ name, purpose: `the ${name}` }));
+  const faq = { uid: FAQ, source: "new", pattern: "FAQ", spec: "items: question, answer" };
+  const plans = opts.plans ?? [scenario.newSection ? sectionPlan(faq) : {}];
+  const builderReplies =
+    opts.builderReplies ??
+    (scenario.newSection ? [sectionBuilder(), builder({ zone: WITH_FAQ })] : [builder()]);
   const members = {
     ds_planner: scriptedMember(
       "ds_planner",
-      (opts.plans ?? [{}]).map((extra) =>
-        planner(currentRun, { missing_components: missing, ...extra }),
-      ),
+      plans.map((extra) => planner(currentRun, { missing_components: missing, ...extra })),
     ),
-    ds_builder: scriptedMember("ds_builder", opts.builderReplies ?? [builder()]),
+    ds_builder: scriptedMember("ds_builder", builderReplies),
     ds_reviewer: scriptedMember("ds_reviewer", [
       () =>
         envelopeText(
@@ -618,32 +673,79 @@ describe("ds_landing paths", () => {
       expect(members.ds_planner.asked[1]).toContain("`question` is empty");
     });
 
-    it("a page that adopts or builds sections stops before building, until the run can build them", async () => {
+    it("builds a new section before the page, and commits both", async () => {
+      const { names, result, members } = await runScenario(SCENARIOS["new section"] as Scenario);
+      expect(result?.accepted).toBe(true);
+      expect(names.indexOf("build_sections")).toBe(names.indexOf("build") - 1);
+      const ask = members.ds_builder.asked[0] ?? "";
+      expect(ask).toContain("landing_sections");
+      expect(ask).toContain("sections_to_build");
+      expect(ask).toContain(FAQ);
+      const { files } = await lastCommit();
+      expect(files).toContain("strapi/src/components/portinari-sections/faq.json");
+      expect(files).toContain("next/components/portinari/sections/faq.md");
+      expect(files).toContain(`${landingDir(SLUG)}/page.tsx`);
+    });
+
+    it("adopts a page-only section, then QA opens the page it came from and its catalog page", async () => {
       catalog();
-      const { names, error, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
-        plans: [
-          {
-            sections: [
-              {
-                uid: "portinari-sections.opening",
-                source: "adopt",
-                adopt_from: "lancamentos-hero",
-                spec: "the /lancamentos hero, with its photo, title and links as fields",
-              },
-              { uid: "portinari-sections.manifesto" },
-              { uid: "portinari-sections.faq", source: "new", spec: "items: question, answer" },
-              { uid: "portinari-sections.cta-band" },
-            ],
-          },
+      const opening = {
+        uid: "portinari-sections.opening",
+        source: "adopt",
+        adopt_from: "lancamentos-hero",
+        spec: "the /lancamentos hero, with its photo, title and links as fields",
+      };
+      const sections = [opening, ...SECTIONS.slice(1).map((uid) => ({ uid }))];
+      const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [{ sections }],
+        builderReplies: [
+          // The adoption replaces the page-only entry in the catalog
+          sectionBuilder({ uid: opening.uid, catalog: "export const CATALOG = [];\n" }),
+          builder({ zone: sections.map((x) => x.uid) }),
         ],
       });
-      expect(error).toBeInstanceOf(BlockedError);
-      const message = (error as Error).message;
-      expect(message).toContain("/dia-dos-pais needs 2 section(s) adopted or built first");
-      expect(message).toContain("portinari-sections.opening (adopt)");
-      expect(message).toContain("portinari-sections.faq (new)");
-      expect(names).not.toContain("build");
-      expect(members.ds_builder.asked).toHaveLength(0);
+      expect(result?.accepted).toBe(true);
+      const qa = members.ds_qa.asked[0] ?? "";
+      expect(qa).toContain(
+        "http://site.test/lancamentos (this run adopted sections from this page",
+      );
+      expect(qa).toContain(
+        "http://site.test/design-system/opening (the adopted section's catalog page",
+      );
+    });
+
+    it("an adopted section still listed as page-only goes back to the builder in the same phase", async () => {
+      catalog();
+      const opening = {
+        uid: "portinari-sections.opening",
+        source: "adopt",
+        adopt_from: "lancamentos-hero",
+        spec: "the hero",
+      };
+      const sections = [opening, ...SECTIONS.slice(1).map((uid) => ({ uid }))];
+      const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [{ sections }],
+        builderReplies: [
+          sectionBuilder({ uid: opening.uid }),
+          sectionBuilder({ uid: opening.uid, catalog: "export const CATALOG = [];\n" }),
+          builder({ zone: sections.map((x) => x.uid) }),
+        ],
+      });
+      expect(members.ds_builder.asked[1]).toContain("still lists lancamentos-hero as pageOnly");
+    });
+
+    it("a section built without its doc goes back to the builder in the same phase", async () => {
+      const faq = { uid: FAQ, source: "new", spec: "items: question, answer" };
+      const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [sectionPlan(faq)],
+        builderReplies: [
+          sectionBuilder({ documented: false }),
+          sectionBuilder(),
+          builder({ zone: WITH_FAQ }),
+        ],
+      });
+      expect(result?.accepted).toBe(true);
+      expect(members.ds_builder.asked[1]).toContain("faq.md");
     });
 
     it("an adoption from a section that isn't page-only goes back to the planner", async () => {

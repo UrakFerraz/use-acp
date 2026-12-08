@@ -20,12 +20,15 @@ import {
   landingTarget,
   missingDocumented,
   PLAYWRIGHT_OUTPUT,
+  PORTINARI_DIR,
   PORTINARI_ROUTES,
   qaConsistent,
   registeredSections,
   reuseConsidered,
   SECTION_REGISTRY,
+  sectionComponentPath,
   sectionsResolvable,
+  sectionsWired,
 } from "./design-system-gates.ts";
 
 let workspace: string;
@@ -450,6 +453,44 @@ describe("catalog and in-run sections", () => {
         (await sectionsResolvable.run({ verdict: "unclear", sections: [] }, ctx())).passed,
       ).toBe(true);
     });
+  });
+});
+
+describe("sectionsWired", () => {
+  const quote = { uid: "portinari-sections.quote", source: "new" };
+
+  it("passes a section registered, with its Strapi component, doc, demo and catalog demo", async () => {
+    put(sectionComponentPath(quote.uid), "{}");
+    put(`${PORTINARI_DIR}/sections/quote.md`, "# Quote\n");
+    put(`${PORTINARI_DIR}/sections/quote.demo.tsx`, "export default () => null;\n");
+    put(CATALOG_DEMOS, "export const DEMOS = {\n  quote: () => import('./x'),\n};\n");
+    const report = await sectionsWired([quote]).run({}, ctx());
+    expect(report.violations).toEqual([]);
+  });
+
+  it("names every piece a section lacks", async () => {
+    const report = await sectionsWired([{ uid: "portinari-sections.faq", source: "new" }]).run(
+      {},
+      ctx(),
+    );
+    expect(report.violations).toEqual([
+      expect.stringContaining(`no entry in ${SECTION_REGISTRY}`),
+      expect.stringContaining("strapi/src/components/portinari-sections/faq.json does not exist"),
+      expect.stringContaining("no faq.md"),
+      expect.stringContaining("no faq.demo.tsx"),
+      expect.stringContaining("has no 'faq' entry"),
+    ]);
+  });
+
+  it("an adopted section must leave the catalog's page-only list", async () => {
+    put(
+      CATALOG,
+      "export const CATALOG = [\n  {\n    slug: 'mater-quote',\n    file: 'app/(portinari)/mater/_sections/quote.tsx',\n    pageOnly: true,\n  },\n];\n",
+    );
+    const report = await sectionsWired([
+      { uid: "portinari-sections.cta-band", source: "adopt", adopt_from: "mater-quote" },
+    ]).run({}, ctx());
+    expect(report.violations.at(-1)).toContain("still lists mater-quote as pageOnly");
   });
 });
 

@@ -14,6 +14,7 @@ import {
 import { DesignGuideRules, loadDesignGuide } from "../design-guide.ts";
 import {
   carouselRule,
+  catalogItems,
   consoleClean,
   contentFor,
   draftOnly,
@@ -22,7 +23,9 @@ import {
   landingTarget,
   missingDocumented,
   qaConsistent,
+  type SectionToBuild,
   sectionsResolvable,
+  sectionsWired,
 } from "../design-system-gates.ts";
 import type { DevServers } from "../dev-servers.ts";
 import { BlockedError, RecoverableError } from "../errors.ts";
@@ -152,19 +155,81 @@ function decide(env: AdwEnv, plan: LandingPlan): Promise<void> {
           `The request doesn't say which page to build, so nothing was built. ${plan.question} Answer it in a new request.`,
         );
       }
-      const toBuild = plan.sections.filter((s) => s.source !== "registered");
-      // Stage 3 of DS-GREAT-LANDINGS-PLAN: the plan designs these; stage 4 builds them in-run
-      if (toBuild.length > 0) {
-        ph.log({ verdict: "build", sections_to_build: toBuild.map((s) => s.uid).join(", ") });
-        throw new BlockedError(
-          `/${plan.slug} needs ${toBuild.length} section(s) adopted or built first (${toBuild.map((s) => `${s.uid} (${s.source})`).join(", ")}), and this factory doesn't build sections inside a landing run yet.`,
-        );
-      }
-      ph.log({ verdict: "build", slug: plan.slug, replaces: plan.replaces || null });
-      ph.phase.summary = plan.replaces
-        ? `build /${plan.slug}, replacing the static page`
-        : `build /${plan.slug}`;
+      const adopt = plan.sections.filter((s) => s.source === "adopt").length;
+      const fresh = plan.sections.filter((s) => s.source === "new").length;
+      ph.log({
+        verdict: "build",
+        slug: plan.slug,
+        replaces: plan.replaces || null,
+        sections: plan.sections.map((s) => `${s.uid} (${s.source})`).join(", "),
+      });
+      ph.phase.summary = [
+        plan.replaces ? `build /${plan.slug}, replacing the static page` : `build /${plan.slug}`,
+        `${plan.sections.length} sections`,
+        adopt > 0 ? `${adopt} to adopt` : undefined,
+        fresh > 0 ? `${fresh} new` : undefined,
+      ]
+        .filter(Boolean)
+        .join(" · ");
     },
+  );
+}
+
+/** The sections this run adopts or builds before the page, in page order. */
+export function sectionsToBuild(plan: LandingPlan): LandingPlan["sections"] {
+  return plan.sections.filter((section) => section.source !== "registered");
+}
+
+/**
+ * The routes whose page-only sections the plan adopts (`app/(portinari)/lancamentos/_sections/…`
+ * → `lancamentos`): adoption rewires those pages, so QA opens them too.
+ */
+export function adoptedFromRoutes(plan: LandingPlan, workspace: string): string[] {
+  const items = new Map(catalogItems(workspace).map((item) => [item.slug, item]));
+  const routes = new Set<string>();
+  for (const section of plan.sections) {
+    if (section.source !== "adopt") continue;
+    const file = items.get(section.adopt_from)?.file ?? "";
+    const route = /^app\/\(portinari\)\/([^/]+)\/_sections\//.exec(file)?.[1];
+    if (route) routes.add(route);
+  }
+  return [...routes];
+}
+
+/**
+ * The builder adopts or builds every section the page needs and the registry lacks, as the
+ * component playbook says, before it writes the page itself. One call for all of them: the
+ * sections share primitives, and the checks, review and repair rounds that follow hold them and
+ * the page to the same standard.
+ */
+function buildSections(
+  env: AdwEnv,
+  input: { prompt: string },
+  plan: LandingPlan,
+  sections: LandingPlan["sections"],
+): Promise<Build> {
+  const names = sections.map((s) => `${s.uid} (${s.source})`).join(", ");
+  return env.run.phase(
+    {
+      name: "build_sections",
+      kind: "agent",
+      owner: "ds_builder",
+      retries: 1,
+      description: `Adopt or build ${sections.length} section(s) for /${plan.slug}: ${names}`,
+    },
+    (ph) =>
+      ph.call({
+        output: BuildOutput,
+        prompt: input.prompt,
+        previous: {
+          status: "success",
+          summary: `Sections to adopt or build for /${plan.slug}, before the page`,
+          sections_to_build: sections,
+          notes_for_next_agent: plan.notes_for_next_agent,
+        },
+        vars: { workflow: "landing_sections" },
+        gates: [diffMatchesClaims, sectionsWired(sections as SectionToBuild[])],
+      }),
   );
 }
 
@@ -226,8 +291,15 @@ export const dsLanding: AdwFn = async (env, input) => {
   const finish = (result: AdwResult): AdwResult => (note ? { ...result, note } : result);
   if (plan.missing_components.length > 0) await documentMissing(env, plan);
 
+  const toBuild = sectionsToBuild(plan);
+  // Read before the builder adopts them: adoption takes the page-only entries out of the catalog
+  const adoptedRoutes = adoptedFromRoutes(plan, run.workspace);
+  if (toBuild.length > 0) await buildSections(env, input, plan, toBuild);
+
   const builderGates = [
     diffMatchesClaims,
+    // A fix for the page must not unwire a section this run made
+    ...(toBuild.length > 0 ? [sectionsWired(toBuild as SectionToBuild[])] : []),
     landingBuilt(
       plan.slug,
       plan.sections.map((s) => s.uid),
@@ -243,6 +315,14 @@ export const dsLanding: AdwFn = async (env, input) => {
   const urls = [
     `- ${site.next}/api/preview?secret=<PREVIEW_SECRET from next/.env>&url=/${plan.slug}&status=draft (the draft: the page to check)`,
     `- ${published} (published view: it answers 404 until someone publishes, which is expected, and so are the dev server's two not-found messages, the script tag and the negative time stamp; any other console error there is not, and the draft view never shows it, so open this one too)`,
+    ...adoptedRoutes.map(
+      (route) =>
+        `- ${site.next}/${route} (this run adopted sections from this page: it must look and work exactly as before)`,
+    ),
+    ...toBuild.map(
+      (s) =>
+        `- ${site.next}/design-system/${s.uid.replace(/^portinari-sections\./, "")} (the ${s.source === "adopt" ? "adopted" : "new"} section's catalog page: its demo renders, with no console error)`,
+    ),
   ].join("\n");
 
   let current: Build;

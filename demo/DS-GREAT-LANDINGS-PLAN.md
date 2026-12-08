@@ -19,7 +19,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
 | 1 | `SwiperCarousel` primitive (launchpad) | done |
 | 2 | Design-guide contract and launchpad's `DESIGN/DESIGN.md` | done |
 | 3 | The landing plan becomes a page design | done (live dry run moved to stage 4) |
-| 4 | Sections built in-run; builder on Opus xhigh | |
+| 4 | Sections built in-run; builder on Opus xhigh | done (live run waits for the hub restart) |
 | 5 | Design QA against the guide | |
 | 6 | Replay, measure, close-out | |
 
@@ -120,3 +120,31 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
     - a carousel not built on the guide's carousel, sent back.
   - The factory suite passes (466); biome and the demo typecheck are clean for these files.
 - **Not done: a live planner dry run.** The factory process on :3009 (pane `av:0.10`) has run since 19:19, before this branch's changes. A live run needs it restarted, which waits for the user's go-ahead. It moves to stage 4, where a run also builds.
+
+## Stage 4 (2026-12-07)
+
+- **Builder:** `ds_builder` moves from agy (Gemini 4 Neon High) to Claude `opus` at `xhigh`, with the `swiper` MCP. This applies to `ds_component` too, so both design-system ADWs cost more per build. The roster header and the stale preset text in `adw-catalog.ts` (which still said "Opus plans (xhigh)… OpenCode writes commit messages") are updated.
+- **`build_sections` phase**, optional and placed after `verdict`, `spec` and `document_missing`, before `build`:
+  - When the plan has `adopt` or `new` sections, the builder adopts or builds all of them in one call (`workflow: landing_sections`), following `component.md`.
+  - **A change from the plan:** this is one phase for all the sections, not one per section with its own checks. The catalog's planned phases are static names, and the checks, review and repair rounds that follow already cover the sections and the page together.
+- **New gate `sectionsWired(sections)`** runs on `build_sections` and on every later builder call (fixes, revisions, repairs), so a page fix can't unwire a section. Each section must have:
+  - a registry entry and its Strapi component JSON;
+  - its doc, its demo and its `catalog-demos` entry, reusing `componentDocumented`;
+  - for an adopted one, its catalog entry no longer marked page-only.
+- **QA's URLs** add:
+  - every page a section was adopted from (it must look and work as before);
+  - every adopted or new section's `/design-system/<name>` page.
+  - The adopted routes are read from the catalog before the builder rewrites it.
+- **`verdict`:** the stage 3 block is removed. Its summary now counts the sections, and the ones to adopt and build.
+- **Prompts:**
+  - Builder: the `landing_sections` workflow (every file `component.md` lists; for an adoption, the original page switches to the registered section) and the carousel rule.
+  - Reviewer: adopted and new sections meet every component requirement, look like the plan's guide pattern, duplicate nothing, and the original page is otherwise unchanged.
+  - QA: opens adopted-from pages and section catalog pages, and checks every carousel (`.swiper-initialized`, arrows, keyboard, swipe at 375 px).
+- **Launchpad `landing.md`** (local commit): "built only from sections that already exist" gives way to "Sections the page needs" (registered → adopt → new, built before the page, never a placeholder). A conversion adopts its page's sections in the same run, and `MISSING-COMPONENTS.md` is only for what no run can make.
+- **Tests:**
+  - A "new section" scenario: the catalog conformance tests reach `build_sections`, and the section is committed with the page.
+  - An adoption: QA opens `/lancamentos` and `/design-system/opening`.
+  - Sent back to the builder: an adopted section still marked page-only, and a section without its doc.
+  - 3 unit tests for `sectionsWired`.
+  - `config.test.ts`: the builder runs on `claude opus xhigh` and has the swiper MCP.
+  - The factory suite passes (472); the demo typecheck and biome are clean.

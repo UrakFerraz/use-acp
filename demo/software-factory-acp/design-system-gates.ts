@@ -241,6 +241,65 @@ export const sectionsResolvable: Gate = {
   },
 };
 
+/** Where a section's Strapi component lives: `strapi/src/components/portinari-sections/<name>.json`. */
+export function sectionComponentPath(uid: string): string {
+  return `strapi/src/components/portinari-sections/${uid.replace(/^portinari-sections\./, "")}.json`;
+}
+
+/** The section a landing run adopts or builds, as the gate needs it. */
+export interface SectionToBuild {
+  uid: string;
+  source: string;
+  adopt_from?: string;
+}
+
+/**
+ * The sections a landing run adopted or built are wired like any registered section: a registry
+ * entry, a Strapi component, a doc, a demo and a catalog-demos entry; an adopted one has left
+ * the catalog's page-only list. What they look like is the reviewer's to judge.
+ */
+export function sectionsWired(sections: SectionToBuild[]): Gate {
+  return {
+    name: "sections_wired",
+    async run(envelope, ctx) {
+      const report = new GateReport();
+      const registered = new Set(registeredSections(ctx.workspace));
+      const stillPageOnly = new Set(
+        catalogItems(ctx.workspace)
+          .filter((item) => item.pageOnly)
+          .map((item) => item.slug),
+      );
+      for (const section of sections) {
+        const name = section.uid.replace(/^portinari-sections\./, "");
+        report.check(
+          `${section.uid} registry`,
+          registered.has(section.uid),
+          registered.has(section.uid) ? "registered" : `no entry in ${SECTION_REGISTRY}`,
+        );
+        const json = sectionComponentPath(section.uid);
+        const hasJson = existsSync(join(ctx.workspace, json));
+        report.check(`${section.uid} strapi`, hasJson, hasJson ? json : `${json} does not exist`);
+        const documented = await componentDocumented(name).run(envelope, ctx);
+        for (const check of documented.checks) {
+          report.check(`${section.uid} ${check.item}`, check.ok, check.note);
+        }
+        if (section.source === "adopt" && section.adopt_from) {
+          const left = !stillPageOnly.has(section.adopt_from);
+          report.check(
+            `${section.uid} catalog`,
+            left,
+            left
+              ? `${section.adopt_from} adopted`
+              : `${CATALOG} still lists ${section.adopt_from} as pageOnly: replace that entry with the registered section's`,
+          );
+        }
+      }
+      if (sections.length === 0) report.check("sections", true, "none to build");
+      return report;
+    },
+  };
+}
+
 /** The kind a section is (`hero`): its uid's name, or the page-only slug it is adopted from. */
 function sectionMatches(section: PlannedSection, kind: string): boolean {
   const names = [

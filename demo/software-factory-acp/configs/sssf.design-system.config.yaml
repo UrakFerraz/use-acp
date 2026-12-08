@@ -2,8 +2,8 @@
 #
 # Written for launchpad's Portinari design system: the project rules live in the workspace's
 # .factory/playbooks/, the prompts here stay generic. Each role runs where the plan put it:
-#   ds_planner      Claude Opus, medium  reuse decisions and the plan, from the planning brief
-#   ds_builder      Antigravity, Gemini 4 Neon (High): agy lists one model per effort
+#   ds_planner      Claude Opus, medium  the page designed from the design guide, from the brief
+#   ds_builder      Claude Opus, xhigh   the sections the page needs, then its schema and route
 #   ds_reviewer     Claude Opus, high    after the fixed quality checks
 #   content_editor  Claude Opus, medium  Strapi content as a draft, through Strapi's MCP server
 #   ds_qa           Claude Opus, medium  the page in a headless browser (Playwright MCP)
@@ -72,12 +72,17 @@ agents:
         url: https://swiperjs.com/mcp
 
   - name: ds_builder
-    coding_agent: agy
-    # agy's display name, matched exactly: one model per effort, so this is neon at high
-    model: Gemini 4 Neon (High)
-    thinking: high
+    # Opus at xhigh: a landing run builds whole sections from the design guide now, not only a
+    # schema and a route, and the Swiper MCP needs a Claude session (agy ignores MCP servers)
+    model: opus
+    thinking: xhigh
     color: "#3987e5"
     purpose: Build the plan in the design system, with docs, Strapi components and registry entries.
+    mcp_servers:
+      # Swiper's API, modules and demos: carousels are built with Swiper
+      - type: http
+        name: swiper
+        url: https://swiperjs.com/mcp
 
   - name: ds_reviewer
     model: opus
