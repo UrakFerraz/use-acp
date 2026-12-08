@@ -21,7 +21,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
 | 3 | The landing plan becomes a page design | done (live dry run moved to stage 4) |
 | 4 | Sections built in-run; builder on Opus xhigh | done (live run waits for the hub restart) |
 | 5 | Design QA against the guide | done |
-| 6 | Replay, measure, close-out | |
+| 6 | Replay, measure, close-out | done |
 
 ## Stage 0 (2026-12-07)
 
@@ -166,3 +166,68 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
   - 2 for `guideChecklist`, 3 for `designChecklist`.
   - A `ds_landing` scenario: QA is shown the reference page, and a report missing an item goes back to QA.
   - The factory suite passes (478); the demo typecheck and biome are clean.
+
+## Stage 6: live runs against launchpad (2026-12-08)
+
+The factory hub (pane `av:0.10`) was restarted on this branch with the user's OK. In launchpad, the old `dia-dos-pais` page was reverted with a commit (`81767ef`, reverting `94adacd`), and Strapi dropped the type. Requests went through the untracked ACP driver `demo/.ds-run.tmp.ts`, which was already in the tree and stays untracked.
+
+### Run 1: `fa19f64c`, accepted
+
+- **Request:** "/ds_landing Landing `dia-dos-pais` para o Dia dos Pais da Portinari."
+  - This is the old request's topic without its restriction ("montada só com as seções já registradas"). Replayed word for word, the run would have tested that restriction against the guide, not the design flow.
+- **Plan:** verdict `build`, 5 sections, following the guide's anatomy. Surfaces: dark, warm, base, warm, dark.
+
+  | # | Section | Source | Guide pattern |
+  |---|---|---|---|
+  | 1 | `portinari-sections.hero` | adopt `lancamentos-hero` | Hero |
+  | 2 | `portinari-sections.manifesto` | registered | Manifesto |
+  | 3 | `portinari-sections.ambients-carousel` | new (`swiper-carousel`, `ambient-card`) | Ambients (carousel) |
+  | 4 | `portinari-sections.stats-band` | registered | Figures |
+  | 5 | `portinari-sections.cta-band` | registered | CTA band |
+
+- **Phases:**
+  - `build_sections` passed `sectionsWired` first time, `verify_1` passed first time, and `review_1` approved first time.
+  - `qa_1` failed design check **#10** (the CTA labels had no "→") and passed the other 11.
+  - The builder judged #10 to be copy. `content_qa` added the arrows, and `qa_2` passed.
+- **Result:** 20 phases, **31m 56s, 18.27M tokens, $10.41**, against the old run's $2.68 (3 text bands).
+  - Launchpad `c64182f`: the page, the new `hero` and `ambients-carousel` sections (with a `portinari.ambient` Strapi block), and `/lancamentos` using the shared hero.
+- **The page** (QA's 1440 px screenshot): a full-bleed Carvalho hero ("O tempo que fica"), the warm manifesto, a Swiper carousel of 4:5 room cards with the 01 / 04 counter, a figures band, and the photo CTA band.
+- **Incident:** Next (:3000) and Strapi (:1337) stopped at 00:32, the minute the run ended. The factory doesn't manage them (`dev-servers.ts`), and the factory hub was the only process restarted. The user restarted them.
+- **Guide fix:** the guide was ambiguous about CTA arrows. The brand doc writes them in the copy ("Conheça o produto →"); the prototype draws them as an icon. Launchpad `781a5e0` makes the arrow part of the label text, and `0ed5754` (after run 2) adds the exception that a hero `#` link keeps only its ↓ icon.
+
+After run 1, `/lancamentos` with the adopted hero was checked: one h1, the same 13 headings as before adoption, the hero's image and its 6 links, no overflow at 375 px, and no console errors.
+
+### Run 2: `2461f2e2`, accepted
+
+- **Request:** "/ds_landing Landing `colecao-argilas` da coleção Argilas da Portinari, com um carrossel de ambientes."
+- **Plan:** 6 sections. Surfaces: dark, warm, base, base, warm, dark. Four of the six are led by a photo.
+  - It **reused run 1's work**: `hero` and `ambients-carousel` are now registered, and neither was rebuilt.
+
+  | # | Section | Source |
+  |---|---|---|
+  | 1 | `hero` | registered (built in run 1) |
+  | 2 | `manifesto` | registered |
+  | 3 | `collection` | adopt `lancamentos-collection-section` |
+  | 4 | `ambients-carousel` | registered (built in run 1) |
+  | 5 | `stats-band` | registered |
+  | 6 | `cta-band` | registered |
+
+- **Missing:** a third Argilas room photo, written to `MISSING-COMPONENTS.md` rather than invented. The carousel's third slide is the decorated tile.
+- **Phases:** `build_sections`, `verify_1`, `review_1` and `qa_1` all passed first time. QA scored **12/12** checklist items with no fix round.
+- **Result:** 16 phases, **21m 32s, 11.95M tokens, $8.12**. Launchpad `be4dba2`: the page and the adopted `collection` section (with a `portinari.swatch` block).
+- **QA minors** (not blocking):
+  - The hero's `#` button reads "Conheça a coleção → ↓". The run 1 arrow rule led the editor to add "→" next to the hero's ↓ icon. The guide is now fixed (`0ed5754`); the draft's label still has both.
+  - At 1440×900 the hero buttons sit on the fold.
+
+### Outcome
+
+|  | Old run (`94adacd`) | Run 1 | Run 2 |
+|---|---|---|---|
+| Sections | 3 text bands | 5, hero-led, Swiper carousel | 6, hero-led, collection + carousel |
+| Built or adopted in-run | none | adopt `hero`, new `ambients-carousel` | adopt `collection` |
+| Design QA | none | 11/12, then 12/12 after the fix round | 12/12 |
+| Time · cost | ? · $2.68 | 31m 56s · $10.41 | 21m 32s · $8.12 |
+
+- The design system grows with each run: run 2 adopted only one section, so it was 10 min and $2.29 cheaper than run 1.
+- The cost now sits mostly in the Opus xhigh builder. If cost matters more than first-pass quality, `thinking: high` is the lever to try.
+- Not done: the hub-only restart stopped launchpad's dev servers, and the user restarted them.
