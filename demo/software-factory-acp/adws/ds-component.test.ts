@@ -19,6 +19,7 @@ import {
   makeRun,
   reply,
   scriptedMember,
+  TEST_DESIGN_GUIDE,
 } from "../test-support.ts";
 import { dsComponent } from "./ds-component.ts";
 import type { AdwEnv } from "./types.ts";
@@ -41,7 +42,8 @@ beforeEach(async () => {
   git = await initRepo(dir);
   put(GENERATED, "export {};\n");
   put(CATALOG_DEMOS, "export const DEMOS = {\n};\n");
-  await git.run(["add", "--", GENERATED, CATALOG_DEMOS]);
+  put(TEST_DESIGN_GUIDE.path, TEST_DESIGN_GUIDE.text);
+  await git.run(["add", "--", GENERATED, CATALOG_DEMOS, TEST_DESIGN_GUIDE.path]);
   await git.run(["commit", "-q", "-m", "launchpad"]);
 });
 

@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { QUALITY_OWNER } from "./adw-catalog.ts";
 import type { AdwEnv } from "./adws/types.ts";
+import { type DesignGuide, guideSection, loadDesignGuide } from "./design-guide.ts";
 import { runArgv } from "./quality.ts";
 
 /**
@@ -23,9 +24,10 @@ export function briefPath(env: AdwEnv): string {
 }
 
 /**
- * Runs the workspace's `planning.brief` command and saves its stdout as brief.md; returns the
- * path, or NO_BRIEF when no command is configured. A brief that fails is logged and skipped: the
- * planner can still explore, only slower, so the run goes on.
+ * Runs the workspace's `planning.brief` command and saves its stdout as brief.md, followed by the
+ * workspace's design guide when the roster names one; returns the path, or NO_BRIEF when there is
+ * neither. A brief command that fails is logged and skipped: the planner can still explore, only
+ * slower, so the run goes on, with the guide alone when there is one.
  */
 export async function writeBrief(
   env: AdwEnv,
@@ -34,39 +36,70 @@ export async function writeBrief(
 ): Promise<string> {
   const { run } = env;
   const planning = run.cfg.planning;
-  if (!planning?.brief) return NO_BRIEF;
-  const command = planning.brief;
+  // preflight has already refused a guide the roster names and the workspace lacks
+  const guide = loadDesignGuide(run.cfg, run.workspace);
+  if (!planning?.brief && !guide) return NO_BRIEF;
+  const command = planning?.brief;
   return run.phase(
     {
       name: "brief",
       kind: "code",
       owner: QUALITY_OWNER,
-      description: "Brief the planner on the workspace, so it plans instead of exploring",
+      description: guide
+        ? "Brief the planner on the workspace and its design guide, so it plans instead of exploring"
+        : "Brief the planner on the workspace, so it plans instead of exploring",
     },
     async (ph) => {
       const started = Date.now();
-      const { returncode, stdout, stderr } = await runArgv(
-        command,
-        run.workspace,
-        planning.timeout_seconds,
-        { ...process.env, FACTORY_REQUEST: input.prompt, FACTORY_WORKFLOW: workflow },
-        run.signal,
-      );
-      if (returncode !== 0 || stdout.trim() === "") {
-        const why = returncode !== 0 ? `exit ${returncode}` : "no output";
-        ph.log({ command: command.join(" "), skipped: why, stderr: stderr.slice(-1000) });
-        ph.phase.summary = `brief skipped (${why}): the planner explores instead`;
+      let brief = "";
+      let skipped: string | undefined;
+      if (command) {
+        const { returncode, stdout, stderr } = await runArgv(
+          command,
+          run.workspace,
+          planning?.timeout_seconds ?? 60,
+          { ...process.env, FACTORY_REQUEST: input.prompt, FACTORY_WORKFLOW: workflow },
+          run.signal,
+        );
+        if (returncode !== 0 || stdout.trim() === "") {
+          skipped = returncode !== 0 ? `exit ${returncode}` : "no output";
+          ph.log({ command: command.join(" "), skipped, stderr: stderr.slice(-1000) });
+        } else {
+          brief = stdout;
+        }
+      }
+      if (brief === "" && !guide) {
+        ph.phase.summary = `brief skipped (${skipped}): the planner explores instead`;
         return NO_BRIEF;
       }
+      const text = withGuide(brief, guide);
       const path = briefPath(env);
       mkdirSync(run.contextHandoffDir, { recursive: true });
-      writeFileSync(path, stdout);
-      const kb = (Buffer.byteLength(stdout) / 1024).toFixed(1);
-      ph.log({ path, size: `${kb}KB`, ms: Date.now() - started });
-      ph.phase.summary = `${kb}KB brief in ${Date.now() - started}ms`;
+      writeFileSync(path, text);
+      const kb = (Buffer.byteLength(text) / 1024).toFixed(1);
+      ph.log({
+        path,
+        size: `${kb}KB`,
+        ms: Date.now() - started,
+        design_guide: guide?.path ?? null,
+      });
+      ph.phase.summary = [
+        `${kb}KB brief in ${Date.now() - started}ms`,
+        guide ? `with ${guide.path}` : undefined,
+        skipped ? `workspace brief skipped (${skipped})` : undefined,
+      ]
+        .filter(Boolean)
+        .join(" · ");
       return path;
     },
   );
+}
+
+/** The workspace's brief, then its design guide. */
+function withGuide(brief: string, guide: DesignGuide | undefined): string {
+  if (!guide) return brief;
+  const section = guideSection(guide);
+  return brief === "" ? section.trimStart() : `${brief.trimEnd()}${section}`;
 }
 
 /** `specs/<adw_id>_<slug>.md`, or `_v2`, `_v3`... when that spec already exists. */

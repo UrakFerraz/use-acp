@@ -37,6 +37,12 @@ planning:
   brief: [node, .factory/planning-brief.mjs]
   format: [node_modules/.bin/prettier, --write]
 
+# The project's own design guide (design-guide.ts): agents design pages from it, the planner
+# gets it in its brief, gates read its frontmatter. Every project ships its own; a run stops at
+# preflight when the workspace lacks it.
+design:
+  guide: DESIGN/DESIGN.md
+
 observability:
   api: http://127.0.0.1:3010/api/factory/ingest
   poll_ms: 500
