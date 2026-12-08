@@ -31,7 +31,12 @@ import type { AdwEnv } from "./types.ts";
 const CONFIG = loadConfig("design-system");
 const SPEC = adwById("ds_landing");
 const SLUG = "campanha-verao";
-const SECTIONS = ["site-sections.cta-band", "site-sections.manifesto"];
+/** Registered in the test workspace; the page opens and closes as its design guide says */
+const SECTIONS = [
+  "site-sections.hero",
+  "site-sections.manifesto",
+  "site-sections.cta-band",
+];
 const MISSING_FILE = `${landingDir(SLUG)}/MISSING-COMPONENTS.md`;
 
 let dir: string;
@@ -613,52 +618,78 @@ describe("ds_landing paths", () => {
       expect(members.ds_planner.asked[1]).toContain("`question` is empty");
     });
 
-    it("a page needing a page-only section stops, listing the adoptions, even when the planner says build", async () => {
+    it("a page that adopts or builds sections stops before building, until the run can build them", async () => {
       catalog();
       const { names, error, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
         plans: [
           {
-            verdict: "build",
-            missing_components: [
-              { name: "hero", closest_existing: "novidades-hero (pageOnly; adopt it)" },
-              { name: "faq", closest_existing: "none" },
+            sections: [
+              {
+                uid: "site-sections.opening",
+                source: "adopt",
+                adopt_from: "novidades-hero",
+                spec: "the /novidades hero, with its photo, title and links as fields",
+              },
+              { uid: "site-sections.manifesto" },
+              { uid: "site-sections.faq", source: "new", spec: "items: question, answer" },
+              { uid: "site-sections.cta-band" },
             ],
           },
         ],
       });
       expect(error).toBeInstanceOf(BlockedError);
       const message = (error as Error).message;
-      expect(message).toContain("/campanha-verao needs 1 page-only section(s) adopted");
-      expect(message).toContain(
-        "/ds_component Adopt the page-only section `novidades-hero` (next/app/(site)/novidades/_sections/hero.tsx)",
-      );
-      expect(message).not.toContain("faq");
+      expect(message).toContain("/campanha-verao needs 2 section(s) adopted or built first");
+      expect(message).toContain("site-sections.opening (adopt)");
+      expect(message).toContain("site-sections.faq (new)");
       expect(names).not.toContain("build");
       expect(members.ds_builder.asked).toHaveLength(0);
-      expect(existsSync(join(dir, SPEC))).toBe(false);
     });
 
-    it("converting a static page stops until every section under its route is adopted", async () => {
+    it("an adoption from a section that isn't page-only goes back to the planner", async () => {
       catalog();
-      put("next/app/(site)/novidades/page.tsx", "export default function Page() {}\n");
-      const { error } = await runScenario(SCENARIOS["all green"] as Scenario, {
-        plans: [{ slug: "novidades", replaces: "novidades" }],
+      const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [
+          {
+            sections: [
+              {
+                uid: "site-sections.opening",
+                source: "adopt",
+                adopt_from: "cta-band",
+                spec: "x",
+              },
+              ...SECTIONS.slice(1).map((uid) => ({ uid })),
+            ],
+          },
+          {},
+        ],
       });
-      expect(error).toBeInstanceOf(BlockedError);
-      const message = (error as Error).message;
-      expect(message).toContain("/novidades needs 2 page-only section(s)");
-      expect(message).toContain("`novidades-hero`");
-      expect(message).toContain("`novidades-comparison`");
+      expect(members.ds_planner.asked).toHaveLength(2);
+      expect(members.ds_planner.asked[1]).toContain('"cta-band" is not a page-only entry');
     });
 
-    it("a needs_adoption verdict with nothing page-only to adopt still stops, and says so", async () => {
-      catalog();
-      const { error } = await runScenario(SCENARIOS["all green"] as Scenario, {
-        plans: [{ verdict: "needs_adoption" }],
+    it("a page that breaks the design guide's anatomy goes back to the planner", async () => {
+      const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [{ sections: [{ uid: "site-sections.manifesto" }] }, {}],
       });
-      expect(error).toBeInstanceOf(BlockedError);
-      expect((error as Error).message).toContain(
-        "none of its missing components is a page-only section",
+      expect(result?.accepted).toBe(true);
+      expect(members.ds_planner.asked[1]).toContain("opens a landing with a hero");
+      expect(members.ds_planner.asked[1]).toContain("closes a landing with a cta-band");
+      expect(members.ds_planner.asked[1]).toContain("asks for at least 3");
+    });
+
+    it("a carousel not built on the design guide's carousel goes back to the planner", async () => {
+      const sections = SECTIONS.map((uid) => ({ uid }));
+      sections[1] = {
+        uid: "site-sections.manifesto",
+        content: "e um carrossel de ambientes",
+        uses: ["carousel"],
+      } as never;
+      const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        plans: [{ sections }, {}],
+      });
+      expect(members.ds_planner.asked[1]).toContain(
+        "the design guide's carousel is swiper-carousel",
       );
     });
 

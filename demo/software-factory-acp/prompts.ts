@@ -10,6 +10,8 @@ export interface PromptVars {
   context_handoff_dir: string;
   /** The request's attached images, one `- path` per line, or "(none)" */
   attachments: string;
+  /** The workspace's design guide (the roster's `design.guide`), or "(none)" */
+  design_guide: string;
 }
 
 // Matches {{key}} anywhere in a template, non-greedy on the key so adjacent placeholders don't
