@@ -217,7 +217,7 @@ After run 1, `/lancamentos` with the adopted hero was checked: one h1, the same 
 - **Result:** 16 phases, **21m 32s, 11.95M tokens, $8.12**. Launchpad `be4dba2`: the page and the adopted `collection` section (with a `portinari.swatch` block).
 - **QA minors** (not blocking):
   - The hero's `#` button reads "Conheça a coleção → ↓". The run 1 arrow rule led the editor to add "→" next to the hero's ↓ icon. The guide is now fixed (`0ed5754`, narrowed in the next commit to the hero's primary button, the only link the hero draws ↓ on). The draft label was corrected through Strapi's MCP to "Conheça a coleção"; a read-back showed it was the draft's only change.
-  - At 1440×900 the hero buttons sit on the fold.
+  - At 1440×900 the hero buttons sat on the fold. Cause: `LandingPage` padded `<main>` by `--header-h` under a solid header, while the full-height hero is meant to sit under a transparent one. Fixed in launchpad `0436cae`: a landing that opens with the hero gets the transparent header and no top padding. Checked at 1440, 768 and 375 on both landings, plus `/lancamentos` (unchanged) and `/mater` (no hero, unchanged).
 
 ### Outcome
 
