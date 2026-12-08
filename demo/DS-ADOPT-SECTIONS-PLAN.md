@@ -1,5 +1,7 @@
 # Adopt the 5 page-only sections as Strapi dynamic-zone components
 
+> Superseded on 2026-12-07 by `DS-GREAT-LANDINGS-PLAN.md`: a landing run now adopts the page-only sections it needs itself.
+
 Staged plan, branch `feat/ds-adopt-sections`. Full detail: `~/.claude/plans/nested-weaving-kite-of-5c3aa755-0709-432b-afed-31f50a80e2b3.md`.
 
 Each stage is one `ds_component` run in adopt mode through the self-healing loop, against launchpad (local commits only, never pushed). I stop at each checkpoint.

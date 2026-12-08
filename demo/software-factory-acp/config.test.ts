@@ -80,6 +80,12 @@ describe("built-in presets", () => {
     expect(resolveAgent(cfg, "content_editor").mcp_servers.map((m) => m.name)).toEqual(["strapi"]);
     expect(resolveAgent(cfg, "ds_qa").mcp_servers.map((m) => m.name)).toEqual(["playwright"]);
     expect(resolveAgent(cfg, "ds_builder").mcp_servers).toEqual([]);
+    // The planner and reviewer read Swiper's docs: carousels are built with Swiper
+    for (const role of ["ds_planner", "ds_reviewer"]) {
+      expect(resolveAgent(cfg, role).mcp_servers).toEqual([
+        { type: "http", name: "swiper", url: "https://swiperjs.com/mcp", headers: {} },
+      ]);
+    }
     // Runs keep their scratch space; the playbooks and checks beside it stay protected
     expect(cfg.defaults.data_dir).toBe(".factory/runtime");
     expect(cfg.defaults.protected_files).toContain(".factory/");
