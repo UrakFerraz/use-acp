@@ -20,7 +20,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
 | 2 | Design-guide contract and launchpad's `DESIGN/DESIGN.md` | done |
 | 3 | The landing plan becomes a page design | done (live dry run moved to stage 4) |
 | 4 | Sections built in-run; builder on Opus xhigh | done (live run waits for the hub restart) |
-| 5 | Design QA against the guide | |
+| 5 | Design QA against the guide | done |
 | 6 | Replay, measure, close-out | |
 
 ## Stage 0 (2026-12-07)
@@ -148,3 +148,21 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
   - 3 unit tests for `sectionsWired`.
   - `config.test.ts`: the builder runs on `claude opus xhigh` and has the swiper MCP.
   - The factory suite passes (472); the demo typecheck and biome are clean.
+
+## Stage 5 (2026-12-07)
+
+- **Checklist parsing:** `guideChecklist` (`design-guide.ts`) reads the numbered items under the guide's `## Design QA checklist` heading and joins wrapped lines onto their item. The loaded guide carries them as `checklist`. Launchpad's guide parses to its 12 items.
+- **`QaOutput.design_checks`:** `[{ item, passed, note }]`, one entry per checklist item for a landing, and empty for a component.
+- **New gate `designChecklist(checklist)`** on `ds_landing`'s QA:
+  - Every item must be reported by its number.
+  - `passed: true` is refused while an item fails, and the message names the item and QA's note. The existing fix round then takes the failure like any other blocking problem.
+  - A guide without a checklist sets no check.
+- **QA's URLs** add the guide's `reference_routes`: screenshot them at the same widths and compare. When the reference page is also one the run adopted from, that note is added to its line rather than a second line.
+- **QA prompt:**
+  - Judge the page item by item and report each in `design_checks`.
+  - A failed item is a blocking problem that names the item, section and width.
+  - An item that doesn't apply (a carousel rule on a page with none) passes as "does not apply".
+- **Tests:**
+  - 2 for `guideChecklist`, 3 for `designChecklist`.
+  - A `ds_landing` scenario: QA is shown the reference page, and a report missing an item goes back to QA.
+  - The factory suite passes (478); the demo typecheck and biome are clean.

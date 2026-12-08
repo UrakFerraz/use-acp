@@ -42,9 +42,10 @@ Respond with ONLY valid JSON matching `QaOutput`:
   "checked_urls": ["http://localhost:3000/..."],
   "problems": [{ "where": "<url, width, section>", "problem": "<what is wrong>", "severity": "blocking" }],
   "screenshots": ["<context_handoff_dir>/qa/1440.png"],
+  "design_checks": [{ "item": 1, "passed": true, "note": "<what you saw>" }],
   "artifacts": [],
   "notes_for_next_agent": "<what the builder must fix>"
 }
 ```
 
-`passed` is true only when no problem is `blocking`. `status` is `success` when the check itself ran.
+`passed` is true only when no problem is `blocking`. `design_checks` has one entry per item of the design guide's QA checklist for a `landing`, and is empty for a `component`. `status` is `success` when the check itself ran.

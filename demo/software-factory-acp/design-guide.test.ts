@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DesignGuideError,
+  guideChecklist,
   guideSection,
   loadDesignGuide,
   parseGuideRules,
@@ -84,5 +85,37 @@ describe("loadDesignGuide", () => {
     expect(section).toMatch(/^\n\n## Design guide \(`DESIGN\/DESIGN\.md`\)\n/);
     expect(section).toContain("carousel: swiper-carousel");
     expect(section).toContain("# Test design guide");
+  });
+});
+
+describe("guideChecklist", () => {
+  it("reads the numbered items under the checklist heading, a wrapped line joined to its item", () => {
+    const text = [
+      "# Guide",
+      "",
+      "## Voice",
+      "",
+      "1. Not a checklist item",
+      "",
+      "## Design QA checklist",
+      "",
+      "Checked at three widths.",
+      "",
+      "1. Opens with a hero.",
+      "2. Every carousel is a SwiperCarousel,",
+      "   with the counter.",
+      "",
+      "## After",
+      "",
+      "3. Not one either",
+    ].join("\n");
+    expect(guideChecklist(text)).toEqual([
+      "Opens with a hero.",
+      "Every carousel is a SwiperCarousel, with the counter.",
+    ]);
+  });
+
+  it("a guide without the section has no checklist", () => {
+    expect(guideChecklist(TEST_DESIGN_GUIDE.text)).toEqual([]);
   });
 });
