@@ -36,6 +36,7 @@ describe("loadAgentPrompts", () => {
     previous_envelope: "(none)",
     context_handoff_dir: "/tmp/sessions/ab12cd34/context_handoff",
     attachments: "(none)",
+    design_guide: "DESIGN/DESIGN.md",
   };
 
   it.each(

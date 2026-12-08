@@ -18,7 +18,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
 | 0 | Swiper MCP and library | done |
 | 1 | `SwiperCarousel` primitive (launchpad) | done |
 | 2 | Design-guide contract and launchpad's `DESIGN/DESIGN.md` | done |
-| 3 | The landing plan becomes a page design | |
+| 3 | The landing plan becomes a page design | done (live dry run moved to stage 4) |
 | 4 | Sections built in-run; builder on Opus xhigh | |
 | 5 | Design QA against the guide | |
 | 6 | Replay, measure, close-out | |
@@ -84,3 +84,39 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
     - preflight stops when it is missing.
   - The test workspaces now ship a guide (`TEST_DESIGN_GUIDE`).
   - The factory suite passes (457), and biome is clean.
+
+## Stage 3 (2026-12-07)
+
+- **The plan is a page design** (`LandingSection` in `data-types.ts`):
+  - Each section has a `source`: `registered`, `adopt` (with `adopt_from`, a page-only catalog slug) or `new`. It also carries `pattern` (the guide's), `spec` (for adopt and new: props, Strapi fields, primitives, layout), `art_direction` and `uses` (catalog slugs).
+  - The page has `design_notes`.
+  - `verdict` is `build` or `unclear`: `needs_adoption` is gone, because a run adopts sections itself now.
+  - `missing_components` is only for what no run can make, such as an image the media library lacks.
+- **Gates on the plan** (`design-system-gates.ts`):
+  - `sectionsResolvable` replaces `sectionsRegistered`:
+    - every uid is `portinari-sections.<kebab>`;
+    - a registered section must be in the registry, and the message says to mark it adopt or new otherwise;
+    - adopt and new sections need a spec and a free uid, and may appear only once;
+    - `adopt_from` must be a page-only catalog entry, and the message lists the ones there are.
+  - `landingAnatomy(rules)` checks the guide's `opens_with`, `closes_with` and `min_sections`. An adopted section counts by its source (`lancamentos-hero` is a hero).
+  - `carouselRule(rules)`: a section whose text mentions a carousel, carrossel, slider, slideshow or Swiper, or that uses the old `carousel`, must list the guide's carousel in `uses` and not the old one.
+  - `adoptionsNeeded` and `adoptionRequest` are removed: their only use was the old block.
+- **`decide()`** stops only on `unclear`.
+  - Until stage 4, a plan with adopt or new sections stops there with a `BlockedError` that lists them, so this commit never builds half a page.
+  - Stage 4 removes that block.
+- **Planner prompt**, landing part rewritten:
+  - Design from the guide's anatomy and patterns, with art direction for every section.
+  - Resolve each section as registered → adopt → new, with a spec the builder can use without asking.
+  - Carousels use the guide's carousel, with its options from the Swiper MCP.
+  - The 8 KB cap may be exceeded for section specs.
+  - Conversions adopt the page's own page-only sections.
+- **`{{design_guide}}`** is now a standard prompt variable (`PromptVars`).
+- **Tests:**
+  - Gate tests: 5 for `sectionsResolvable`, 4 each for `landingAnatomy` and `carouselRule`.
+  - The `ds_landing` scenarios open with a hero and close with the CTA band. New scenarios cover:
+    - a plan that adopts or builds sections stopping before the build;
+    - an adoption from a section that isn't page-only, sent back to the planner;
+    - a plan that breaks the anatomy, sent back;
+    - a carousel not built on the guide's carousel, sent back.
+  - The factory suite passes (466); biome and the demo typecheck are clean for these files.
+- **Not done: a live planner dry run.** The factory process on :3009 (pane `av:0.10`) has run since 19:19, before this branch's changes. A live run needs it restarted, which waits for the user's go-ahead. It moves to stage 4, where a run also builds.

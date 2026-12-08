@@ -161,16 +161,40 @@ export const MissingComponent = z.object({
   adopt_from: z.string().default(""),
 });
 
-/** The plan for one landing page, built only from sections that exist. */
+/**
+ * One section of a landing, as the planner designed it from the workspace's design guide.
+ *   registered: a section the registry already renders, used as it is
+ *   adopt: a page-only section (`pageOnly` in the catalog) the run turns into a registered one
+ *   new: a section the run builds, from the design system's primitives
+ */
+export const LandingSection = z.object({
+  /** `portinari-sections.<name>`: the registered uid, or the one the run will register */
+  uid: z.string().min(1),
+  source: z.enum(["registered", "adopt", "new"]).default("registered"),
+  /** for `adopt`: the page-only catalog slug it comes from (`lancamentos-hero`) */
+  adopt_from: z.string().default(""),
+  /** the design guide's pattern this section follows ("Hero", "Collection") */
+  pattern: z.string().default(""),
+  purpose: z.string().default(""),
+  /** the copy and images it carries, under its Strapi field names */
+  content: z.string().default(""),
+  /** for `adopt` and `new`: props, Strapi fields, the primitives it is built from, layout */
+  spec: z.string().default(""),
+  /** surface, layout, imagery and motion, in the guide's terms */
+  art_direction: z.string().default(""),
+  /** the catalog components it is built from or shows (`swiper-carousel`, `ambient-card`) */
+  uses: z.array(z.string()).default([]),
+});
+
+/** The plan for one landing page, designed from the workspace's design guide. */
 export const LandingPlanOutput = output(
   "LandingPlanOutput",
   PlanOutput.schema.extend({
     /**
-     * build: the page can be made from registered sections (genuinely new ones may still be
-     * missing) · needs_adoption: it needs page-only sections adopted first · unclear: the
-     * request names no page, or isn't a page request at all
+     * build: the page is designed and can be built, its missing sections in the same run ·
+     * unclear: the request names no page, or isn't a page request at all
      */
-    verdict: z.enum(["build", "needs_adoption", "unclear"]).default("build"),
+    verdict: z.enum(["build", "unclear"]).default("build"),
     /** for `unclear`: the one question whose answer would make the request plannable */
     question: z.string().default(""),
     /**
@@ -184,16 +208,14 @@ export const LandingPlanOutput = output(
       .regex(/^([a-z0-9]+(?:-[a-z0-9]+)*)?$/, "slug is kebab-case")
       .default(""),
     title: z.string().default(""),
-    /** the page, in order: registered section uids only */
-    sections: z
-      .array(
-        z.object({
-          uid: z.string().min(1),
-          purpose: z.string().default(""),
-          content: z.string().default(""),
-        }),
-      )
-      .default([]),
+    /** how the page follows the guide as a whole: anatomy, rhythm of surfaces, imagery */
+    design_notes: z.string().default(""),
+    /** the page, in order */
+    sections: z.array(LandingSection).default([]),
+    /**
+     * What the page should have and no run can build: an image the media library lacks, a
+     * figure the request didn't give. Never a section: a section is adopted or built.
+     */
     missing_components: z.array(MissingComponent).default([]),
   }),
 );
@@ -250,6 +272,7 @@ export type Verify = z.infer<typeof VerifyOutput.schema>;
 export type ComponentPlan = z.infer<typeof ComponentPlanOutput.schema>;
 export type LandingPlan = z.infer<typeof LandingPlanOutput.schema>;
 export type Missing = z.infer<typeof MissingComponent>;
+export type LandingSectionPlan = z.infer<typeof LandingSection>;
 export type Content = z.infer<typeof ContentOutput.schema>;
 export type Qa = z.infer<typeof QaOutput.schema>;
 export type CommitMessage = z.infer<typeof CommitMessageOutput.schema>;

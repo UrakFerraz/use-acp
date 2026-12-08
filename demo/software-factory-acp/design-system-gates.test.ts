@@ -2,17 +2,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DesignGuideRules } from "./design-guide.ts";
 import {
-  adoptionRequest,
-  adoptionsNeeded,
   CATALOG,
   CATALOG_DEMOS,
+  carouselRule,
   catalogItems,
   componentDocumented,
   consoleClean,
   consoleErrors,
   contentFor,
   draftOnly,
+  landingAnatomy,
   landingBuilt,
   landingDir,
   landingSchemaPath,
@@ -24,7 +25,7 @@ import {
   registeredSections,
   reuseConsidered,
   SECTION_REGISTRY,
-  sectionsRegistered,
+  sectionsResolvable,
 } from "./design-system-gates.ts";
 
 let workspace: string;
@@ -112,23 +113,6 @@ describe("componentDocumented", () => {
       expect.stringContaining("quote.demo.tsx"),
       expect.stringContaining("/design-system/quote is a 404"),
     ]);
-  });
-});
-
-describe("sectionsRegistered", () => {
-  it("passes a page made of registered sections", async () => {
-    const plan = {
-      sections: [{ uid: "portinari-sections.quote" }, { uid: "portinari-sections.cta-band" }],
-    };
-    expect((await sectionsRegistered.run(plan, ctx())).passed).toBe(true);
-  });
-
-  it("fails an unregistered section and an empty page", async () => {
-    const unknown = { sections: [{ uid: "portinari-sections.pricing" }] };
-    expect((await sectionsRegistered.run(unknown, ctx())).violations[0]).toMatch(
-      /missing_components/,
-    );
-    expect((await sectionsRegistered.run({ sections: [] }, ctx())).passed).toBe(false);
   });
 });
 
@@ -351,7 +335,7 @@ describe("consoleClean", () => {
   });
 });
 
-describe("catalog and adoptions", () => {
+describe("catalog and in-run sections", () => {
   const ref = (name: string) => ["$", "{", name, "}"].join("");
   beforeEach(() => {
     put(
@@ -413,57 +397,165 @@ describe("catalog and adoptions", () => {
     ]);
   });
 
-  it("finds a page-only section from adopt_from or the first word of closest_existing, never a registered one", () => {
-    const viaAdopt = adoptionsNeeded(
-      { missing_components: [{ name: "gallery", adopt_from: "mater-gallery" }] },
-      workspace,
-    );
-    expect(viaAdopt).toEqual([
-      {
-        slug: "mater-gallery",
-        file: "app/(portinari)/mater/_sections/gallery.tsx",
-        wanted: "gallery",
-      },
-    ]);
-    const viaProse = adoptionsNeeded(
-      {
-        missing_components: [
-          { name: "gallery", closest_existing: "mater-gallery (pageOnly; adopt it)" },
-        ],
-      },
-      workspace,
-    );
-    expect(viaProse.map((a) => a.slug)).toEqual(["mater-gallery"]);
-    const registered = adoptionsNeeded(
-      {
-        missing_components: [{ name: "quote", closest_existing: "cta-band, but it closes a page" }],
-      },
-      workspace,
-    );
-    expect(registered).toEqual([]);
+  describe("sectionsResolvable", () => {
+    const run = (sections: unknown[], extra: Record<string, unknown> = {}) =>
+      sectionsResolvable.run({ verdict: "build", sections, ...extra }, ctx());
+
+    it("passes registered sections, a page-only one adopted and a new one, each with a spec", async () => {
+      const report = await run([
+        {
+          uid: "portinari-sections.gallery",
+          source: "adopt",
+          adopt_from: "mater-gallery",
+          spec: "props",
+        },
+        { uid: "portinari-sections.quote" },
+        { uid: "portinari-sections.faq", source: "new", spec: "items: question, answer" },
+        { uid: "portinari-sections.cta-band", source: "registered" },
+      ]);
+      expect(report.violations).toEqual([]);
+    });
+
+    it("a registered section the registry lacks says to adopt or build it", async () => {
+      const report = await run([{ uid: "portinari-sections.pricing" }]);
+      expect(report.violations[0]).toMatch(/mark it adopt .* or new/);
+    });
+
+    it("an adoption needs a page-only source and a spec, and a free uid", async () => {
+      const report = await run([
+        { uid: "portinari-sections.cta-band", source: "adopt", adopt_from: "cta-band" },
+      ]);
+      expect(report.violations).toEqual([
+        expect.stringContaining("already registered"),
+        expect.stringContaining("needs a spec"),
+        expect.stringContaining('"cta-band" is not a page-only entry'),
+      ]);
+      expect(report.violations[2]).toContain("(mater-gallery)");
+    });
+
+    it("refuses a uid that isn't a section's, the same new section twice, and an empty page", async () => {
+      expect((await run([{ uid: "hero" }])).violations[0]).toContain(
+        "portinari-sections.<kebab-case name>",
+      );
+      const twice = await run([
+        { uid: "portinari-sections.faq", source: "new", spec: "x" },
+        { uid: "portinari-sections.faq", source: "new", spec: "x" },
+      ]);
+      expect(twice.violations).toEqual([expect.stringContaining("built 2 times")]);
+      expect((await run([])).passed).toBe(false);
+    });
+
+    it("lets an unclear plan through: no page is built", async () => {
+      expect(
+        (await sectionsResolvable.run({ verdict: "unclear", sections: [] }, ctx())).passed,
+      ).toBe(true);
+    });
+  });
+});
+
+describe("landingAnatomy", () => {
+  const rules = DesignGuideRules.parse({
+    landing: { opens_with: "hero", closes_with: "cta-band", min_sections: 3 },
+  });
+  const page = (...uids: string[]) => ({
+    verdict: "build",
+    sections: uids.map((uid) => ({ uid })),
   });
 
-  it("a conversion needs every page-only section under the route it replaces", () => {
-    expect(adoptionsNeeded({ replaces: "mater" }, workspace).map((a) => a.slug)).toEqual([
-      "mater-gallery",
-    ]);
-    expect(adoptionsNeeded({ replaces: "lancamentos" }, workspace)).toEqual([]);
+  it("passes a page that opens and closes as the guide says, with enough sections", async () => {
+    const report = await landingAnatomy(rules).run(
+      page(
+        "portinari-sections.hero",
+        "portinari-sections.manifesto",
+        "portinari-sections.cta-band",
+      ),
+      ctx(),
+    );
+    expect(report.violations).toEqual([]);
   });
 
-  it("writes each adoption as the ds_component request to paste", () => {
-    const [adoption] = adoptionsNeeded({ replaces: "mater" }, workspace);
-    expect(adoptionRequest(adoption as never)).toBe(
-      "/ds_component Adopt the page-only section `mater-gallery` (next/app/(portinari)/mater/_sections/gallery.tsx) as a reusable Portinari section with its Strapi component",
+  it("an adopted section counts by what it is adopted from", async () => {
+    const plan = {
+      verdict: "build",
+      sections: [
+        { uid: "portinari-sections.opening", source: "adopt", adopt_from: "lancamentos-hero" },
+        { uid: "portinari-sections.manifesto" },
+        { uid: "portinari-sections.cta-band" },
+      ],
+    };
+    expect((await landingAnatomy(rules).run(plan, ctx())).passed).toBe(true);
+  });
+
+  it("names each rule a page breaks", async () => {
+    const report = await landingAnatomy(rules).run(
+      page("portinari-sections.manifesto", "portinari-sections.stats-band"),
+      ctx(),
     );
+    expect(report.violations).toEqual([
+      expect.stringContaining(
+        "opens a landing with a hero; this page opens with portinari-sections.manifesto",
+      ),
+      expect.stringContaining("closes a landing with a cta-band"),
+      expect.stringContaining("2 section(s); the design guide asks for at least 3"),
+    ]);
+  });
+
+  it("a guide without an anatomy, and an unclear plan, pass", async () => {
+    const none = DesignGuideRules.parse({});
+    expect((await landingAnatomy(none).run(page("portinari-sections.quote"), ctx())).passed).toBe(
+      true,
+    );
+    expect((await landingAnatomy(rules).run({ verdict: "unclear" }, ctx())).passed).toBe(true);
+  });
+});
+
+describe("carouselRule", () => {
+  const rules = DesignGuideRules.parse({ carousel: "swiper-carousel" });
+  const plan = (section: Record<string, unknown>) => ({
+    verdict: "build",
+    sections: [{ uid: "portinari-sections.ambients", ...section }],
+  });
+
+  it("passes a carousel built on the guide's carousel, and a page with none", async () => {
+    const ok = plan({
+      art_direction: "a carousel of rooms",
+      uses: ["swiper-carousel", "ambient-card"],
+    });
+    expect((await carouselRule(rules).run(ok, ctx())).passed).toBe(true);
+    expect((await carouselRule(rules).run(plan({ content: "three pillars" }), ctx())).passed).toBe(
+      true,
+    );
+  });
+
+  it("a section that talks of a carousel, slider or carrossel must use the guide's", async () => {
+    for (const text of ["um carrossel de ambientes", "a slider of products", "slideshow"]) {
+      const report = await carouselRule(rules).run(
+        plan({ content: text, uses: ["ambient-card"] }),
+        ctx(),
+      );
+      expect(report.violations[0]).toContain("the design guide's carousel is swiper-carousel");
+    }
+  });
+
+  it("the older carousel is refused, even beside the guide's", async () => {
+    const report = await carouselRule(rules).run(
+      plan({ uses: ["carousel", "swiper-carousel"] }),
+      ctx(),
+    );
+    expect(report.violations[0]).toContain("instead of carousel");
+  });
+
+  it("a guide that names no carousel sets no rule", async () => {
+    const none = DesignGuideRules.parse({});
+    expect((await carouselRule(none).run(plan({ uses: ["carousel"] }), ctx())).passed).toBe(true);
   });
 });
 
 describe("landingTarget", () => {
   const build = { verdict: "build", slug: "verao", title: "Verão" };
 
-  it("passes a free slug with a title, and any needs_adoption plan", async () => {
+  it("passes a free slug with a title", async () => {
     expect((await landingTarget.run(build, ctx())).passed).toBe(true);
-    expect((await landingTarget.run({ verdict: "needs_adoption" }, ctx())).passed).toBe(true);
   });
 
   it("fails a build with no slug or title, and an unclear plan with no question", async () => {

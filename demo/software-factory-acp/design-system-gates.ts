@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DesignGuideRules } from "./design-guide.ts";
 import { type Gate, GateReport } from "./gates.ts";
 
 /**
@@ -104,37 +105,6 @@ export function componentDocumented(slug: string): Gate {
   };
 }
 
-/** Every section a landing plan puts on the page is one the registry can render. */
-export const sectionsRegistered: Gate = {
-  name: "sections_registered",
-  run(envelope, ctx) {
-    const report = new GateReport();
-    if ((envelope.verdict ?? "build") !== "build") {
-      return report.check("verdict", true, `${String(envelope.verdict)}: no page is built`);
-    }
-    const known = new Set(registeredSections(ctx.workspace));
-    const sections = Array.isArray(envelope.sections) ? envelope.sections : [];
-    report.check(
-      "sections",
-      sections.length > 0,
-      sections.length > 0
-        ? `${sections.length} section(s)`
-        : "the page has no section: at least one existing section must be on it",
-    );
-    for (const section of sections as { uid?: string }[]) {
-      const uid = section.uid ?? "";
-      report.check(
-        uid || "(no uid)",
-        known.has(uid),
-        known.has(uid)
-          ? "registered"
-          : `not in ${SECTION_REGISTRY} -- use a registered section, or list it in missing_components`,
-      );
-    }
-    return report;
-  },
-};
-
 export const CATALOG = `${PORTINARI_DIR}/catalog.ts`;
 
 export interface CatalogItem {
@@ -174,57 +144,194 @@ export function catalogItems(workspace: string): CatalogItem[] {
   return items;
 }
 
-/** A page-only section a landing needs adopted before it can be built. */
-export interface Adoption {
-  /** the catalog slug, e.g. lancamentos-hero */
-  slug: string;
-  /** from next/ */
-  file: string;
-  /** what the landing called it, when it came from missing_components */
-  wanted?: string;
+const SECTION_UID_RE = /^portinari-sections\.[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+interface PlannedSection {
+  uid?: string;
+  source?: string;
+  adopt_from?: string;
+  pattern?: string;
+  purpose?: string;
+  content?: string;
+  spec?: string;
+  art_direction?: string;
+  uses?: string[];
+}
+
+const plannedSections = (envelope: Record<string, unknown>): PlannedSection[] =>
+  Array.isArray(envelope.sections) ? (envelope.sections as PlannedSection[]) : [];
+
+const builds = (envelope: Record<string, unknown>) =>
+  String(envelope.verdict ?? "build") === "build";
+
+/**
+ * Every section of a landing plan can be on the page by the end of the run: a registered one the
+ * registry renders, a page-only one the run adopts, or a new one it builds. The last two need a
+ * spec the builder can work from, and a uid nothing else has.
+ */
+export const sectionsResolvable: Gate = {
+  name: "sections_resolvable",
+  run(envelope, ctx) {
+    const report = new GateReport();
+    if (!builds(envelope)) {
+      return report.check("verdict", true, `${String(envelope.verdict)}: no page is built`);
+    }
+    const registered = new Set(registeredSections(ctx.workspace));
+    const pageOnly = new Map(
+      catalogItems(ctx.workspace)
+        .filter((item) => item.pageOnly)
+        .map((item) => [item.slug, item]),
+    );
+    const sections = plannedSections(envelope);
+    report.check(
+      "sections",
+      sections.length > 0,
+      sections.length > 0 ? `${sections.length} section(s)` : "the page has no section",
+    );
+    const created = new Map<string, number>();
+    sections.forEach((section, i) => {
+      const uid = section.uid ?? "";
+      const source = section.source ?? "registered";
+      const at = `#${i + 1} ${uid || "(no uid)"}`;
+      if (!SECTION_UID_RE.test(uid)) {
+        report.check(at, false, "a section's uid is portinari-sections.<kebab-case name>");
+        return;
+      }
+      if (source === "registered") {
+        report.check(
+          at,
+          registered.has(uid),
+          registered.has(uid)
+            ? "registered"
+            : `not in ${SECTION_REGISTRY}: mark it adopt (from a page-only section) or new, with a spec`,
+        );
+        return;
+      }
+      created.set(uid, (created.get(uid) ?? 0) + 1);
+      report.check(
+        `${at} uid`,
+        !registered.has(uid),
+        registered.has(uid)
+          ? `${source}, but ${uid} is already registered: use it as registered, or name the new one differently`
+          : "free",
+      );
+      const spec = String(section.spec ?? "").trim();
+      report.check(
+        `${at} spec`,
+        spec.length > 0,
+        spec
+          ? `${spec.length} chars`
+          : `a ${source} section needs a spec: props, Strapi fields, the primitives it is built from, layout`,
+      );
+      if (source === "adopt") {
+        const from = section.adopt_from ?? "";
+        report.check(
+          `${at} adopt_from`,
+          pageOnly.has(from),
+          pageOnly.has(from)
+            ? `adopts next/${pageOnly.get(from)?.file}`
+            : `"${from}" is not a page-only entry in ${CATALOG}: adopt one that is (${[...pageOnly.keys()].join(", ") || "there are none"}), or mark it new`,
+        );
+      }
+    });
+    for (const [uid, count] of created) {
+      if (count > 1) report.check(uid, false, `adopted or built ${count} times: plan it once`);
+    }
+    return report;
+  },
+};
+
+/** The kind a section is (`hero`): its uid's name, or the page-only slug it is adopted from. */
+function sectionMatches(section: PlannedSection, kind: string): boolean {
+  const names = [
+    (section.uid ?? "").replace(/^portinari-sections\./, ""),
+    section.adopt_from ?? "",
+  ].filter(Boolean);
+  return names.some((name) => name === kind || name.endsWith(`-${kind}`));
 }
 
 /**
- * The page-only sections a landing plan can't be built without. They're decided from the
- * catalog, not taken on the planner's word:
- *   - a missing component whose `adopt_from` (or `closest_existing`) is a page-only entry;
- *   - for a plan that `replaces` a static route, every page-only section still under it.
+ * A landing keeps the anatomy its design guide sets: the section it opens with, the one it
+ * closes with, and how many it has at least. A guide without those rules sets none.
  */
-export function adoptionsNeeded(
-  plan: {
-    replaces?: string;
-    missing_components?: { name: string; adopt_from?: string; closest_existing?: string }[];
-  },
-  workspace: string,
-): Adoption[] {
-  const pageOnly = catalogItems(workspace).filter((item) => item.pageOnly);
-  const bySlug = new Map(pageOnly.map((item) => [item.slug, item]));
-  const found = new Map<string, Adoption>();
-  for (const missing of plan.missing_components ?? []) {
-    for (const candidate of [missing.adopt_from, missing.closest_existing]) {
-      // closest_existing is prose ("lancamentos-hero (pageOnly; adopt it)"): its first word
-      const slug = (candidate ?? "").trim().split(/[\s(,;:]/)[0] ?? "";
-      const item = bySlug.get(slug);
-      if (item) {
-        found.set(item.slug, { slug: item.slug, file: item.file, wanted: missing.name });
-        break;
+export function landingAnatomy(rules: DesignGuideRules): Gate {
+  return {
+    name: "landing_anatomy",
+    run(envelope) {
+      const report = new GateReport();
+      if (!builds(envelope)) return report.check("verdict", true, "no page is built");
+      const sections = plannedSections(envelope);
+      const { opens_with, closes_with, min_sections } = rules.landing;
+      if (opens_with) {
+        const first = sections[0];
+        report.check(
+          "opens_with",
+          first !== undefined && sectionMatches(first, opens_with),
+          `the design guide opens a landing with a ${opens_with}; this page opens with ${first?.uid ?? "nothing"}`,
+        );
       }
-    }
-  }
-  if (plan.replaces) {
-    const under = `app/(portinari)/${plan.replaces}/`;
-    for (const item of pageOnly) {
-      if (item.file.startsWith(under) && !found.has(item.slug)) {
-        found.set(item.slug, { slug: item.slug, file: item.file });
+      if (closes_with) {
+        const last = sections.at(-1);
+        report.check(
+          "closes_with",
+          last !== undefined && sectionMatches(last, closes_with),
+          `the design guide closes a landing with a ${closes_with}; this page closes with ${last?.uid ?? "nothing"}`,
+        );
       }
-    }
-  }
-  return [...found.values()];
+      if (min_sections) {
+        report.check(
+          "min_sections",
+          sections.length >= min_sections,
+          `${sections.length} section(s); the design guide asks for at least ${min_sections}`,
+        );
+      }
+      if (report.checks.length === 0) report.check("rules", true, "the guide sets no anatomy");
+      return report;
+    },
+  };
 }
 
-/** The ds_component request that adopts one page-only section. */
-export function adoptionRequest(adoption: Adoption): string {
-  return `/ds_component Adopt the page-only section \`${adoption.slug}\` (next/${adoption.file}) as a reusable Portinari section with its Strapi component`;
+const CAROUSEL_RE = /\b(carousel|carrossel|slider|slideshow|swiper)\b/i;
+/** The older scroll-snap primitive the guide's carousel replaces in new work */
+const LEGACY_CAROUSEL = "carousel";
+
+/**
+ * Every carousel a landing plans is the one its design guide names: a section that talks of a
+ * carousel, slider or slideshow lists it in `uses`, and none uses the older one instead.
+ */
+export function carouselRule(rules: DesignGuideRules): Gate {
+  return {
+    name: "carousel_rule",
+    run(envelope) {
+      const report = new GateReport();
+      const carousel = rules.carousel;
+      if (!carousel || !builds(envelope)) {
+        return report.check(
+          "rules",
+          true,
+          carousel ? "no page is built" : "the guide names no carousel",
+        );
+      }
+      for (const section of plannedSections(envelope)) {
+        const uses = section.uses ?? [];
+        const text = [section.purpose, section.content, section.spec, section.art_direction].join(
+          " ",
+        );
+        const wants = CAROUSEL_RE.test(text) || uses.includes(LEGACY_CAROUSEL);
+        if (!wants) continue;
+        const ok = uses.includes(carousel) && !uses.includes(LEGACY_CAROUSEL);
+        report.check(
+          section.uid ?? "(no uid)",
+          ok,
+          ok
+            ? `carousel: ${carousel}`
+            : `has a carousel, and the design guide's carousel is ${carousel}: list it in uses${uses.includes(LEGACY_CAROUSEL) ? `, instead of ${LEGACY_CAROUSEL}` : ""}`,
+        );
+      }
+      if (report.checks.length === 0) report.check("carousels", true, "no carousel planned");
+      return report;
+    },
+  };
 }
 
 /**

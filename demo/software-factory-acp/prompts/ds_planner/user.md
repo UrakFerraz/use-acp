@@ -63,47 +63,57 @@ Respond with ONLY valid JSON matching `ComponentPlanOutput`:
 
 ### If `workflow` is `landing`
 
-Follow `.factory/playbooks/landing.md`.
+Follow `.factory/playbooks/landing.md`, and design the page from the project's design guide, `{{design_guide}}` (it is in your brief). The guide is what makes the page good: a page assembled from whatever sections happen to exist is not acceptable.
 
-First decide the `verdict`. It is the most important field: a wrong page built confidently costs more than a question.
+First decide the `verdict`. A wrong page built confidently costs more than a question.
 
-- `build`: the request asks for a page, and you know which one. Build it from registered sections; anything genuinely new goes in `missing_components`.
+- `build`: the request asks for a page, and you know which one.
 - `unclear`: the request names no page and no topic, or isn't asking for a page at all (a rule, a preference, a question). Never pick a topic yourself. Set `question` to the one thing the requester must say (which page, which topic), write your reasoning to `<context_handoff_dir>/plan.md`, and leave `slug`, `title` and `sections` empty. Example: "make every content page use the design system's components" names no page: `unclear`, asking which page or pages it means.
-- `needs_adoption`: the page needs sections that already exist in the code but only inside one page (catalog entries with `pageOnly: true`, under `next/app/(portinari)/<route>/_sections/`). They must be adopted as reusable sections first (a `component` run each), so this page is not built now. List each as a missing component with `adopt_from` set to its catalog slug. Example: "convert /lancamentos to a Strapi page" while its hero, gallery and comparison are page-only: `needs_adoption`, never a page with the few sections that happen to be registered.
 
-The factory checks this against the catalog: a page-only section named in `adopt_from` or `closest_existing` stops the run whatever the verdict says.
+For a `build`, design the page, then resolve each section:
 
-For a `build`:
+1. **Design it from the guide.** Follow its landing anatomy: the section it opens with, the one it closes with, at least its minimum number of sections, surfaces alternating, image-led sections, an asymmetric editorial layout. Choose a pattern from the guide's section patterns for each part of the request and the attachments, and set `pattern`. Write `art_direction` for every section (surface, layout, which image, motion) in the guide's terms, and `design_notes` for the page as a whole. The factory checks the anatomy against the guide's frontmatter.
+2. **Resolve each section,** in this order:
+   - `registered`: a section in `next/components/portinari/sections/registry.tsx` that renders the pattern. Use it with this page's content.
+   - `adopt`: the pattern exists, but only inside one page (a catalog entry with `pageOnly: true`, under `next/app/(portinari)/<route>/_sections/`). Set `adopt_from` to its catalog slug and `uid` to the reusable name it will get (`lancamentos-hero` → `portinari-sections.hero`). The run adopts it as a registered section, as `component.md`'s adopt mode says, and the page it came from must keep working.
+   - `new`: nothing renders the pattern. The run builds it from the design system's primitives, following `component.md`. Choose a free `portinari-sections.<name>` uid.
+   - For `adopt` and `new`, `spec` is what the builder needs without asking: props, Strapi fields (snake_case, `portinari.image` and `portinari.link` for images and links), the catalog primitives it is built from, and the layout at each breakpoint. Before you write one, check that no registered section already does the job: a new section duplicating one is a finding.
+3. **Carousels:** a section with a carousel (rooms, products of one collection, a slideshow) uses the carousel the guide names. List it in `uses`, with the cards its slides are (`swiper-carousel`, `ambient-card`). Its options are in the Swiper MCP (`swiper`), but the component already applies the brand's settings, so a spec names only its props (`slides`, `label`, `full`, `effect`, `dots`). Never use the older `carousel`.
+4. `content` is the copy and images each section carries, under its Strapi field names, in the request's language and the guide's voice. Images are files the brief lists in the media library.
+5. `missing_components` is only for what no run can make: an image the media library lacks, or a figure the request didn't give. A section is never missing: it is adopted or built.
 
-- The page is built **only** from sections registered in `next/components/portinari/sections/registry.tsx`. `sections` lists them in page order, each with the content it carries (written for the page, in the request's language).
-- Anything the request or an attachment asks for that no registered section can show, and no page-only section already does, goes in `missing_components`, with where it would sit and what it would need. Leave it off the page: no placeholder. The page still gets built from the rest.
-- `slug` is kebab-case: it is the URL, the Strapi api id and the single type's name. `strapi/src/api/<slug>/` must not exist. `next/app/(portinari)/<slug>/` must not exist either, unless the request converts that static page: then set `replaces` to the same slug (never invent `<slug>-2026` beside it). A conversion is only a `build` when every section of that page is registered; otherwise it is `needs_adoption`.
-- Never duplicate an existing landing: same title, same sections, same copy. If the request is close to one that exists, the request probably means that one: say so in `question` with `unclear`.
+Rules for the page as a whole:
+
+- `slug` is kebab-case: it is the URL, the Strapi api id and the single type's name. `strapi/src/api/<slug>/` must not exist. `next/app/(portinari)/<slug>/` must not exist either, unless the request converts that static page: then set `replaces` to the same slug (never invent `<slug>-2026` beside it), and adopt that page's page-only sections.
+- Never duplicate an existing landing: same title, same sections, same copy. If the request is close to one that exists, it probably means that one: say so in `question` with `unclear`.
+- The plan may run past 8 KB when it specifies sections to adopt or build. Keep each spec to what the builder needs.
 
 Respond with ONLY valid JSON matching `LandingPlanOutput`:
 
 ```json
 {
   "status": "success",
-  "summary": "<one sentence describing the page, or why it can't be built yet>",
+  "summary": "<one sentence describing the page>",
   "verdict": "build",
   "question": "",
   "replaces": "",
   "slug": "<kebab-case>",
   "title": "<page title>",
-  "sections": [{ "uid": "portinari-sections.<name>", "purpose": "<why here>", "content": "<the copy and images it carries>" }],
-  "missing_components": [
+  "design_notes": "<how the page follows the guide: anatomy, surfaces, imagery, rhythm>",
+  "sections": [
     {
-      "name": "<kebab-case component name>",
-      "purpose": "<what it shows>",
-      "placement": "<after which section>",
-      "evidence": "<what in the request or which attachment asked for it>",
-      "suggested_props": "<props>",
-      "suggested_strapi_fields": "<fields>",
-      "closest_existing": "<nearest catalog component, or none>",
-      "adopt_from": "<catalog slug of the page-only section that already does this, or empty>"
+      "uid": "portinari-sections.<name>",
+      "source": "registered",
+      "adopt_from": "",
+      "pattern": "<the guide's pattern>",
+      "purpose": "<why here>",
+      "content": "<the copy and images it carries, by Strapi field>",
+      "spec": "<for adopt and new: props, Strapi fields, primitives, layout>",
+      "art_direction": "<surface, layout, image, motion>",
+      "uses": ["<catalog slugs it is built from or shows>"]
     }
   ],
+  "missing_components": [],
   "artifacts": ["<context_handoff_dir>/plan.md"],
   "commit_message": "<one-line git subject for committing THIS PLAN DOCUMENT>",
   "notes_for_next_agent": "<what the builder must know>"
