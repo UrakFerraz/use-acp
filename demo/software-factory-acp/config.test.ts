@@ -68,7 +68,7 @@ describe("built-in presets", () => {
     );
     expect(cast).toEqual({
       ds_planner: "claude opus medium",
-      ds_builder: "claude opus xhigh",
+      ds_builder: "claude opus high",
       ds_reviewer: "claude opus high",
       content_editor: "claude opus medium",
       ds_qa: "claude opus medium",

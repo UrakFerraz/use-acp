@@ -241,6 +241,7 @@ describe("ds_component conforms to its catalog plan", () => {
     ]);
   });
 
+  // Runs every scenario in turn: seconds of work, past vitest's 5 s default on a loaded machine
   it("every scenario runs an ordered subsequence of the plan, and together they reach all of it", async () => {
     const reached = new Set<string>();
     for (const scenario of Object.values(SCENARIOS)) {
@@ -256,7 +257,7 @@ describe("ds_component conforms to its catalog plan", () => {
       for (const name of names) reached.add(name);
     }
     expect([...reached].sort()).toEqual([...plannedNames].sort());
-  });
+  }, 30_000);
 
   it("phase owners and kinds match the plan", async () => {
     const { recorder } = await runScenario(SCENARIOS["qa fails once"] as Scenario);

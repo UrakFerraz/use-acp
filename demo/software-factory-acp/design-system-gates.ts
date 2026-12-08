@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Missing } from "./data-types.ts";
 import type { DesignGuideRules } from "./design-guide.ts";
 import { type Gate, GateReport } from "./gates.ts";
 
@@ -563,6 +564,29 @@ export function contentFor(slug: string): Gate {
     },
   };
 }
+
+/**
+ * Every missing item says what it is, where it goes and what asked for it: the file it lands in is
+ * read by whoever supplies the image or figure, without the plan.
+ */
+export const missingDescribed: Gate = {
+  name: "missing_described",
+  run(envelope) {
+    const report = new GateReport();
+    const missing = (envelope as { missing_components?: Missing[] }).missing_components ?? [];
+    for (const m of missing) {
+      const empty = (["purpose", "placement", "evidence"] as const).filter(
+        (key) => (m[key] ?? "").trim() === "",
+      );
+      report.check(
+        m.name,
+        empty.length === 0,
+        empty.length === 0 ? "described" : `has no ${empty.join(", ")}`,
+      );
+    }
+    return report;
+  },
+};
 
 /** The landing's MISSING-COMPONENTS.md exists and names every missing component. */
 export function missingDocumented(slug: string, missing: { name: string }[]): Gate {

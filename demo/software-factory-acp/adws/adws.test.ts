@@ -148,6 +148,7 @@ describe.each(
     expect(names).toEqual(adw.plannedPhases.filter((p) => !p.optional).map((p) => p.name));
   });
 
+  // Runs every scenario in turn: seconds of work, past vitest's 5 s default on a loaded machine
   it("every scenario runs an ordered subsequence of the plan, and together they reach all of it", async () => {
     const reached = new Set<string>();
     for (const scenario of Object.values(SCENARIOS)) {
@@ -156,7 +157,7 @@ describe.each(
       for (const name of names) reached.add(name);
     }
     expect([...reached].sort()).toEqual([...plannedNames].sort());
-  });
+  }, 30_000);
 
   it("phase owners and kinds match the plan", async () => {
     const { recorder } = await runScenario(id, SCENARIOS["tests red once"] as Scenario);
