@@ -45,6 +45,8 @@ export interface DesignGuide {
   /** The whole file, frontmatter included */
   text: string;
   rules: DesignGuideRules;
+  /** The "Design QA checklist" items, in order: QA reports each one by its number */
+  checklist: string[];
 }
 
 /** Why a guide can't be used: the run stops before any agent spends tokens. */
@@ -100,7 +102,27 @@ export function loadDesignGuide(
     );
   }
   const text = readFileSync(full, "utf8");
-  return { path, text, rules: parseGuideRules(text, path) };
+  return { path, text, rules: parseGuideRules(text, path), checklist: guideChecklist(text) };
+}
+
+/**
+ * The guide's design QA checklist: the numbered items under its `## Design QA checklist`
+ * heading, each joined onto one line. A guide without that section has none.
+ */
+export function guideChecklist(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((line) => /^##\s+design qa checklist\s*$/i.test(line));
+  if (start === -1) return [];
+  const items: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^#{1,2}\s/.test(line)) break;
+    const item = /^\d+\.\s+(.*)$/.exec(line);
+    if (item) items.push((item[1] ?? "").trim());
+    else if (items.length > 0 && /^\s+\S/.test(line)) {
+      items[items.length - 1] = `${items.at(-1)} ${line.trim()}`;
+    }
+  }
+  return items;
 }
 
 /** What the brief carries after the workspace's own: the whole guide, under one heading. */

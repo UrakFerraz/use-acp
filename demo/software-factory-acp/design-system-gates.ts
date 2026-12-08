@@ -636,6 +636,59 @@ export const qaConsistent: Gate = {
   },
 };
 
+interface DesignCheck {
+  item?: number;
+  passed?: boolean;
+  note?: string;
+}
+
+/**
+ * QA holds the page to the design guide's checklist: it reports every item, by number, and can't
+ * pass a page that fails one. A failed item is a blocking problem like any other, so the fix
+ * round takes it. A guide without a checklist sets no check.
+ */
+export function designChecklist(checklist: string[]): Gate {
+  return {
+    name: "design_checklist",
+    run(envelope) {
+      const report = new GateReport();
+      if (checklist.length === 0) return report.check("checklist", true, "the guide has none");
+      const checks = Array.isArray(envelope.design_checks)
+        ? (envelope.design_checks as DesignCheck[])
+        : [];
+      const byItem = new Map(checks.map((c) => [c.item, c]));
+      const unreported = checklist
+        .map((_, i) => i + 1)
+        .filter((n) => byItem.get(n)?.passed === undefined);
+      report.check(
+        "reported",
+        unreported.length === 0,
+        unreported.length === 0
+          ? `all ${checklist.length} items`
+          : `design_checks lacks item(s) ${unreported.join(", ")} of the design guide's checklist: report every item by its number, passed or not`,
+      );
+      const failed = checklist
+        .map((text, i) => ({ n: i + 1, text, check: byItem.get(i + 1) }))
+        .filter(({ check }) => check?.passed === false);
+      if (envelope.passed === true) {
+        report.check(
+          "passed vs design_checks",
+          failed.length === 0,
+          failed.length === 0
+            ? "every item passes"
+            : `passed=true while the page fails ${failed
+                .map(
+                  ({ n, text, check }) =>
+                    `#${n} (${text.slice(0, 80)}${check?.note ? `: ${check.note}` : ""})`,
+                )
+                .join("; ")}: a failed item is a blocking problem`,
+        );
+      }
+      return report;
+    },
+  };
+}
+
 /** Where the ds_qa roster's Playwright MCP writes its console logs (`--output-dir`). */
 export const PLAYWRIGHT_OUTPUT = ".factory/runtime/playwright";
 

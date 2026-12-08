@@ -542,6 +542,30 @@ describe("ds_landing paths", () => {
     ]);
   });
 
+  it("QA holds the page to the design guide: its reference page, and every checklist item", async () => {
+    put(
+      TEST_DESIGN_GUIDE.path,
+      `${TEST_DESIGN_GUIDE.text}\n## Design QA checklist\n\n1. Opens with a hero.\n2. Closes with the CTA band.\n`,
+    );
+    await git.run(["commit", "-q", "-am", "a checklist"]);
+    const checked = (design_checks: unknown[]) => () =>
+      envelopeText({ status: "success", passed: true, checked_urls: ["x"], design_checks });
+    const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      qaReplies: [
+        checked([{ item: 1, passed: true }]),
+        checked([
+          { item: 1, passed: true },
+          { item: 2, passed: true },
+        ]),
+      ],
+    });
+    expect(result?.accepted).toBe(true);
+    expect(members.ds_qa.asked[0]).toContain(
+      "http://site.test/lancamentos (the design guide's reference page",
+    );
+    expect(members.ds_qa.asked[1]).toContain("lacks item(s) 2");
+  });
+
   it("QA is told to read the published view's console too", async () => {
     const { members } = await runScenario(SCENARIOS["all green"] as Scenario);
     expect(members.ds_qa.asked[0]).toContain("http://site.test/dia-dos-pais (published view");

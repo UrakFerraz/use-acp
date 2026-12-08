@@ -17,6 +17,7 @@ import {
   catalogItems,
   consoleClean,
   contentFor,
+  designChecklist,
   draftOnly,
   landingAnatomy,
   landingBuilt,
@@ -260,7 +261,8 @@ export const dsLanding: AdwFn = async (env, input) => {
   const alreadyDirty = await preflight(env, site, { strapi: true });
   const brief = await writeBrief(env, input, LANDING.workflow);
   // preflight has checked it; a roster without a guide sets no rules
-  const rules = loadDesignGuide(run.cfg, run.workspace)?.rules ?? DesignGuideRules.parse({});
+  const guide = loadDesignGuide(run.cfg, run.workspace);
+  const rules = guide?.rules ?? DesignGuideRules.parse({});
 
   const plan = await run.phase(
     {
@@ -317,8 +319,14 @@ export const dsLanding: AdwFn = async (env, input) => {
     `- ${published} (published view: it answers 404 until someone publishes, which is expected, and so are the dev server's two not-found messages, the script tag and the negative time stamp; any other console error there is not, and the draft view never shows it, so open this one too)`,
     ...adoptedRoutes.map(
       (route) =>
-        `- ${site.next}/${route} (this run adopted sections from this page: it must look and work exactly as before)`,
+        `- ${site.next}/${route} (this run adopted sections from this page: it must look and work exactly as before${rules.reference_routes.includes(`/${route}`) ? "; it is also the design guide's reference page: screenshot it at the same widths and hold the new page up to it" : ""})`,
     ),
+    ...rules.reference_routes
+      .filter((route) => !adoptedRoutes.includes(route.replace(/^\//, "")))
+      .map(
+        (route) =>
+          `- ${site.next}${route} (the design guide's reference page: screenshot it at the same widths and hold the new page up to it)`,
+      ),
     ...toBuild.map(
       (s) =>
         `- ${site.next}/design-system/${s.uid.replace(/^portinari-sections\./, "")} (the ${s.source === "adopt" ? "adopted" : "new"} section's catalog page: its demo renders, with no console error)`,
@@ -377,7 +385,11 @@ export const dsLanding: AdwFn = async (env, input) => {
                 prompt: input.prompt,
                 previous: draft,
                 vars: { ...LANDING, urls },
-                gates: [qaConsistent, consoleClean({ since: Date.now(), allow404: [published] })],
+                gates: [
+                  qaConsistent,
+                  designChecklist(guide?.checklist ?? []),
+                  consoleClean({ since: Date.now(), allow404: [published] }),
+                ],
               }),
           );
           if (qa.passed || i === DS_MAX_QA) break;

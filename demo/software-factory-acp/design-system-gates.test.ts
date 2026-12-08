@@ -12,6 +12,7 @@ import {
   consoleClean,
   consoleErrors,
   contentFor,
+  designChecklist,
   draftOnly,
   landingAnatomy,
   landingBuilt,
@@ -633,5 +634,39 @@ describe("landingTarget", () => {
     ]);
     const nothing = await landingTarget.run({ ...build, slug: "mater", replaces: "mater" }, ctx());
     expect(nothing.violations).toEqual([expect.stringContaining("there is nothing to replace")]);
+  });
+});
+
+describe("designChecklist", () => {
+  const checklist = ["Opens with a hero.", "Every carousel is a SwiperCarousel."];
+  const qa = (passed: boolean, design_checks: unknown[]) => ({ passed, design_checks });
+
+  it("passes a report with every item, and sets no check without a checklist", async () => {
+    const all = [
+      { item: 1, passed: true },
+      { item: 2, passed: true },
+    ];
+    expect((await designChecklist(checklist).run(qa(true, all), ctx())).passed).toBe(true);
+    expect((await designChecklist([]).run(qa(true, []), ctx())).passed).toBe(true);
+  });
+
+  it("refuses a report that skips an item", async () => {
+    const report = await designChecklist(checklist).run(
+      qa(true, [{ item: 1, passed: true }]),
+      ctx(),
+    );
+    expect(report.violations).toEqual([expect.stringContaining("lacks item(s) 2")]);
+  });
+
+  it("refuses a pass over a failed item, and accepts the failure reported as one", async () => {
+    const checks = [
+      { item: 1, passed: true },
+      { item: 2, passed: false, note: "the ambients use the old carousel" },
+    ];
+    const pass = await designChecklist(checklist).run(qa(true, checks), ctx());
+    expect(pass.violations[0]).toContain(
+      "#2 (Every carousel is a SwiperCarousel.: the ambients use the old carousel)",
+    );
+    expect((await designChecklist(checklist).run(qa(false, checks), ctx())).passed).toBe(true);
   });
 });

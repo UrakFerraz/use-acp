@@ -252,6 +252,16 @@ export const QaOutput = output(
       .default([]),
     /** screenshot files, under the run's context_handoff/qa/ */
     screenshots: z.array(z.string()).default([]),
+    /** one per item of the design guide's QA checklist, by its number (landings only) */
+    design_checks: z
+      .array(
+        z.object({
+          item: z.number().int().positive(),
+          passed: z.boolean(),
+          note: z.string().default(""),
+        }),
+      )
+      .default([]),
   }),
 );
 
