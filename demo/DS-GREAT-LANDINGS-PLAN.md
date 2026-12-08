@@ -16,7 +16,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
 | # | Stage | Status |
 |---|---|---|
 | 0 | Swiper MCP and library | done |
-| 1 | `SwiperCarousel` primitive (launchpad) | |
+| 1 | `SwiperCarousel` primitive (launchpad) | done |
 | 2 | Design-guide contract and launchpad's `DESIGN/DESIGN.md` | |
 | 3 | The landing plan becomes a page design | |
 | 4 | Sections built in-run; builder on Opus xhigh | |
@@ -31,3 +31,22 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
   - `tools/list` against the endpoint answers with `search-api`, `get-option`, `get-method`, `get-event`, `get-module-options`, `list-demos`, `get-demo` and `get-premium-recommendations`.
 - **Roster:** `ds_planner` and `ds_reviewer` get the `swiper` MCP. `ds_builder` gets it in stage 4, when it moves from agy, which ignores MCP servers, to Claude. Asserted in `config.test.ts`.
 - **Library:** launchpad `next/` gets `swiper@^14.5.0` (`yarn add swiper`). The lockfile diff is that one entry. `tsc -p next` passes.
+
+## Stage 1 (2026-12-07)
+
+- **Launchpad `26c6182`** (local): `next/components/portinari/media/swiper-carousel.tsx`, with its doc, demo, barrel export, `catalog.ts` entry (`media`) and `catalog-demos.ts` entry.
+  - **Props:** `label`, `slides`, `dots?`, `full?`, `effect?: 'slide' | 'fade'`.
+  - **Look:** the DESIGN carousel. Slides are 85% / 48% / 38% of the track, or one per view. Under the track sit the "01 / 04" counter, the 1px progress line, square secondary arrows and optional dots. Speed is 700 ms with `--ease-out`, with no bounce and no autoplay; reduced motion makes every move instant.
+  - **Swiper modules:** only A11y and EffectFade. The controls are Portinari's own, not Swiper's navigation or pagination, and the only CSS is `swiper/css` and `swiper/css/effect-fade`. Options were checked against the Swiper MCP (`get-module-options` a11y and keyboard, `get-demo` slides-per-view-auto).
+- **Four things the browser showed, and how each was fixed:**
+  - **Prerender error:** Swiper's React component calls `new Date()` while it renders. Under Cache Components that is a blocking prerender error, the kind the `consoleClean` gate refuses. Swiper now renders only after hydration (`useSyncExternalStore`). The server and hydration render the same track as still markup, so the slides stay in the HTML.
+  - **Keys:** Swiper's React component takes every `on*` prop as a Swiper event, so `onKeyDown` on it never reached the DOM. The handler sits on the wrapper instead. Swiper's Keyboard module stays off because it listens on the whole document, and two carousels on one page would both move.
+  - **Stale instance:** in dev, StrictMode renders twice, so `onBeforeInit` kept the instance that was thrown away and the arrows did nothing. The live instance now comes from `onSwiper`.
+  - **Counter at the end:** peeking slides stop at the end of the track before the last index. Arrows and keys step by snap (`slideNext`/`slidePrev`), and the counter shows the last slide once the track reaches its end.
+- **Checks:**
+  - `tsc`, `check-format` and `check-strapi-schemas` pass (39 components, 14 content types).
+  - Playwright on `/design-system/swiper-carousel`:
+    - Measured at 1440, 768 and 375 px: slides at 38%, 48% and 85% of the track, a gap of 32, 22 and 16 px from `--grid-gap`, and no horizontal overflow.
+    - Tested at 1440 px: the arrows, end-of-track counter, dots and keys (← → Home End, which move only the focused carousel) all work, and the fade shows one slide at a time.
+    - Tested at 375 px: a mouse drag moves one slide.
+    - 0 console errors on any load after the fix.
