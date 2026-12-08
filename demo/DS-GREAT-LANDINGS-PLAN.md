@@ -239,4 +239,4 @@ The two landings are published in Strapi: `dia-dos-pais` at 00:36:25 and `coleca
 - **Not the factory:** neither run's events contain a `publish_*` call, and the `FACTORY` token only has read, create and update on landings (`strapi/src/portinari-landings.ts`).
 - **Timing:** dia-dos-pais was published after run 1 ended. colecao-argilas was published while run 2's QA was browsing Next.
 - **Cause:** Strapi's request log shows `POST /content-manager/single-types/...` from the admin panel at 00:36:26 and 00:54:18, so both were published by hand in the admin.
-- **Consequence:** the corrected colecao-argilas label is in the draft only, and the public page still shows the old one until it is published again.
+- **The corrected label:** it was published from the admin at 01:09:11. The public `/colecao-argilas` now shows "Conheça a coleção ↓" and "Ver ambientes →", with no console errors.
