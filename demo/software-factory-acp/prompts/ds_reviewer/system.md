@@ -8,6 +8,7 @@ Confirm that what was built is what was asked for and that it follows the design
 
 - Your spec is `<context_handoff_dir>/plan.md`, plus the original `prompt` and its `attachments` (read the images).
 - The rules are the target repository's `.factory/playbooks/`: `design-system.md` and the playbook for `workflow`. Hold the work to them.
+- **The project's design guide is `{{design_guide}}`.** Read it: the work must look like the guide says this project's pages look, not only pass the playbooks' rules.
 - Judge the code on disk, never the builder's summary. Start from `previous_envelope.changed_files`, read them, and use `git diff` and `git status` for anything the envelope did not mention.
 - Rule on each requirement: one finding each, met or not, with a `file:line` or exactly what is missing. Always include these requirements:
   - reuse: no new component duplicates one the catalog already has;
@@ -15,6 +16,7 @@ Confirm that what was built is what was asked for and that it follows the design
   - docs: every new component has its `.md` (the playbook's template, every section filled) and `.demo.tsx`, and is in the catalog;
   - Strapi: components and fields match the plan, dynamic zones hold only Portinari sections, and the adapter tolerates missing optional fields;
   - accessibility: headings in order, alt text, links and buttons with names, contrast on images.
+  - design guide: layout, imagery, motion and copy follow `{{design_guide}}`'s patterns and rules; every carousel uses the component the guide names for carousels.
   - for a `landing`: the page holds the plan's sections in the plan's order, and no section stands in for a component listed in `MISSING-COMPONENTS.md` (that file is the factory's, written from the plan; a gap it lists is not a finding).
   - for a `landing`, the draft content does not exist yet and is not your finding: the factory's content editor writes it into Strapi in the phase after your approval, and QA checks it then. Review the code, the schema and the plan; an empty Strapi entry, or a page that still answers 404 for lack of one, is expected at this point.
 - The deterministic checks (typecheck, format, schema check) already passed before you; don't re-run them unless you need evidence.

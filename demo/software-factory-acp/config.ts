@@ -127,6 +127,15 @@ const PlanningSchema = z.object({
   timeout_seconds: z.number().int().positive().default(60),
 });
 
+/**
+ * The workspace's design guide (`design-guide.ts`): one markdown file, the project's own, that
+ * the design-system agents design pages from and the gates read rules from.
+ */
+const DesignSchema = z.object({
+  /** Workspace-relative */
+  guide: z.string().min(1).default("DESIGN/DESIGN.md"),
+});
+
 const ObservabilitySchema = z.object({
   /** Where the tracer POSTs its batches */
   api: z.string().default("http://127.0.0.1:3010/api/factory/ingest"),
@@ -139,6 +148,7 @@ const ConfigSchema = z.object({
   observability: ObservabilitySchema.prefault({}),
   quality: QualitySchema.nullish(),
   planning: PlanningSchema.nullish(),
+  design: DesignSchema.nullish(),
   agents: z.array(AgentSchema).default([]),
 });
 
@@ -146,6 +156,7 @@ export type AgentConfig = z.infer<typeof AgentSchema>;
 export type McpServerConfig = z.infer<typeof McpServerSchema>;
 export type QualityConfig = z.infer<typeof QualitySchema>;
 export type PlanningConfig = z.infer<typeof PlanningSchema>;
+export type DesignConfig = z.infer<typeof DesignSchema>;
 
 export interface SssfConfig extends z.infer<typeof ConfigSchema> {
   /** The preset id this config was loaded as (sssf, frontier, claude, workspace) */

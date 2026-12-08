@@ -17,7 +17,7 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
 |---|---|---|
 | 0 | Swiper MCP and library | done |
 | 1 | `SwiperCarousel` primitive (launchpad) | done |
-| 2 | Design-guide contract and launchpad's `DESIGN/DESIGN.md` | |
+| 2 | Design-guide contract and launchpad's `DESIGN/DESIGN.md` | done |
 | 3 | The landing plan becomes a page design | |
 | 4 | Sections built in-run; builder on Opus xhigh | |
 | 5 | Design QA against the guide | |
@@ -50,3 +50,37 @@ Launchpad commits stay local. `DS-ADOPT-SECTIONS-PLAN.md` is superseded: adoptio
     - Tested at 1440 px: the arrows, end-of-track counter, dots and keys (← → Home End, which move only the focused carousel) all work, and the fade shows one slide at a time.
     - Tested at 375 px: a mouse drag moves one slide.
     - 0 console errors on any load after the fix.
+
+## Stage 2 (2026-12-07)
+
+- **The contract** (`design-guide.ts`):
+  - A roster names its workspace's guide with `design: { guide: <path> }` (default `DESIGN/DESIGN.md`). The design-system roster does, and the other rosters don't.
+  - The guide is markdown with YAML frontmatter, which the gates will read:
+    - `landing.opens_with`, `landing.closes_with` and `landing.min_sections`;
+    - `carousel`: the catalog slug every carousel uses;
+    - `reference_routes`: the pages QA compares against.
+  - `loadDesignGuide` validates the frontmatter. A missing file or a broken frontmatter is a `DesignGuideError`, and the message says what the file must contain.
+- **Preflight** (shared by `ds_component` and `ds_landing`) stops the run with a `BlockedError` before any agent when the guide is missing or broken.
+- **Brief:** `writeBrief` appends the whole guide to `brief.md` under `## Design guide (<path>)`, after the workspace's own brief. When the brief script fails, the planner still gets the guide alone.
+  - Launchpad's brief goes from about 38 KB to 58 KB.
+- **Prompts:** every agent call gets `{{design_guide}}` (the path, or "(none)").
+  - The planner, builder, reviewer and QA are told the guide is the source of truth for how pages look.
+  - The reviewer has a new required finding: the work follows the guide, and every carousel uses the guide's carousel component.
+  - The content editor follows the guide's voice and writing rules, fixing the form of the plan's copy without changing its meaning.
+- **Launchpad `DESIGN/DESIGN.md`** (committed locally):
+  - Principles; tokens as Tailwind classes; the 7-part landing anatomy from `index.html`, with its surface and image-led rules.
+  - Nine section patterns, each with its look, the component behind it and its status (registered, page-only, or not built).
+  - Imagery, motion, carousels (`SwiperCarousel` only), voice (copied from the git-ignored brand doc), and a 12-item design QA checklist.
+  - Frontmatter: hero first, CTA band last, at least 5 sections, carousel `swiper-carousel`, reference `/lancamentos`.
+  - The scrim rule follows the real hero: a flat overlay of 35% at most, or a gradient only behind the text. A flat rule would have failed `/lancamentos` itself.
+- **Launchpad playbooks:** `design-system.md` starts from the guide and adds the carousel rule. `landing.md` takes its voice from the guide. The "registered sections only" rule stays until stages 3–4 change the workflow.
+- **Tests:**
+  - `design-guide.test.ts` (8), covering the rules, a guide without frontmatter, a broken contract, invalid YAML, a missing file and the brief section.
+  - `config.test.ts`: only the design-system roster names a guide.
+  - `ds-landing.test.ts`:
+    - the brief carries the guide;
+    - a failed brief still carries it;
+    - every role's prompt names it;
+    - preflight stops when it is missing.
+  - The test workspaces now ship a guide (`TEST_DESIGN_GUIDE`).
+  - The factory suite passes (457), and biome is clean.

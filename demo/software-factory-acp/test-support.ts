@@ -239,3 +239,9 @@ export function fakeSite(
   };
   return { site, calls };
 }
+
+/** The design guide a launchpad-like test workspace ships (the design-system roster's `design.guide`). */
+export const TEST_DESIGN_GUIDE = {
+  path: "DESIGN/DESIGN.md",
+  text: "---\nlanding:\n  opens_with: hero\n  closes_with: cta-band\n  min_sections: 3\ncarousel: swiper-carousel\nreference_routes: [/lancamentos]\n---\n# Test design guide\n\nEditorial, quiet, tokens only.\n",
+};

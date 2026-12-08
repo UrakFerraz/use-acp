@@ -9,6 +9,7 @@ import {
   type Review,
   ReviewOutput,
 } from "../data-types.ts";
+import { DesignGuideError, loadDesignGuide } from "../design-guide.ts";
 import {
   componentDocumented,
   consoleClean,
@@ -61,6 +62,14 @@ export function preflight(
     async (ph) => {
       const low = env.memory ? lowMemoryMessage(env.memory) : undefined;
       if (low) throw new BlockedError(low);
+      // The project's design guide: missing or broken, every agent would design blind
+      try {
+        const guide = loadDesignGuide(env.run.cfg, env.run.workspace);
+        if (guide) ph.log({ design_guide: guide.path });
+      } catch (error) {
+        if (error instanceof DesignGuideError) throw new BlockedError(error.message);
+        throw error;
+      }
       // The page QA opens, which the locale proxy leaves alone; Strapi's own health check
       const next = await site.waitFor(`${site.next}/design-system`);
       const strapi = needs.strapi

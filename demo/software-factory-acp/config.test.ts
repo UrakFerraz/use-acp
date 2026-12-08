@@ -92,6 +92,11 @@ describe("built-in presets", () => {
     expect(cfg.quality?.test).toEqual(["node", ".factory/check-strapi-schemas.mjs"]);
   });
 
+  it("only the design-system roster designs from the workspace's design guide", () => {
+    expect(loadConfig("design-system").design).toEqual({ guide: "DESIGN/DESIGN.md" });
+    expect(loadConfig("sssf").design ?? null).toBeNull();
+  });
+
   it("only the design-system roster briefs its planner, from the workspace's own script", () => {
     expect(loadConfig("design-system").planning).toEqual({
       brief: ["node", ".factory/planning-brief.mjs"],

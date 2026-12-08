@@ -17,7 +17,14 @@ import { BlockedError } from "../errors.ts";
 import type { NodeGit } from "../git.ts";
 import type { QualityResult } from "../quality.ts";
 import type { Run } from "../runner.ts";
-import { envelopeText, fakeSite, initRepo, makeRun, scriptedMember } from "../test-support.ts";
+import {
+  envelopeText,
+  fakeSite,
+  initRepo,
+  makeRun,
+  scriptedMember,
+  TEST_DESIGN_GUIDE,
+} from "../test-support.ts";
 import { dsLanding } from "./ds-landing.ts";
 import type { AdwEnv } from "./types.ts";
 
@@ -44,7 +51,8 @@ async function freshWorkspace(): Promise<void> {
     `export const SECTIONS = {\n${SECTIONS.map((uid) => `  '${uid}': {},`).join("\n")}\n};\n`,
   );
   put(PORTINARI_ROUTES, "export const PORTINARI_PATHS = ['lancamentos'] as const;\n");
-  await git.run(["add", "--", SECTION_REGISTRY, PORTINARI_ROUTES]);
+  put(TEST_DESIGN_GUIDE.path, TEST_DESIGN_GUIDE.text);
+  await git.run(["add", "--", SECTION_REGISTRY, PORTINARI_ROUTES, TEST_DESIGN_GUIDE.path]);
   await git.run(["commit", "-q", "-m", "launchpad"]);
 }
 
@@ -491,19 +499,40 @@ describe("ds_landing paths", () => {
       const ask = members.ds_planner.asked[0] ?? "";
       const path = /\S+\/context_handoff\/brief\.md/.exec(ask)?.[0] ?? "";
       expect(path).not.toBe("");
-      expect(readFileSync(path, "utf8")).toBe(
-        "# Brief (landing): a Father's Day page like the screenshot\n",
+      const brief = readFileSync(path, "utf8");
+      // The workspace's own brief, then the project's design guide, whole
+      expect(brief.startsWith("# Brief (landing): a Father's Day page like the screenshot\n")).toBe(
+        true,
       );
+      expect(brief).toContain("## Design guide (`DESIGN/DESIGN.md`)");
+      expect(brief.trimEnd().endsWith(TEST_DESIGN_GUIDE.text.trim())).toBe(true);
       expect(JSON.stringify(recorder.events.filter((e) => e.name === "brief"))).toContain("KB");
     });
 
-    it("a brief that fails is skipped: the planner is told to explore, and the run goes on", async () => {
+    it("a brief that fails still hands the planner the design guide, and the run goes on", async () => {
       put(".factory/planning-brief.mjs", "process.exit(3);\n");
       const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario);
       expect(result?.accepted).toBe(true);
-      expect(members.ds_planner.asked[0]).toContain(
-        "(none: read the playbooks and the repo as they say)",
-      );
+      const ask = members.ds_planner.asked[0] ?? "";
+      const path = /\S+\/context_handoff\/brief\.md/.exec(ask)?.[0] ?? "";
+      const brief = readFileSync(path, "utf8");
+      expect(brief.startsWith("## Design guide (`DESIGN/DESIGN.md`)")).toBe(true);
+      expect(brief).toContain("# Test design guide");
+    });
+
+    it("every role is pointed at the design guide", async () => {
+      const { members } = await runScenario(SCENARIOS["all green"] as Scenario);
+      for (const role of ["ds_planner", "ds_builder", "ds_reviewer", "ds_qa"] as const) {
+        expect(members[role].asked[0]).toContain("DESIGN/DESIGN.md");
+      }
+    });
+
+    it("stops at preflight, before any agent, when the workspace has no design guide", async () => {
+      rmSync(join(dir, TEST_DESIGN_GUIDE.path));
+      const { names, error } = await runScenario(SCENARIOS["all green"] as Scenario);
+      expect(names).toEqual(["request", "preflight"]);
+      expect(error).toBeInstanceOf(BlockedError);
+      expect(String(error)).toContain("DESIGN/DESIGN.md doesn't exist");
     });
 
     it("the factory, not the planner, copies the plan into specs/, next to an older spec", async () => {

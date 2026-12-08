@@ -130,6 +130,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
     previous_envelope: call.previous ? JSON.stringify(call.previous, null, 2) : "(none)",
     context_handoff_dir: run.contextHandoffDir,
     attachments: formatAttachments(run.attachments),
+    design_guide: run.cfg.design?.guide ?? "(none)",
   });
   saveAudit(join(agentDir, "prompts"), "system.md", system);
   saveAudit(join(agentDir, "prompts"), "user.md", user);
