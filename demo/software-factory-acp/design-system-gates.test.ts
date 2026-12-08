@@ -19,6 +19,7 @@ import {
   landingDir,
   landingSchemaPath,
   landingTarget,
+  missingDescribed,
   missingDocumented,
   PLAYWRIGHT_OUTPUT,
   PORTINARI_DIR,
@@ -668,5 +669,32 @@ describe("designChecklist", () => {
       "#2 (Every carousel is a SwiperCarousel.: the ambients use the old carousel)",
     );
     expect((await designChecklist(checklist).run(qa(false, checks), ctx())).passed).toBe(true);
+  });
+});
+
+describe("missingDescribed", () => {
+  it("passes a plan with nothing missing, or every item described", async () => {
+    expect((await missingDescribed.run({ missing_components: [] }, ctx())).passed).toBe(true);
+    const item = {
+      name: "mood-room-photos",
+      purpose: "two more room photos",
+      placement: "ambients-carousel slides[].image",
+      evidence: "the guide's imagery rule",
+    };
+    expect((await missingDescribed.run({ missing_components: [item] }, ctx())).passed).toBe(true);
+  });
+
+  it("refuses an item that is only a name", async () => {
+    const report = await missingDescribed.run(
+      {
+        missing_components: [
+          { name: "mood-room-photos", purpose: "", placement: "", evidence: " " },
+        ],
+      },
+      ctx(),
+    );
+    expect(report.violations).toEqual([
+      expect.stringContaining("has no purpose, placement, evidence"),
+    ]);
   });
 });

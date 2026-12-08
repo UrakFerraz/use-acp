@@ -16,19 +16,22 @@ describe("renderMissingComponents", () => {
     MissingComponent.parse({ name: "faq" }),
   ];
 
-  it("writes one entry per component, in the playbook's format", () => {
+  it("writes one entry per missing item, as content to supply", () => {
     const text = renderMissingComponents("verao", missing);
     expect(text.startsWith("# Missing components: verao\n")).toBe(true);
-    expect(text).toContain("## pricing-table\n\n- **Purpose:** Compare the three plans");
+    expect(text).toContain("content no run can make");
+    expect(text).toContain("## pricing-table\n\n- **What it is:** Compare the three plans");
     expect(text).toContain("- **Where on the page:** after portinari-sections.stats-band");
+    expect(text).toContain("- **What asked for it:** the second screenshot");
     expect(text).toContain(
-      "- **Closest existing component, and why it doesn't fit:** SpecHighlights: one product's figures, not a comparison",
+      "- **What the page shows meanwhile:** SpecHighlights: one product's figures, not a comparison",
     );
-    expect(text).toContain('`/ds_component Create a new Portinari section "faq"`');
+    expect(text).toContain("- **Strapi fields:** repeatable portinari.plan");
+    expect(text).not.toContain("/ds_component");
   });
 
   it("marks what the plan left empty instead of leaving a blank", () => {
-    expect(renderMissingComponents("verao", missing)).toContain("## faq\n\n- **Purpose:** —");
+    expect(renderMissingComponents("verao", missing)).toContain("## faq\n\n- **What it is:** —");
   });
 
   it("lives beside the landing's route", () => {

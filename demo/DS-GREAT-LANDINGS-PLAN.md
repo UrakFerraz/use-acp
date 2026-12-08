@@ -240,3 +240,36 @@ The two landings are published in Strapi: `dia-dos-pais` at 00:36:25 and `coleca
 - **Timing:** dia-dos-pais was published after run 1 ended. colecao-argilas was published while run 2's QA was browsing Next.
 - **Cause:** Strapi's request log shows `POST /content-manager/single-types/...` from the admin panel at 00:36:26 and 00:54:18, so both were published by hand in the admin.
 - **The corrected label:** it was published from the admin at 01:09:11. The public `/colecao-argilas` now shows "Conheça a coleção ↓" and "Ver ambientes →", with no console errors.
+
+### Run 3: `b61b9c23`, builder at `thinking: high`, accepted
+
+- **Request:** "/ds_landing Landing `colecao-mood` da coleção Mood da Portinari, com uma comparação lado a lado dos acabamentos."
+- **Plan:** 5 sections: `hero`, `manifesto` and `collection` (all registered), then `comparison` (adopted from `lancamentos-comparison`), then `cta-band`.
+  - Missing: Mood finish figures, photos of the 15×15 finish faces, Mood room photos. That is why the plan has no figures band and no carousel.
+- **Phases:** everything passed first time, QA scored **12/12**, and there was no fix round.
+- **Result:** 16 phases, **20m 59s, 8.82M tokens, $7.20**. Launchpad `65d6ca1`.
+- **QA minors**, all from the missing photos:
+  - The same room photo appears three times.
+  - Two comparison columns have no thumbnail.
+
+**Builder cost per run** (from each run's `agent_end` events):
+
+| Run | Thinking | `build_sections` | `build` | Builder total | Run total |
+|---|---|---|---|---|---|
+| 1 | xhigh | $4.00 · 9.6 min (2 sections) | $1.06 | $5.54 (with the $0.48 fix round) | $10.40 |
+| 2 | xhigh | $2.52 · 5.6 min (1 adopted) | $0.82 | $3.34 | $8.13 |
+| 3 | high | $1.56 · 4.0 min (1 adopted) | $0.50 | $2.06 | $7.21 |
+
+- **Run 3 against run 2** (each adopted one section): the builder cost 38% less and the whole run 11% less, with the same first-pass result.
+- **Caveat:** this is one run, and run 2's `collection` section was larger than run 3's `comparison`.
+- **Decision:** `ds_builder` stays on Opus at `thinking: high`.
+
+**Regression found in run 3:** every `MISSING-COMPONENTS.md` since stage 3 had empty entries. Run 2's has them too.
+- **Cause:** stage 3 replaced the planner's example item with `missing_components: []`, so the planner sent names only.
+- **Fixes:**
+  - The example item is back, worded for images and figures.
+  - A new plan gate, `missingDescribed`, refuses an entry without `purpose`, `placement` and `evidence`.
+  - `renderMissingComponents` now writes entries as content to supply (what it is, where it goes, what asked for it, what the page shows meanwhile). It no longer says to request a `ds_component`, because a section is never missing now.
+- The empty files from runs 2 and 3 in launchpad were left as they are.
+
+**Test timeouts:** the three "every scenario" conformance tests loop over every scenario, and now take about 5 s on this machine. That is right at vitest's default limit, and a timed-out run also broke the next test. They now have a 30 s limit. Factory suite: 481 pass.

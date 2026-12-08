@@ -9,32 +9,29 @@ export function missingComponentsPath(slug: string): string {
 const field = (label: string, value: string) => `- **${label}:** ${value.trim() || "—"}`;
 
 /**
- * The landing playbook's MISSING-COMPONENTS.md, from the plan: one entry per component the page
- * needed and the design system doesn't have, each written to be pasted as a `ds_component`
- * request.
+ * The landing playbook's MISSING-COMPONENTS.md, from the plan: one entry per thing the page needed
+ * and no run can make (an image the media library lacks, a figure the request didn't give). A
+ * section is never missing: the run adopts or builds it.
  */
 export function renderMissingComponents(slug: string, missing: Missing[]): string {
   const entries = missing.map((m) =>
     [
       `## ${m.name}`,
       "",
-      field("Purpose", m.purpose),
+      field("What it is", m.purpose),
       field("Where on the page", m.placement),
-      field("What the request showed", m.evidence),
-      field("Suggested props", m.suggested_props),
-      field("Suggested Strapi fields", m.suggested_strapi_fields),
-      field("Closest existing component, and why it doesn't fit", m.closest_existing),
-      "",
-      "Request it with `/ds_component Create a new Portinari section " +
-        `"${m.name}"` +
-        "`, followed by this entry.",
+      field("What asked for it", m.evidence),
+      field("What the page shows meanwhile", m.closest_existing),
+      ...(m.suggested_strapi_fields.trim() === ""
+        ? []
+        : [field("Strapi fields", m.suggested_strapi_fields)]),
     ].join("\n"),
   );
   return [
     `# Missing components: ${slug}`,
     "",
-    `The page at \`/${slug}\` was built without these: no section on it stands in for them. ` +
-      "Once one exists, add it to the page's single type and its content.",
+    `The page at \`/${slug}\` was built without these: they are content no run can make. ` +
+      "Upload the image to Strapi's media library or get the figure, then set it in the page's draft and publish.",
     "",
     entries.join("\n\n"),
     "",

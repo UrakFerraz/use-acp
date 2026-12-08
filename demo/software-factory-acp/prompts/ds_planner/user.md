@@ -80,7 +80,7 @@ For a `build`, design the page, then resolve each section:
    - For `adopt` and `new`, `spec` is what the builder needs without asking: props, Strapi fields (snake_case, `portinari.image` and `portinari.link` for images and links), the catalog primitives it is built from, and the layout at each breakpoint. Before you write one, check that no registered section already does the job: a new section duplicating one is a finding.
 3. **Carousels:** a section with a carousel (rooms, products of one collection, a slideshow) uses the carousel the guide names. List it in `uses`, with the cards its slides are (`swiper-carousel`, `ambient-card`). Its options are in the Swiper MCP (`swiper`), but the component already applies the brand's settings, so a spec names only its props (`slides`, `label`, `full`, `effect`, `dots`). Never use the older `carousel`.
 4. `content` is the copy and images each section carries, under its Strapi field names, in the request's language and the guide's voice. Images are files the brief lists in the media library.
-5. `missing_components` is only for what no run can make: an image the media library lacks, or a figure the request didn't give. A section is never missing: it is adopted or built.
+5. `missing_components` is only for what no run can make: an image the media library lacks, or a figure the request didn't give. A section is never missing: it is adopted or built. Describe each one so someone can supply it without reading the plan: what it is, the section and Strapi field it belongs in, what asked for it, and what the page shows meanwhile. The factory refuses an entry without the first three.
 
 Rules for the page as a whole:
 
@@ -113,7 +113,15 @@ Respond with ONLY valid JSON matching `LandingPlanOutput`:
       "uses": ["<catalog slugs it is built from or shows>"]
     }
   ],
-  "missing_components": [],
+  "missing_components": [
+    {
+      "name": "<kebab-case name: mood-room-photos>",
+      "purpose": "<what is missing: two more Mood room photos, 1920 and portrait crops>",
+      "placement": "<the section and Strapi field it fills: portinari-sections.ambients-carousel, slides[].image>",
+      "evidence": "<what asked for it: the request, the guide's imagery rule, an attachment>",
+      "closest_existing": "<what the page shows meanwhile, or nothing>"
+    }
+  ],
   "artifacts": ["<context_handoff_dir>/plan.md"],
   "commit_message": "<one-line git subject for committing THIS PLAN DOCUMENT>",
   "notes_for_next_agent": "<what the builder must know>"

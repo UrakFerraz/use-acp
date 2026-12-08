@@ -236,7 +236,12 @@ async function runScenario(
   let verify = 0;
   let theRun: Run | undefined;
   const currentRun = () => theRun as Run;
-  const missing = (scenario.missing ?? []).map((name) => ({ name, purpose: `the ${name}` }));
+  const missing = (scenario.missing ?? []).map((name) => ({
+    name,
+    purpose: `the ${name}`,
+    placement: "after portinari-sections.manifesto",
+    evidence: "the request",
+  }));
   const faq = { uid: FAQ, source: "new", pattern: "FAQ", spec: "items: question, answer" };
   const plans = opts.plans ?? [scenario.newSection ? sectionPlan(faq) : {}];
   const builderReplies =
@@ -341,6 +346,7 @@ describe("ds_landing conforms to its catalog plan", () => {
     );
   });
 
+  // Runs every scenario in turn: seconds of work, past vitest's 5 s default on a loaded machine
   it("every scenario runs an ordered subsequence of the plan, and together they reach all of it", async () => {
     const reached = new Set<string>();
     for (const scenario of Object.values(SCENARIOS)) {
@@ -358,7 +364,7 @@ describe("ds_landing conforms to its catalog plan", () => {
       for (const name of names) reached.add(name);
     }
     expect([...reached].sort()).toEqual([...plannedNames].sort());
-  });
+  }, 30_000);
 
   it("phase owners and kinds match the plan", async () => {
     const { recorder } = await runScenario(SCENARIOS["qa fails once"] as Scenario);
@@ -387,7 +393,7 @@ describe("ds_landing paths", () => {
     expect(names.indexOf("document_missing")).toBe(names.indexOf("spec") + 1);
     const doc = readFileSync(join(dir, MISSING_FILE), "utf8");
     expect(doc).toContain("# Missing components: dia-dos-pais");
-    expect(doc).toContain("## faq\n\n- **Purpose:** the faq");
+    expect(doc).toContain("## faq\n\n- **What it is:** the faq");
     expect((await lastCommit()).files).toContain(MISSING_FILE);
     expect(result?.note).toBe(
       `Built without 1 missing component(s): \`faq\`. Each is written up as a ds_component request in \`${MISSING_FILE}\`.`,
@@ -398,6 +404,13 @@ describe("ds_landing paths", () => {
     const { result } = await runScenario(SCENARIOS["all green"] as Scenario);
     expect(existsSync(join(dir, MISSING_FILE))).toBe(false);
     expect(result?.note).toBeUndefined();
+  });
+
+  it("sends a plan back when a missing item is only a name", async () => {
+    const { members } = await runScenario(SCENARIOS["missing components"] as Scenario, {
+      plans: [{ missing_components: [{ name: "faq" }] }, {}],
+    });
+    expect(members.ds_planner.asked[1]).toContain("has no purpose, placement, evidence");
   });
 
   it("names the missing components even when the run is not accepted", async () => {
