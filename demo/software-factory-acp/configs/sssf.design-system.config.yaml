@@ -59,6 +59,11 @@ agents:
     purpose: Plan a component or landing page from the request and its attachments, reusing the design system first.
     # plan.md goes to the run's handoff folder (always writable); the factory copies it to specs/
     writes: []
+    mcp_servers:
+      # Swiper's API, modules and demos: carousels are built with Swiper
+      - type: http
+        name: swiper
+        url: https://swiperjs.com/mcp
 
   - name: ds_builder
     coding_agent: agy
@@ -74,6 +79,11 @@ agents:
     color: "#c98500"
     purpose: Confirm the work is what was asked for and follows the design system; change nothing.
     writes: []
+    mcp_servers:
+      # Swiper's API, modules and demos: carousels are built with Swiper
+      - type: http
+        name: swiper
+        url: https://swiperjs.com/mcp
 
   - name: content_editor
     model: opus
