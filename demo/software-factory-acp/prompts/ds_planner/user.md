@@ -37,6 +37,13 @@ Plan the work in `prompt`, following `.factory/playbooks/design-system.md` and t
 
 Follow `.factory/playbooks/component.md`.
 
+First decide the `verdict`. A wrong component built confidently costs more than a question.
+
+- `build`: the request asks for a component, and you know which one.
+- `unclear`: the request names no component, or isn't asking for one at all (a rule, a preference, a question). Never pick one yourself. Set `question` to the one thing the requester must say, write your reasoning to `<context_handoff_dir>/plan.md`, and leave `component` and `strapi_uids` empty.
+
+For a `build`:
+
 - `mode` is `adopt` when the component already exists in the codebase and only needs what the playbook lists for adoption (doc, demo, Strapi component, registry entry). Otherwise `create`.
 - `kind` is `section` when a page's dynamic zone should hold it, else `primitive`.
 - `reuse` lists every existing component you considered, `used: true` for the ones the new component is built from.
@@ -48,6 +55,8 @@ Respond with ONLY valid JSON matching `ComponentPlanOutput`:
 {
   "status": "success",
   "summary": "<one sentence describing the plan>",
+  "verdict": "build",
+  "question": "",
   "mode": "create",
   "component": "<kebab-case slug>",
   "kind": "section",

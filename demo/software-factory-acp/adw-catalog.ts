@@ -276,6 +276,7 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       code("preflight", QUALITY_OWNER),
       code("brief", QUALITY_OWNER),
       agent("plan", "ds_planner"),
+      code("verdict", QUALITY_OWNER),
       code("spec", QUALITY_OWNER),
       agent("build", "ds_builder"),
       ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),

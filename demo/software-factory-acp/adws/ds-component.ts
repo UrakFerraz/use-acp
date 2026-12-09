@@ -1,4 +1,6 @@
-import { DS_MAX_QA, DS_MAX_REVIEWS, MAX_FIX_LOOPS } from "../adw-catalog.ts";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { DS_MAX_QA, DS_MAX_REVIEWS, MAX_FIX_LOOPS, QUALITY_OWNER } from "../adw-catalog.ts";
 import {
   type Build,
   BuildOutput,
@@ -110,6 +112,27 @@ export async function settle(
   if (regenerated.length === 0) return;
   env.run.recordTouched(regenerated);
   ph.log({ regenerated: regenerated.join(", ") });
+}
+
+/**
+ * Stops the run when the planner's verdict is `unclear`, before anything is built. Spec copies
+ * the planner made go too: nothing of work that won't exist stays. `what` finishes the sentence
+ * "The request doesn't say which ...".
+ */
+export function stopIfUnclear(
+  env: AdwEnv,
+  ph: PhaseHandle,
+  plan: { verdict: string; question: string; artifacts: string[] },
+  what: string,
+): void {
+  if (plan.verdict !== "unclear") return;
+  for (const artifact of plan.artifacts) {
+    if (artifact.startsWith("specs/")) rmSync(join(env.run.workspace, artifact), { force: true });
+  }
+  ph.log({ verdict: "unclear", question: plan.question });
+  throw new BlockedError(
+    `The request doesn't say which ${what} to build, so nothing was built. ${plan.question} Answer it in a new request.`,
+  );
 }
 
 /** The steps a design-system ADW repeats: checks, builder fixes, reviews. */
@@ -381,6 +404,19 @@ export const dsComponent: AdwFn = async (env, input) => {
         vars: { ...WORKFLOW, brief_path: brief },
         gates: [artifactsExist, filesNonEmpty, componentTarget, reuseConsidered],
       }),
+  );
+  await run.phase(
+    {
+      name: "verdict",
+      kind: "code",
+      owner: QUALITY_OWNER,
+      description: "Build the component, or stop for an answer",
+    },
+    async (ph) => {
+      stopIfUnclear(env, ph, plan, "component");
+      ph.log({ verdict: "build", component: plan.component, mode: plan.mode, kind: plan.kind });
+      ph.phase.summary = `build ${plan.mode} ${plan.component} (${plan.kind})`;
+    },
   );
   await copySpec(env, plan.component);
   const documented = componentDocumented(plan.component);

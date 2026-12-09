@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DS_MAX_QA, QUALITY_OWNER } from "../adw-catalog.ts";
 import {
@@ -42,6 +42,7 @@ import {
   preflight,
   settle,
   siteOf,
+  stopIfUnclear,
   tagged,
 } from "./ds-component.ts";
 import { request } from "./helpers.ts";
@@ -148,15 +149,7 @@ function decide(env: AdwEnv, plan: LandingPlan): Promise<void> {
       description: "Build the page, or stop for an answer",
     },
     async (ph) => {
-      if (plan.verdict === "unclear") {
-        for (const artifact of plan.artifacts) {
-          if (artifact.startsWith("specs/")) rmSync(join(run.workspace, artifact), { force: true });
-        }
-        ph.log({ verdict: "unclear", question: plan.question });
-        throw new BlockedError(
-          `The request doesn't say which page to build, so nothing was built. ${plan.question} Answer it in a new request.`,
-        );
-      }
+      stopIfUnclear(env, ph, plan, "page");
       const adopt = plan.sections.filter((s) => s.source === "adopt").length;
       const fresh = plan.sections.filter((s) => s.source === "new").length;
       ph.log({
