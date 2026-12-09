@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  checklistItems,
   DesignGuideError,
   guideChecklist,
   guideSection,
@@ -85,6 +86,31 @@ describe("loadDesignGuide", () => {
     expect(section).toMatch(/^\n\n## Design guide \(`DESIGN\/DESIGN\.md`\)\n/);
     expect(section).toContain("carousel: swiper-carousel");
     expect(section).toContain("# Test design guide");
+  });
+});
+
+describe("component_checklist", () => {
+  const guide = (frontmatter: string) =>
+    `---\n${frontmatter}\n---\n# G\n\n## Design QA checklist\n\n1. One.\n2. Two.\n3. Three.\n4. Four.\n`;
+  const load = (frontmatter: string) => {
+    write(guide(frontmatter));
+    return loadDesignGuide(ROSTER, dir);
+  };
+
+  it("names the checklist items a single component is held to", () => {
+    expect(parseGuideRules(guide("component_checklist: [2, 4]")).component_checklist).toEqual([
+      2, 4,
+    ]);
+    expect(parseGuideRules(guide("carousel: x")).component_checklist).toBeUndefined();
+    expect(() => parseGuideRules(guide("component_checklist: [0]"))).toThrow(DesignGuideError);
+  });
+
+  it("a landing is held to every item, a component to the subset when the guide has one", () => {
+    const withSubset = load("component_checklist: [2, 4, 9]");
+    expect(checklistItems(withSubset, "landing")).toEqual([1, 2, 3, 4]);
+    expect(checklistItems(withSubset, "component")).toEqual([2, 4]);
+    expect(checklistItems(load("carousel: x"), "component")).toEqual([1, 2, 3, 4]);
+    expect(checklistItems(undefined, "component")).toEqual([]);
   });
 });
 

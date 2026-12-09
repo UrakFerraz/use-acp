@@ -151,6 +151,7 @@ async function runScenario(
     builderReplies?: ReturnType<typeof builder>[];
     committer?: MemberLike & { asked: string[] };
     memory?: MemoryReader;
+    qaReplies?: ReturnType<typeof builder>[];
   } = {},
 ) {
   let review = 0;
@@ -172,19 +173,22 @@ async function runScenario(
             : { status: "success", approved: false, blocking: ["the doc has no Strapi section"] },
         ),
     ]),
-    ds_qa: scriptedMember("ds_qa", [
-      () =>
-        envelopeText(
-          pick(scenario.qa, qaIndex++)
-            ? { status: "success", passed: true, checked_urls: ["http://site.test/x"] }
-            : {
-                status: "success",
-                passed: false,
-                checked_urls: ["http://site.test/x"],
-                problems: [{ where: "375px", problem: "the quote overflows the viewport" }],
-              },
-        ),
-    ]),
+    ds_qa: scriptedMember(
+      "ds_qa",
+      opts.qaReplies ?? [
+        () =>
+          envelopeText(
+            pick(scenario.qa, qaIndex++)
+              ? { status: "success", passed: true, checked_urls: ["http://site.test/x"] }
+              : {
+                  status: "success",
+                  passed: false,
+                  checked_urls: ["http://site.test/x"],
+                  problems: [{ where: "375px", problem: "the quote overflows the viewport" }],
+                },
+          ),
+      ],
+    ),
     committer:
       opts.committer ??
       scriptedMember("committer", [
@@ -505,6 +509,68 @@ describe("ds_component paths", () => {
     expect(ask).toContain("it is also the design guide's reference page");
     expect(ask.match(/http:\/\/site\.test\/lancamentos /g)).toHaveLength(1);
     expect(ask).not.toContain("/mater");
+  });
+
+  describe("with a guide that has a checklist", () => {
+    const GUIDE = `---\nlanding:\n  opens_with: hero\ncarousel: swiper-carousel\nreference_routes: [/lancamentos]\ncomponent_checklist: [2, 3]\n---\n# Guide\n\n## Design QA checklist\n\n1. A page opens with a hero.\n2. Square corners.\n3. Tokens only.\n`;
+    const qaReport =
+      (design_checks: unknown[], passed = true) =>
+      () =>
+        envelopeText({
+          status: "success",
+          passed,
+          checked_urls: ["http://site.test/x"],
+          design_checks,
+        });
+
+    beforeEach(() => put(TEST_DESIGN_GUIDE.path, GUIDE));
+
+    it("QA is told which items apply to a component, and not the page-level ones", async () => {
+      const { members, result } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        qaReplies: [
+          qaReport([
+            { item: 2, passed: true, note: "square" },
+            { item: 3, passed: true, note: "tokens" },
+          ]),
+        ],
+      });
+      expect(members.ds_qa.asked[0]).toMatch(/checklist_items\s+2, 3/);
+      expect(result?.accepted).toBe(true);
+    });
+
+    it("a report that skips one of its items goes back to QA", async () => {
+      const { members, result } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        qaReplies: [
+          qaReport([{ item: 2, passed: true }]),
+          qaReport([
+            { item: 2, passed: true },
+            { item: 3, passed: true },
+          ]),
+        ],
+      });
+      expect(members.ds_qa.asked).toHaveLength(2);
+      expect(members.ds_qa.asked[1]).toContain("lacks item(s) 3");
+      expect(result?.accepted).toBe(true);
+    });
+
+    it("a pass over a failed item goes back to QA", async () => {
+      const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+        qaReplies: [
+          qaReport([
+            { item: 2, passed: false, note: "rounded corners" },
+            { item: 3, passed: true },
+          ]),
+          qaReport(
+            [
+              { item: 2, passed: false, note: "rounded corners" },
+              { item: 3, passed: true },
+            ],
+            false,
+          ),
+        ],
+      });
+      expect(members.ds_qa.asked[1]).toContain("#2");
+    });
   });
 
   it("commits nothing when QA never passes", async () => {

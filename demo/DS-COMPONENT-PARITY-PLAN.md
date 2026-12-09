@@ -16,7 +16,7 @@ One commit per stage, test-first, stopping at each checkpoint. Each checkpoint: 
 | 3 | Carousel rule for components | done (556 tests pass) |
 | 4 | Sections wired like a landing's | done (559 tests pass) |
 | 5 | QA routes | done (561 tests pass) |
-| 6 | QA design checklist (guide-declared subset) | |
+| 6 | QA design checklist (guide-declared subset) | done (567 tests pass) |
 | 7 | Prompts and stale text | |
 | 8 | Live run against launchpad (needs OK) | |
 

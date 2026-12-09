@@ -21,6 +21,7 @@ import type { SssfConfig } from "./config.ts";
  *   min_sections: 5
  * carousel: swiper-carousel   # the catalog slug every carousel uses
  * reference_routes: [/lancamentos]   # pages QA holds a new page up against
+ * component_checklist: [4, 5, 6]     # the QA checklist items that apply to one component
  * ---
  * # <Project> design guide
  * ...
@@ -36,6 +37,11 @@ export const DesignGuideRules = z.object({
     .prefault({}),
   carousel: z.string().min(1).optional(),
   reference_routes: z.array(z.string().startsWith("/")).default([]),
+  /**
+   * The numbers of the QA checklist items a single component is held to; the rest are about
+   * whole pages. Absent: every item.
+   */
+  component_checklist: z.array(z.number().int().positive()).optional(),
 });
 export type DesignGuideRules = z.infer<typeof DesignGuideRules>;
 
@@ -128,4 +134,15 @@ export function guideChecklist(text: string): string[] {
 /** What the brief carries after the workspace's own: the whole guide, under one heading. */
 export function guideSection(guide: DesignGuide): string {
   return `\n\n## Design guide (\`${guide.path}\`)\n\nThe project's own design guide, the source of truth for how its pages look. Follow it.\n\n${guide.text.trim()}\n`;
+}
+
+/**
+ * The checklist item numbers QA reports for a workflow: every item for a landing; for a
+ * component, the guide's `component_checklist` (or every item when it names none).
+ */
+export function checklistItems(guide: DesignGuide | undefined, workflow: string): number[] {
+  const all = (guide?.checklist ?? []).map((_, i) => i + 1);
+  const subset = guide?.rules.component_checklist;
+  if (workflow !== "component" || !subset) return all;
+  return all.filter((n) => subset.includes(n));
 }

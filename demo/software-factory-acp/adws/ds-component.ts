@@ -11,7 +11,12 @@ import {
   type Review,
   ReviewOutput,
 } from "../data-types.ts";
-import { DesignGuideError, DesignGuideRules, loadDesignGuide } from "../design-guide.ts";
+import {
+  checklistItems,
+  DesignGuideError,
+  DesignGuideRules,
+  loadDesignGuide,
+} from "../design-guide.ts";
 import {
   carouselRule,
   catalogItems,
@@ -19,6 +24,7 @@ import {
   componentDocumented,
   componentTarget,
   consoleClean,
+  designChecklist,
   qaConsistent,
   reuseConsidered,
   sectionsWired,
@@ -413,7 +419,9 @@ export const dsComponent: AdwFn = async (env, input) => {
   const alreadyDirty = await preflight(env, site, { strapi: false });
   const brief = await writeBrief(env, input, WORKFLOW.workflow);
   // preflight has checked it; a roster without a guide sets no rules
-  const rules = loadDesignGuide(run.cfg, run.workspace)?.rules ?? DesignGuideRules.parse({});
+  const guide = loadDesignGuide(run.cfg, run.workspace);
+  const rules = guide?.rules ?? DesignGuideRules.parse({});
+  const items = checklistItems(guide, WORKFLOW.workflow);
 
   const plan = await run.phase(
     {
@@ -527,8 +535,12 @@ export const dsComponent: AdwFn = async (env, input) => {
                 output: QaOutput,
                 prompt: input.prompt,
                 previous: checked,
-                vars: { ...WORKFLOW, urls },
-                gates: [qaConsistent, consoleClean({ since: Date.now() })],
+                vars: { ...WORKFLOW, urls, checklist_items: items.join(", ") || "(none)" },
+                gates: [
+                  qaConsistent,
+                  designChecklist(guide?.checklist ?? [], items),
+                  consoleClean({ since: Date.now() }),
+                ],
               }),
           );
           if (qa.passed || i === DS_MAX_QA) break;

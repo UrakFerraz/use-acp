@@ -804,6 +804,25 @@ describe("designChecklist", () => {
     expect((await designChecklist([]).run(qa(true, []), ctx())).passed).toBe(true);
   });
 
+  it("holds the work only to the items it was given", async () => {
+    const report = await designChecklist(checklist, [2]).run(
+      qa(true, [{ item: 2, passed: true }]),
+      ctx(),
+    );
+    expect(report.violations).toEqual([]);
+    // an item outside the subset that fails is not a failure of this work
+    const outside = await designChecklist(checklist, [2]).run(
+      qa(true, [
+        { item: 1, passed: false },
+        { item: 2, passed: true },
+      ]),
+      ctx(),
+    );
+    expect(outside.violations).toEqual([]);
+    const skipped = await designChecklist(checklist, [2]).run(qa(true, []), ctx());
+    expect(skipped.violations).toEqual([expect.stringContaining("lacks item(s) 2")]);
+  });
+
   it("refuses a report that skips an item", async () => {
     const report = await designChecklist(checklist).run(
       qa(true, [{ item: 1, passed: true }]),
