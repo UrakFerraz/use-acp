@@ -14,7 +14,7 @@ One commit per stage, test-first, stopping at each checkpoint. Each checkpoint: 
 | 1 | Plan schema + `componentTarget` | done (550 tests pass) |
 | 2 | `verdict` phase | done (552 tests pass) |
 | 3 | Carousel rule for components | done (556 tests pass) |
-| 4 | Sections wired like a landing's | |
+| 4 | Sections wired like a landing's | done (559 tests pass) |
 | 5 | QA routes | |
 | 6 | QA design checklist (guide-declared subset) | |
 | 7 | Prompts and stale text | |
