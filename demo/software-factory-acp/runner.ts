@@ -12,6 +12,7 @@ import { commitPaths, type Git } from "./git.ts";
 import { type ToolCallSpan, ToolCallTracker } from "./member-events.ts";
 import type { MemberPool } from "./member-pool.ts";
 import type { FactoryObservability } from "./observability.ts";
+import { matches } from "./permissions.ts";
 import type { QualityContext } from "./quality.ts";
 import type { FactoryTracer } from "./tracer.ts";
 
@@ -456,8 +457,13 @@ export class Run {
     return [...this.#touched].sort();
   }
 
+  /** Whether `path` is where a tool writes its own output: never an agent's work */
+  isToolOutput(path: string): boolean {
+    return this.cfg.defaults.tool_output.some((pattern) => matches(path, pattern));
+  }
+
   recordTouched(paths: string[]): void {
-    for (const path of paths) this.#touched.add(path);
+    for (const path of paths) if (!this.isToolOutput(path)) this.#touched.add(path);
   }
 
   /**

@@ -49,6 +49,12 @@ const DefaultsSchema = z.object({
   protected_files: pathList.default(DEFAULT_PROTECTED_FILES),
   /** Runtime home: {data_dir}/sessions/{adw_id}/{agent}/ -- always writable by every agent */
   data_dir: z.string().default(".factory"),
+  /**
+   * Directories tools write on their own (a browser's console logs and page snapshots, which the
+   * Playwright MCP puts in `.playwright-mcp/` unless told otherwise): every agent may write them,
+   * and the factory neither records nor commits what lands there.
+   */
+  tool_output: pathList.default([".playwright-mcp/", ".playwright-cli/"]),
 });
 
 const stringMap = z.record(z.string(), z.string());

@@ -248,7 +248,10 @@ export async function executeAgentCall<S extends z.ZodObject>(
     git: run.git,
     workspace: run.workspace,
     protectedFiles: run.cfg.defaults.protected_files,
-    alwaysWritable: [`${run.cfg.defaults.data_dir.replace(/\/+$/, "")}/`],
+    alwaysWritable: [
+      `${run.cfg.defaults.data_dir.replace(/\/+$/, "")}/`,
+      ...run.cfg.defaults.tool_output,
+    ],
   };
   const before = await snapshot(run.git, run.workspace);
 
@@ -306,7 +309,9 @@ export async function executeAgentCall<S extends z.ZodObject>(
     // is rolled back even when its phase is already failing. A breach replaces the error in flight,
     // since an unauthorized write can never be retried away.
     try {
-      const touched = await enforce(enforceCtx, agent, before);
+      const touched = (await enforce(enforceCtx, agent, before)).filter(
+        (path) => !run.isToolOutput(path),
+      );
       run.recordTouched(touched);
       if (touched.length > 0) {
         run.tracer.event({
