@@ -250,6 +250,25 @@ interface PlannedSection {
 const plannedSections = (envelope: Record<string, unknown>): PlannedSection[] =>
   Array.isArray(envelope.sections) ? (envelope.sections as PlannedSection[]) : [];
 
+/**
+ * A component plan as the one section the carousel rule reads: its text, and what it is built
+ * from (`reuse` entries it used). A primitive has no section uid, so its slug stands for it.
+ */
+export function componentAsSection(envelope: Record<string, unknown>): PlannedSection[] {
+  const slug = String(envelope.component ?? "");
+  if (!slug) return [];
+  const reuse = Array.isArray(envelope.reuse) ? (envelope.reuse as Record<string, unknown>[]) : [];
+  return [
+    {
+      uid: envelope.kind === "section" ? `portinari-sections.${slug}` : slug,
+      purpose: String(envelope.summary ?? ""),
+      spec: String(envelope.spec ?? ""),
+      art_direction: String(envelope.art_direction ?? ""),
+      uses: reuse.filter((r) => r.used === true).map((r) => String(r.component ?? "")),
+    },
+  ];
+}
+
 const builds = (envelope: Record<string, unknown>) =>
   String(envelope.verdict ?? "build") === "build";
 
@@ -447,7 +466,10 @@ const LEGACY_CAROUSEL = "carousel";
  * Every carousel a landing plans is the one its design guide names: a section that talks of a
  * carousel, slider or slideshow lists it in `uses`, and none uses the older one instead.
  */
-export function carouselRule(rules: DesignGuideRules): Gate {
+export function carouselRule(
+  rules: DesignGuideRules,
+  sectionsOf: (envelope: Record<string, unknown>) => PlannedSection[] = plannedSections,
+): Gate {
   return {
     name: "carousel_rule",
     run(envelope) {
@@ -460,7 +482,10 @@ export function carouselRule(rules: DesignGuideRules): Gate {
           carousel ? "no page is built" : "the guide names no carousel",
         );
       }
-      for (const section of plannedSections(envelope)) {
+      for (const section of sectionsOf(envelope)) {
+        // The carousels themselves are what the rule points at: they can't use themselves
+        const name = (section.uid ?? "").replace(/^portinari-sections\./, "");
+        if (name === carousel || name === LEGACY_CAROUSEL) continue;
         const uses = section.uses ?? [];
         const text = [section.purpose, section.content, section.spec, section.art_direction].join(
           " ",

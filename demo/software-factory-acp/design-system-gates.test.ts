@@ -8,6 +8,7 @@ import {
   CATALOG_DEMOS,
   carouselRule,
   catalogItems,
+  componentAsSection,
   componentDocumented,
   componentTarget,
   consoleClean,
@@ -691,6 +692,53 @@ describe("carouselRule", () => {
       ctx(),
     );
     expect(report.violations[0]).toContain("instead of carousel");
+  });
+
+  describe("on a component plan", () => {
+    const component = (extra: Record<string, unknown> = {}) => ({
+      verdict: "build",
+      kind: "section",
+      component: "ambients",
+      summary: "a section",
+      reuse: [],
+      ...extra,
+    });
+    const run = (envelope: Record<string, unknown>) =>
+      carouselRule(rules, componentAsSection).run(envelope, ctx());
+
+    it("a component with a carousel must be built on the guide's", async () => {
+      const bad = await run(component({ spec: "a carousel of rooms" }));
+      expect(bad.violations[0]).toContain("the design guide's carousel is swiper-carousel");
+      const ok = await run(
+        component({
+          spec: "a carousel of rooms",
+          reuse: [{ component: "swiper-carousel", used: true }],
+        }),
+      );
+      expect(ok.violations).toEqual([]);
+    });
+
+    it("a swiper-carousel being built, or the older carousel being adopted, is not held to it", async () => {
+      expect(
+        (await run(component({ component: "swiper-carousel", spec: "a swiper carousel" }))).passed,
+      ).toBe(true);
+      expect(
+        (
+          await run(
+            component({
+              kind: "primitive",
+              component: "carousel",
+              spec: "the scroll-snap carousel",
+            }),
+          )
+        ).passed,
+      ).toBe(true);
+    });
+
+    it("a component without a carousel passes, and so does an unclear plan", async () => {
+      expect((await run(component({ spec: "three pillars" }))).passed).toBe(true);
+      expect((await run({ verdict: "unclear", component: "" })).passed).toBe(true);
+    });
   });
 
   it("a guide that names no carousel sets no rule", async () => {

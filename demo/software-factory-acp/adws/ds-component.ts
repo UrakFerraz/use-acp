@@ -11,8 +11,10 @@ import {
   type Review,
   ReviewOutput,
 } from "../data-types.ts";
-import { DesignGuideError, loadDesignGuide } from "../design-guide.ts";
+import { DesignGuideError, DesignGuideRules, loadDesignGuide } from "../design-guide.ts";
 import {
+  carouselRule,
+  componentAsSection,
   componentDocumented,
   componentTarget,
   consoleClean,
@@ -388,6 +390,8 @@ export const dsComponent: AdwFn = async (env, input) => {
   await request(env, input, { attachments: run.attachments.length });
   const alreadyDirty = await preflight(env, site, { strapi: false });
   const brief = await writeBrief(env, input, WORKFLOW.workflow);
+  // preflight has checked it; a roster without a guide sets no rules
+  const rules = loadDesignGuide(run.cfg, run.workspace)?.rules ?? DesignGuideRules.parse({});
 
   const plan = await run.phase(
     {
@@ -402,7 +406,13 @@ export const dsComponent: AdwFn = async (env, input) => {
         output: ComponentPlanOutput,
         prompt: input.prompt,
         vars: { ...WORKFLOW, brief_path: brief },
-        gates: [artifactsExist, filesNonEmpty, componentTarget, reuseConsidered],
+        gates: [
+          artifactsExist,
+          filesNonEmpty,
+          componentTarget,
+          reuseConsidered,
+          carouselRule(rules, componentAsSection),
+        ],
       }),
   );
   await run.phase(
