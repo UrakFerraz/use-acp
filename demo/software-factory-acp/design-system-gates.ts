@@ -784,7 +784,7 @@ interface DesignCheck {
  * pass a page that fails one. A failed item is a blocking problem like any other, so the fix
  * round takes it. A guide without a checklist sets no check.
  */
-export function designChecklist(checklist: string[]): Gate {
+export function designChecklist(checklist: string[], items?: number[]): Gate {
   return {
     name: "design_checklist",
     run(envelope) {
@@ -794,18 +794,20 @@ export function designChecklist(checklist: string[]): Gate {
         ? (envelope.design_checks as DesignCheck[])
         : [];
       const byItem = new Map(checks.map((c) => [c.item, c]));
-      const unreported = checklist
+      // Every item, unless the workflow holds its work to a subset of them
+      const required = checklist
         .map((_, i) => i + 1)
-        .filter((n) => byItem.get(n)?.passed === undefined);
+        .filter((n) => items === undefined || items.includes(n));
+      const unreported = required.filter((n) => byItem.get(n)?.passed === undefined);
       report.check(
         "reported",
         unreported.length === 0,
         unreported.length === 0
-          ? `all ${checklist.length} items`
-          : `design_checks lacks item(s) ${unreported.join(", ")} of the design guide's checklist: report every item by its number, passed or not`,
+          ? `all ${required.length} items`
+          : `design_checks lacks item(s) ${unreported.join(", ")} of the design guide's checklist: report every item you were given by its number, passed or not`,
       );
-      const failed = checklist
-        .map((text, i) => ({ n: i + 1, text, check: byItem.get(i + 1) }))
+      const failed = required
+        .map((n) => ({ n, text: checklist[n - 1] ?? "", check: byItem.get(n) }))
         .filter(({ check }) => check?.passed === false);
       if (envelope.passed === true) {
         report.check(
@@ -813,7 +815,7 @@ export function designChecklist(checklist: string[]): Gate {
           failed.length === 0,
           failed.length === 0
             ? "every item passes"
-            : `passed=true while the page fails ${failed
+            : `passed=true while the work fails ${failed
                 .map(
                   ({ n, text, check }) =>
                     `#${n} (${text.slice(0, 80)}${check?.note ? `: ${check.note}` : ""})`,

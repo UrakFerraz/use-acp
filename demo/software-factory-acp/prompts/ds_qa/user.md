@@ -26,6 +26,10 @@
 
 {{urls}}
 
+### checklist_items
+
+{{checklist_items}}
+
 ## Task
 
 Open each URL in `urls` with the `playwright` MCP server and check it as your instructions say. Then emit the Report JSON.
@@ -48,4 +52,4 @@ Respond with ONLY valid JSON matching `QaOutput`:
 }
 ```
 
-`passed` is true only when no problem is `blocking`. `design_checks` has one entry per item of the design guide's QA checklist for a `landing`, and is empty for a `component`. `status` is `success` when the check itself ran.
+`passed` is true only when no problem is `blocking`. `design_checks` has one entry per item of the design guide's QA checklist listed in `checklist_items` (empty when the guide has no checklist). `status` is `success` when the check itself ran.

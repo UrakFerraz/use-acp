@@ -11,7 +11,7 @@ import {
   type Qa,
   QaOutput,
 } from "../data-types.ts";
-import { DesignGuideRules, loadDesignGuide } from "../design-guide.ts";
+import { checklistItems, DesignGuideRules, loadDesignGuide } from "../design-guide.ts";
 import {
   carouselRule,
   consoleClean,
@@ -363,7 +363,11 @@ export const dsLanding: AdwFn = async (env, input) => {
                 output: QaOutput,
                 prompt: input.prompt,
                 previous: draft,
-                vars: { ...LANDING, urls },
+                vars: {
+                  ...LANDING,
+                  urls,
+                  checklist_items: checklistItems(guide, LANDING.workflow).join(", ") || "(none)",
+                },
                 gates: [
                   qaConsistent,
                   designChecklist(guide?.checklist ?? []),
