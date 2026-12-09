@@ -14,6 +14,7 @@ import {
 import { DesignGuideError, DesignGuideRules, loadDesignGuide } from "../design-guide.ts";
 import {
   carouselRule,
+  catalogItems,
   componentAsSection,
   componentDocumented,
   componentTarget,
@@ -136,6 +137,26 @@ export function stopIfUnclear(
   throw new BlockedError(
     `The request doesn't say which ${what} to build, so nothing was built. ${plan.question} Answer it in a new request.`,
   );
+}
+
+/**
+ * The routes whose page-only sections a run adopts (`app/(portinari)/lancamentos/_sections/…` →
+ * `lancamentos`): adoption rewires those pages, so QA opens them too. Read before the builder
+ * runs: adoption takes the page-only entries out of the catalog.
+ */
+export function adoptedFromRoutes(
+  sections: { source?: string; adopt_from?: string }[],
+  workspace: string,
+): string[] {
+  const items = new Map(catalogItems(workspace).map((item) => [item.slug, item]));
+  const routes = new Set<string>();
+  for (const section of sections) {
+    if (section.source !== "adopt") continue;
+    const file = items.get(section.adopt_from ?? "")?.file ?? "";
+    const route = /^app\/\(portinari\)\/([^/]+)\/_sections\//.exec(file)?.[1];
+    if (route) routes.add(route);
+  }
+  return [...routes];
 }
 
 /** The steps a design-system ADW repeats: checks, builder fixes, reviews. */
@@ -445,7 +466,27 @@ export const dsComponent: AdwFn = async (env, input) => {
   const builderGates = [diffMatchesClaims, documented];
 
   const steps = dsSteps(env, site, alreadyDirty, input, WORKFLOW, builderGates);
-  const urls = `- ${site.next}/design-system/${plan.component}`;
+  // Read before the builder adopts it: adoption takes the page-only entry out of the catalog
+  const adoptedRoutes = adoptedFromRoutes(
+    [{ source: plan.adopt_from ? "adopt" : "new", adopt_from: plan.adopt_from }],
+    run.workspace,
+  );
+  const urls = [
+    `- ${site.next}/design-system/${plan.component}`,
+    ...adoptedRoutes.map(
+      (route) =>
+        `- ${site.next}/${route} (this run adopted the component from this page: it must look and work exactly as before${rules.reference_routes.includes(`/${route}`) ? "; it is also the design guide's reference page: screenshot it at the same widths and hold the component up to it" : ""})`,
+    ),
+    // A section is judged against the same pattern on the guide's reference page
+    ...(plan.kind === "section"
+      ? rules.reference_routes
+          .filter((route) => !adoptedRoutes.includes(route.replace(/^\//, "")))
+          .map(
+            (route) =>
+              `- ${site.next}${route} (the design guide's reference page: screenshot it at the same widths and compare the component with the same pattern there)`,
+          )
+      : []),
+  ].join("\n");
   let build: Build;
   try {
     ({ build } = await developUntilDone(env, steps, input, WORKFLOW, {

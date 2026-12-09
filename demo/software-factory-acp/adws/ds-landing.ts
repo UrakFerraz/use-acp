@@ -14,7 +14,6 @@ import {
 import { DesignGuideRules, loadDesignGuide } from "../design-guide.ts";
 import {
   carouselRule,
-  catalogItems,
   consoleClean,
   contentFor,
   designChecklist,
@@ -36,6 +35,7 @@ import { missingComponentsPath, renderMissingComponents } from "../missing-compo
 import { copySpec, writeBrief } from "../planning.ts";
 import { RecoveryExhaustedError } from "../recovery.ts";
 import {
+  adoptedFromRoutes,
   commitWithMessage,
   developUntilDone,
   dsSteps,
@@ -176,22 +176,6 @@ export function sectionsToBuild(plan: LandingPlan): LandingPlan["sections"] {
 }
 
 /**
- * The routes whose page-only sections the plan adopts (`app/(portinari)/lancamentos/_sections/…`
- * → `lancamentos`): adoption rewires those pages, so QA opens them too.
- */
-export function adoptedFromRoutes(plan: LandingPlan, workspace: string): string[] {
-  const items = new Map(catalogItems(workspace).map((item) => [item.slug, item]));
-  const routes = new Set<string>();
-  for (const section of plan.sections) {
-    if (section.source !== "adopt") continue;
-    const file = items.get(section.adopt_from)?.file ?? "";
-    const route = /^app\/\(portinari\)\/([^/]+)\/_sections\//.exec(file)?.[1];
-    if (route) routes.add(route);
-  }
-  return [...routes];
-}
-
-/**
  * The builder adopts or builds every section the page needs and the registry lacks, as the
  * component playbook says, before it writes the page itself. One call for all of them: the
  * sections share primitives, and the checks, review and repair rounds that follow hold them and
@@ -290,7 +274,7 @@ export const dsLanding: AdwFn = async (env, input) => {
 
   const toBuild = sectionsToBuild(plan);
   // Read before the builder adopts them: adoption takes the page-only entries out of the catalog
-  const adoptedRoutes = adoptedFromRoutes(plan, run.workspace);
+  const adoptedRoutes = adoptedFromRoutes(plan.sections, run.workspace);
   if (toBuild.length > 0) await buildSections(env, input, plan, toBuild);
 
   const builderGates = [

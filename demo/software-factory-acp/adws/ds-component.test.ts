@@ -477,6 +477,36 @@ describe("ds_component paths", () => {
     expect(members.ds_qa.asked[0]).toContain("- http://site.test/design-system/quote-band");
   });
 
+  it("QA compares a section with the guide's reference page, and a primitive with nothing", async () => {
+    const section = await runScenario(SCENARIOS["all green"] as Scenario);
+    expect(section.members.ds_qa.asked[0]).toContain(
+      "- http://site.test/lancamentos (the design guide's reference page",
+    );
+    const primitive = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plannerReplies: (run) => [planner(run, { kind: "primitive", strapi_uids: [] })],
+      builderReplies: [builder({ wired: false })],
+    });
+    expect(primitive.members.ds_qa.asked[0]).not.toContain("/lancamentos");
+  });
+
+  it("QA also opens the page a component was adopted from, once, as it was before", async () => {
+    put(
+      CATALOG,
+      "export const CATALOG = [\n  {\n    slug: 'lancamentos-band',\n    file: 'app/(portinari)/lancamentos/_sections/band.tsx',\n    pageOnly: true,\n  },\n  {\n    slug: 'mater-gallery',\n    file: 'app/(portinari)/mater/_sections/gallery.tsx',\n    pageOnly: true,\n  },\n];\n",
+    );
+    const registered =
+      "export const CATALOG = [\n  {\n    slug: 'quote-band',\n    file: 'components/portinari/sections/quote-band.tsx',\n    strapi: 'portinari-sections.quote-band',\n  },\n];\n";
+    const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plannerReplies: (run) => [planner(run, { mode: "adopt", adopt_from: "lancamentos-band" })],
+      builderReplies: [builder({ catalog: registered })],
+    });
+    const ask = members.ds_qa.asked[0] ?? "";
+    expect(ask).toContain("- http://site.test/lancamentos (this run adopted the component");
+    expect(ask).toContain("it is also the design guide's reference page");
+    expect(ask.match(/http:\/\/site\.test\/lancamentos /g)).toHaveLength(1);
+    expect(ask).not.toContain("/mater");
+  });
+
   it("commits nothing when QA never passes", async () => {
     const { result, names } = await runScenario(SCENARIOS["qa always fails"] as Scenario);
     expect(result?.accepted).toBe(false);
