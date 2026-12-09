@@ -20,6 +20,7 @@ import {
   consoleClean,
   qaConsistent,
   reuseConsidered,
+  sectionsWired,
 } from "../design-system-gates.ts";
 import type { DevServers, Probe } from "../dev-servers.ts";
 import { BlockedError, RecoverableError } from "../errors.ts";
@@ -429,7 +430,18 @@ export const dsComponent: AdwFn = async (env, input) => {
     },
   );
   await copySpec(env, plan.component);
-  const documented = componentDocumented(plan.component);
+  // A section is wired like one a landing builds (registry, Strapi component, doc, demo, catalog);
+  // a primitive only has its doc and demo
+  const documented =
+    plan.kind === "section"
+      ? sectionsWired([
+          {
+            uid: `portinari-sections.${plan.component}`,
+            source: plan.mode === "adopt" ? "adopt" : "new",
+            adopt_from: plan.adopt_from,
+          },
+        ])
+      : componentDocumented(plan.component);
   const builderGates = [diffMatchesClaims, documented];
 
   const steps = dsSteps(env, site, alreadyDirty, input, WORKFLOW, builderGates);

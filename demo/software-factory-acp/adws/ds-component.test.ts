@@ -4,7 +4,12 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { adwById, remainingPlanned } from "../adw-catalog.ts";
 import { loadConfig } from "../config.ts";
-import { CATALOG_DEMOS } from "../design-system-gates.ts";
+import {
+  CATALOG,
+  CATALOG_DEMOS,
+  SECTION_REGISTRY,
+  sectionComponentPath,
+} from "../design-system-gates.ts";
 import type { DevServers } from "../dev-servers.ts";
 import { BlockedError } from "../errors.ts";
 import type { NodeGit } from "../git.ts";
@@ -112,10 +117,18 @@ function planner(run: () => Run, extra: Record<string, unknown> = {}) {
 
 let edits = 0;
 /** The builder leaves the component with its doc, demo and catalog entry. */
-function builder(opts: { documented?: boolean } = {}) {
+function builder(opts: { documented?: boolean; wired?: boolean; catalog?: string } = {}) {
   return () => {
     const base = `next/components/portinari/sections/${SLUG}`;
     put(`${base}.tsx`, `export const QuoteBand = () => null; // ${++edits}\n`);
+    if (opts.wired !== false) {
+      put(
+        SECTION_REGISTRY,
+        `export const SECTIONS = {\n  'portinari-sections.${SLUG}': { populate, render },\n};\n`,
+      );
+      put(sectionComponentPath(`portinari-sections.${SLUG}`), "{}\n");
+    }
+    if (opts.catalog) put(CATALOG, opts.catalog);
     if (opts.documented !== false) {
       put(`${base}.md`, "# QuoteBand\n");
       put(`${base}.demo.tsx`, "export default function Demo() { return null; }\n");
@@ -238,7 +251,9 @@ describe("ds_component conforms to its catalog plan", () => {
       "next/components/portinari/sections/quote-band.demo.tsx",
       "next/components/portinari/sections/quote-band.md",
       "next/components/portinari/sections/quote-band.tsx",
+      SECTION_REGISTRY,
       "specs/abc12345_quote-band.md",
+      sectionComponentPath(`portinari-sections.${SLUG}`),
     ]);
   });
 
@@ -247,6 +262,12 @@ describe("ds_component conforms to its catalog plan", () => {
     const reached = new Set<string>();
     for (const scenario of Object.values(SCENARIOS)) {
       const { names: all } = await runScenario(scenario);
+      // Every scenario starts from a workspace that doesn't have the section yet
+      for (const file of [SECTION_REGISTRY, sectionComponentPath(`portinari-sections.${SLUG}`)]) {
+        rmSync(join(dir, file), { force: true });
+      }
+      await git.run(["add", "-A", "--", "next", "strapi"]);
+      await git.run(["commit", "-q", "--allow-empty", "-m", "reset"]);
       // The first round is the plan; a repair round re-runs the loop as <phase>_retry_<n>
       const repair = all.indexOf("repair_1");
       const names = repair === -1 ? all : all.slice(0, repair + 1);
@@ -393,6 +414,41 @@ describe("ds_component paths", () => {
     expect(result?.accepted).toBe(true);
   });
 
+  it("sends a section without its registry entry and Strapi component back to the builder", async () => {
+    const { members, result } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      builderReplies: [builder({ wired: false }), builder()],
+    });
+    expect(members.ds_builder.asked).toHaveLength(2);
+    expect(members.ds_builder.asked[1]).toContain(`no entry in ${SECTION_REGISTRY}`);
+    expect(members.ds_builder.asked[1]).toContain("quote-band.json does not exist");
+    expect(result?.accepted).toBe(true);
+  });
+
+  it("sends an adopted page-only section that is still page-only back to the builder", async () => {
+    put(
+      CATALOG,
+      "export const CATALOG = [\n  {\n    slug: 'quote-page',\n    file: 'app/(portinari)/quote/_sections/band.tsx',\n    pageOnly: true,\n  },\n];\n",
+    );
+    const registered =
+      "export const CATALOG = [\n  {\n    slug: 'quote-band',\n    file: 'components/portinari/sections/quote-band.tsx',\n    strapi: 'portinari-sections.quote-band',\n  },\n];\n";
+    const { members, result } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plannerReplies: (run) => [planner(run, { mode: "adopt", adopt_from: "quote-page" })],
+      builderReplies: [builder(), builder({ catalog: registered })],
+    });
+    expect(members.ds_builder.asked).toHaveLength(2);
+    expect(members.ds_builder.asked[1]).toContain("still lists quote-page as pageOnly");
+    expect(result?.accepted).toBe(true);
+  });
+
+  it("holds a primitive only to its doc and demo", async () => {
+    const { members, result } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plannerReplies: (run) => [planner(run, { kind: "primitive", strapi_uids: [] })],
+      builderReplies: [builder({ wired: false })],
+    });
+    expect(members.ds_builder.asked).toHaveLength(1);
+    expect(result?.accepted).toBe(true);
+  });
+
   it("sends an undocumented component back to the builder in the same phase", async () => {
     const { members, names } = await runScenario(SCENARIOS["all green"] as Scenario, {
       builderReplies: [builder({ documented: false }), builder()],
@@ -512,7 +568,9 @@ describe("ds_component paths", () => {
       "next/components/portinari/sections/quote-band.demo.tsx",
       "next/components/portinari/sections/quote-band.md",
       "next/components/portinari/sections/quote-band.tsx",
+      SECTION_REGISTRY,
       "specs/abc12345_quote-band.md",
+      sectionComponentPath(`portinari-sections.${SLUG}`),
     ]);
   });
 
