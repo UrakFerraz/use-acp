@@ -349,6 +349,35 @@ describe("ds_component paths", () => {
     expect(result?.accepted).toBe(true);
   });
 
+  it("an unclear request stops before anything is built, with the planner's question", async () => {
+    const question = "Which component: a section for a page, or a primitive like a button?";
+    const { names, error, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plannerReplies: (run) => [
+        planner(run, { verdict: "unclear", question, component: "", strapi_uids: [] }),
+      ],
+    });
+    expect(error).toBeInstanceOf(BlockedError);
+    expect((error as Error).message).toContain(question);
+    expect(names.at(-1)).toBe("verdict");
+    expect(members.ds_builder.asked).toHaveLength(0);
+  });
+
+  it("an unclear verdict without a question goes back to the planner", async () => {
+    const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plannerReplies: (run) => [
+        planner(run, { verdict: "unclear", component: "", strapi_uids: [] }),
+        planner(run, {
+          verdict: "unclear",
+          question: "Which component?",
+          component: "",
+          strapi_uids: [],
+        }),
+      ],
+    });
+    expect(members.ds_planner.asked).toHaveLength(2);
+    expect(members.ds_planner.asked[1]).toContain("`question` is empty");
+  });
+
   it("sends an undocumented component back to the builder in the same phase", async () => {
     const { members, names } = await runScenario(SCENARIOS["all green"] as Scenario, {
       builderReplies: [builder({ documented: false }), builder()],
@@ -392,11 +421,12 @@ describe("ds_component paths", () => {
     expect(result?.accepted).toBe(false);
     expect(result?.reason).toContain("the checks still failed after 2 fix(es)");
     // the first round, then three repair rounds; nothing is reviewed, checked in a browser or committed
-    expect(names.slice(0, 12)).toEqual([
+    expect(names.slice(0, 13)).toEqual([
       "request",
       "preflight",
       "brief",
       "plan",
+      "verdict",
       "spec",
       "build",
       "verify_1",
