@@ -378,6 +378,21 @@ describe("ds_component paths", () => {
     expect(members.ds_planner.asked[1]).toContain("`question` is empty");
   });
 
+  it("sends a carousel not built on the guide's carousel back to the planner", async () => {
+    const { members, result } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plannerReplies: (run) => [
+        planner(run, { spec: "a carousel of quotes" }),
+        planner(run, {
+          spec: "a carousel of quotes",
+          reuse: [{ component: "swiper-carousel", used: true, reason: "the guide's carousel" }],
+        }),
+      ],
+    });
+    expect(members.ds_planner.asked).toHaveLength(2);
+    expect(members.ds_planner.asked[1]).toContain("swiper-carousel");
+    expect(result?.accepted).toBe(true);
+  });
+
   it("sends an undocumented component back to the builder in the same phase", async () => {
     const { members, names } = await runScenario(SCENARIOS["all green"] as Scenario, {
       builderReplies: [builder({ documented: false }), builder()],
