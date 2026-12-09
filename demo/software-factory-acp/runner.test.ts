@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -148,6 +148,18 @@ describe("Run.commit", () => {
     const shown = await git.run(["show", "--name-only", "--format=%s", "HEAD"]);
     expect(shown.stdout.trim().split("\n")).toEqual(["Add mine", "", "mine.ts"]);
     expect(run.touchedPaths).toEqual([]);
+  });
+
+  it("never commits what a tool wrote to its own output directory", async () => {
+    const { run } = makeRun({ dir, git, members: {} });
+    mkdirSync(join(dir, ".playwright-mcp"), { recursive: true });
+    writeFileSync(join(dir, ".playwright-mcp", "console-1.log"), "log");
+    writeFileSync(join(dir, "mine.ts"), "1");
+    run.recordTouched(["mine.ts", ".playwright-mcp/console-1.log"]);
+    expect(run.touchedPaths).toEqual(["mine.ts"]);
+    await run.commit("Add mine");
+    const shown = await git.run(["show", "--name-only", "--format=", "HEAD"]);
+    expect(shown.stdout.trim()).toBe("mine.ts");
   });
 
   it("raises when nothing was touched, like upstream's commit_all", async () => {

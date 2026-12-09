@@ -276,6 +276,25 @@ describe("executeAgentCall", () => {
     });
   });
 
+  it("lets a read-only agent's tools write their own output, and never counts it as its work", async () => {
+    const reviewer = scriptedMember("reviewer", [
+      () => {
+        mkdirSync(join(dir, ".playwright-mcp"), { recursive: true });
+        writeFileSync(join(dir, ".playwright-mcp", "console-1.log"), "[ERROR] none");
+        return ok();
+      },
+    ]);
+    const { run } = makeRun({ dir, git, members: { reviewer } });
+    await run.phase(
+      { name: "review_1", kind: "agent", owner: "reviewer", description: "Rule on the build" },
+      (ph) => ph.call({ output: GenericOutput, prompt: "p" }),
+    );
+    expect(run.touchedPaths).toEqual([]);
+    expect(readFileSync(join(dir, ".playwright-mcp", "console-1.log"), "utf8")).toBe(
+      "[ERROR] none",
+    );
+  });
+
   it("records the paths an agent legitimately touched", async () => {
     const planner = scriptedMember("planner", [
       () => {

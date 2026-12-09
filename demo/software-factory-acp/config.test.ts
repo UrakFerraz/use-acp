@@ -88,6 +88,8 @@ describe("built-in presets", () => {
     // Runs keep their scratch space; the playbooks and checks beside it stay protected
     expect(cfg.defaults.data_dir).toBe(".factory/runtime");
     expect(cfg.defaults.protected_files).toContain(".factory/");
+    // The browser's own logs are never an agent's work, and never committed
+    expect(cfg.defaults.tool_output).toContain(".playwright-mcp/");
     expect(cfg.quality?.test).toEqual(["node", ".factory/check-strapi-schemas.mjs"]);
   });
 
