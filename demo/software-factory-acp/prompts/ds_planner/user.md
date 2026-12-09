@@ -42,11 +42,16 @@ First decide the `verdict`. A wrong component built confidently costs more than 
 - `build`: the request asks for a component, and you know which one.
 - `unclear`: the request names no component, or isn't asking for one at all (a rule, a preference, a question). Never pick one yourself. Set `question` to the one thing the requester must say, write your reasoning to `<context_handoff_dir>/plan.md`, and leave `component` and `strapi_uids` empty.
 
-For a `build`:
+For a `build`, design the component from the project's design guide, `{{design_guide}}` (it is in your brief), then say how it is built:
 
-- `mode` is `adopt` when the component already exists in the codebase and only needs what the playbook lists for adoption (doc, demo, Strapi component, registry entry). Otherwise `create`.
-- `kind` is `section` when a page's dynamic zone should hold it, else `primitive`.
-- `reuse` lists every existing component you considered, `used: true` for the ones the new component is built from.
+- `pattern` is the guide's section pattern the component follows ("Feature", "Split", "Details"), and `art_direction` is its surface, layout, imagery and motion in the guide's terms. A primitive has no pattern: name the guide rule it serves instead, or leave both empty.
+- `spec` is what the builder needs without asking: props, Strapi fields (snake_case, `portinari.image` and `portinari.link` for images and links), the catalog primitives it is built from, and the layout at each breakpoint.
+- `mode` is `adopt` when the component already exists in the codebase and only needs what the playbook lists for adoption (doc, demo, Strapi component, registry entry). Otherwise `create`. Two kinds of adoption:
+  - the component is a page-only catalog entry (`pageOnly: true`, under `app/(portinari)/<route>/_sections/`): set `adopt_from` to its catalog slug, and `component` to the reusable name it will get. The page it came from must keep working;
+  - the component is in the catalog but lacks its doc, Strapi component or registry entry: leave `adopt_from` empty and `component` is its catalog slug.
+- `kind` is `section` when a page's dynamic zone should hold it, else `primitive`. A section also lists its Strapi component in `strapi_uids` (`portinari-sections.<component>`).
+- `reuse` lists every existing component you considered, `used: true` for the ones the new component is built from. Before you plan a `create`, check that no registered section already does the job: a duplicate is a finding.
+- **Carousels:** a component with a carousel uses the carousel the guide names, listed in `reuse` with `used: true`. Its options are in the Swiper MCP (`swiper`), but the component already applies the brand's settings, so a spec names only its props. Never use the older `carousel`.
 - `qa_url` is the page QA opens: `http://localhost:3000/design-system/<component>`.
 
 Respond with ONLY valid JSON matching `ComponentPlanOutput`:
@@ -60,6 +65,10 @@ Respond with ONLY valid JSON matching `ComponentPlanOutput`:
   "mode": "create",
   "component": "<kebab-case slug>",
   "kind": "section",
+  "pattern": "<the guide's pattern>",
+  "spec": "<props, Strapi fields, primitives, layout>",
+  "art_direction": "<surface, layout, image, motion>",
+  "adopt_from": "",
   "reuse": [{ "component": "<catalog slug>", "used": true, "reason": "<why>" }],
   "files": ["next/components/portinari/sections/<slug>.tsx"],
   "strapi_uids": ["portinari-sections.<slug>"],

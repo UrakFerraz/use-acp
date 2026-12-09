@@ -268,7 +268,7 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
     script: "adw_ds_component",
     name: "Design-system component",
     description:
-      "Create (or adopt) one design-system component from a prompt and its attachments: reuse first, docs and demo, its Strapi component, checks, review, a browser check, one commit.",
+      "Create (or adopt) one design-system component from a prompt and its attachments, designed from the workspace's design guide: it stops for an answer when the request is unclear, reuses first, builds the component with its docs, demo, Strapi component and registry entry, then checks, review, a browser check against the guide's checklist, one commit.",
     requiredAgents: ["ds_planner", "ds_builder", "ds_reviewer", "ds_qa", "committer"],
     roster: DESIGN_SYSTEM_ROSTER,
     plannedPhases: [
@@ -419,7 +419,7 @@ export const CONFIG_PRESETS: [ConfigPreset, ...ConfigPreset[]] = [
     id: "design-system",
     name: "Design system",
     description:
-      "For ds_component and ds_landing, from the workspace's design guide: Opus plans (medium), builds (xhigh, with the Swiper MCP), reviews and checks in a browser, a Strapi MCP editor writes drafts, agy writes commit messages.",
+      "For ds_component and ds_landing, from the workspace's design guide: Opus plans (medium), builds (high, with the Swiper MCP), reviews and checks in a browser, a Strapi MCP editor writes drafts, agy writes commit messages.",
   },
   {
     id: "agy-cheap",

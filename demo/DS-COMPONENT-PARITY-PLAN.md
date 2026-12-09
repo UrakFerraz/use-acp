@@ -17,7 +17,7 @@ One commit per stage, test-first, stopping at each checkpoint. Each checkpoint: 
 | 4 | Sections wired like a landing's | done (559 tests pass) |
 | 5 | QA routes | done (561 tests pass) |
 | 6 | QA design checklist (guide-declared subset) | done (567 tests pass) |
-| 7 | Prompts and stale text | |
+| 7 | Prompts and stale text | done (567 tests pass) |
 | 8 | Live run against launchpad (needs OK) | |
 
 ## Review findings (Opus xhigh) that shape the stages
@@ -34,3 +34,22 @@ One commit per stage, test-first, stopping at each checkpoint. Each checkpoint: 
 ## Baseline (2026-12-09)
 
 36 test files, 540 tests pass.
+
+## Results so far (stages 1–7)
+
+Phases, `ds_component` against `ds_landing` (✱ = new in this plan):
+
+| `ds_component` | `ds_landing` |
+|---|---|
+| request, preflight, brief | request, preflight, brief |
+| plan (gates: `componentTarget` ✱, `reuseConsidered`, `carouselRule` ✱) | plan (gates: target, sections, anatomy, carousel) |
+| verdict ✱ | verdict |
+| spec | spec, document_missing |
+| — | build_sections |
+| build (sections: `sectionsWired` ✱) | build |
+| verify / fix, review / revise, reverify | verify / fix, review / revise, reverify |
+| — | strapi_ready, content |
+| qa (guide checklist subset ✱; adopted-from and reference pages ✱) | qa (full checklist, reference pages) |
+| fix_qa / verify_qa / qa_2, repair, commit_message, commit | the same |
+
+Tests: 567 pass (factory, kanban worker, kanban lib).
