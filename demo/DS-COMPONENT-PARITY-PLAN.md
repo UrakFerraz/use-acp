@@ -18,7 +18,7 @@ One commit per stage, test-first, stopping at each checkpoint. Each checkpoint: 
 | 5 | QA routes | done (561 tests pass) |
 | 6 | QA design checklist (guide-declared subset) | done (567 tests pass) |
 | 7 | Prompts and stale text | done (567 tests pass) |
-| 8 | Live run against launchpad (needs OK) | |
+| 8 | Live run against launchpad (needs OK) | done (run 47af1dcf accepted) |
 
 ## Review findings (Opus xhigh) that shape the stages
 
@@ -53,3 +53,21 @@ Phases, `ds_component` against `ds_landing` (✱ = new in this plan):
 | fix_qa / verify_qa / qa_2, repair, commit_message, commit | the same |
 
 Tests: 567 pass (factory, kanban worker, kanban lib).
+
+## Stage 8: live run against launchpad (2026-12-09)
+
+Launchpad's `DESIGN/DESIGN.md` got `component_checklist: [4, 6, 7, 8, 9, 10, 11, 13]` (local commit `fa38446`). Item 5 (the hero `h1`, section ids) and 12, 14, 15 are page-level, so the list drops them: the plan's draft list had 5. The factory hub (pane `av:0.10`) was restarted on this branch; launchpad's dev servers (tmux session `launchpad`) stayed up.
+
+### Run `47af1dcf`, accepted
+
+- **Request:** "/ds_component Seção Split do design system da Portinari: uma coluna de texto … ao lado de um detalhe retrato em foto, com uma variante que inverte os lados. Siga o padrão Split do guia de design."
+- **Phases (18):** request, preflight, brief, plan, **verdict**, spec, build, verify_1, review_1, revise_1, review_2, reverify, qa_1, fix_qa, verify_qa, qa_2, commit_message, commit.
+- **Gates that passed:** the plan's `component_target`, `reuse_considered` and `carousel_rule`; the builder's `sections_wired`, on the build and on both later builder calls; QA's `design_checklist` on both rounds, reporting **all 8 items** of the subset, and `console_clean`.
+- **Result:** **23m 48s, 7.33M tokens, $5.35**, against $7.20–10.41 for the landing runs.
+- **Launchpad `e0a9d9b`:** the Split section (`split.tsx`, adapter, doc, demo), `split.json` Strapi component, registry and catalog entries, the spec, and `split` added to the four landings' dynamic zones.
+- **Checked afterwards:** `check-strapi-schemas` passes (49 components), `/design-system/split` answers 200, and QA's 1440 screenshot shows the doc and a two-row demo with the sides swapped.
+
+### Found in the run
+
+- **QA output was committed.** The commit held `.playwright-mcp/console-….log` (1482 lines) and a page snapshot: launchpad's own project `.mcp.json` has a `playwright` server without the roster's `--output-dir`, and the QA agent used it. Launchpad `ef005e9` untracks them and ignores `.playwright-mcp/`. Not fixed in the factory: the factory commits every path an agent touched. A guard that keeps tool output out of the commit is a follow-up.
+- **Not tried:** adopting an existing component (`feature`, `details`) or a page-only entry; the live run was a create.
