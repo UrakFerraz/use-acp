@@ -11,7 +11,7 @@ One commit per stage, test-first, stopping at each checkpoint. Each checkpoint: 
 | # | Stage | Status |
 |---|---|---|
 | 0 | Branch, plan doc, baseline | done (540 tests pass) |
-| 1 | Plan schema + `componentTarget` | |
+| 1 | Plan schema + `componentTarget` | done (550 tests pass) |
 | 2 | `verdict` phase | |
 | 3 | Carousel rule for components | |
 | 4 | Sections wired like a landing's | |
