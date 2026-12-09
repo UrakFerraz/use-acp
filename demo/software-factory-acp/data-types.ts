@@ -127,11 +127,32 @@ const ReuseDecision = z.object({
 export const ComponentPlanOutput = output(
   "ComponentPlanOutput",
   PlanOutput.schema.extend({
+    /**
+     * build: the component is designed and can be built · unclear: the request names no
+     * component, or isn't asking for one at all
+     */
+    verdict: z.enum(["build", "unclear"]).default("build"),
+    /** for `unclear`: the one question whose answer would make the request plannable */
+    question: z.string().default(""),
     /** create: a new component · adopt: docs/Strapi/registry for one that exists */
-    mode: z.enum(["create", "adopt"]),
-    /** kebab-case, the catalog slug and file name */
-    component: z.string().min(1),
-    kind: z.enum(["section", "primitive"]),
+    mode: z.enum(["create", "adopt"]).default("create"),
+    /** kebab-case, the catalog slug and file name; empty only for an `unclear` plan */
+    component: z
+      .string()
+      .regex(/^([a-z0-9]+(?:-[a-z0-9]+)*)?$/, "component is kebab-case")
+      .default(""),
+    kind: z.enum(["section", "primitive"]).default("section"),
+    /** the design guide's pattern the component follows ("Feature", "Split") */
+    pattern: z.string().default(""),
+    /** props, Strapi fields, the primitives it is built from, layout at each breakpoint */
+    spec: z.string().default(""),
+    /** surface, layout, imagery and motion, in the guide's terms */
+    art_direction: z.string().default(""),
+    /**
+     * For `adopt` of a page-only catalog entry (`lancamentos-hero`): its slug. Empty when the
+     * component exists but only lacks its doc, Strapi component and registry entry.
+     */
+    adopt_from: z.string().default(""),
     /** every existing component considered, used or not */
     reuse: z.array(ReuseDecision).default([]),
     /** the files the builder will create or change */

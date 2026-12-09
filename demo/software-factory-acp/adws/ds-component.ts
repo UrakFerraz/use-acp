@@ -12,6 +12,7 @@ import {
 import { DesignGuideError, loadDesignGuide } from "../design-guide.ts";
 import {
   componentDocumented,
+  componentTarget,
   consoleClean,
   qaConsistent,
   reuseConsidered,
@@ -378,7 +379,7 @@ export const dsComponent: AdwFn = async (env, input) => {
         output: ComponentPlanOutput,
         prompt: input.prompt,
         vars: { ...WORKFLOW, brief_path: brief },
-        gates: [artifactsExist, filesNonEmpty, reuseConsidered],
+        gates: [artifactsExist, filesNonEmpty, componentTarget, reuseConsidered],
       }),
   );
   await copySpec(env, plan.component);

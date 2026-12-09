@@ -102,6 +102,7 @@ function planner(run: () => Run, extra: Record<string, unknown> = {}) {
       mode: "create",
       component: SLUG,
       kind: "section",
+      strapi_uids: [`portinari-sections.${SLUG}`],
       reuse: [{ component: "cta-band", used: false, reason: "no quote layout" }],
       artifacts: [join(handoff, "plan.md")],
       ...extra,
@@ -332,6 +333,19 @@ describe("ds_component paths", () => {
     });
     expect(members.ds_planner.asked).toHaveLength(2);
     expect(members.ds_planner.asked[1]).toContain("reuse");
+    expect(result?.accepted).toBe(true);
+  });
+
+  it("sends a plan whose slug the catalog already has back to the planner", async () => {
+    put(
+      "next/components/portinari/catalog.ts",
+      `export const CATALOG = [\n  {\n    slug: '${SLUG}',\n    file: 'components/portinari/sections/${SLUG}.tsx',\n  },\n];\n`,
+    );
+    const { members, result } = await runScenario(SCENARIOS["all green"] as Scenario, {
+      plannerReplies: (run) => [planner(run), planner(run, { mode: "adopt" })],
+    });
+    expect(members.ds_planner.asked).toHaveLength(2);
+    expect(members.ds_planner.asked[1]).toContain("catalog");
     expect(result?.accepted).toBe(true);
   });
 

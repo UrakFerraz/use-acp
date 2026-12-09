@@ -79,6 +79,94 @@ export const reuseConsidered: Gate = {
   },
 };
 
+const COMPONENT_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * A component plan that builds names a component it may build: a kebab-case slug the catalog
+ * doesn't have yet (create), a page-only entry to adopt (`adopt_from`), or an existing one that
+ * only lacks its doc, Strapi component and registry entry (adopt without `adopt_from`). A
+ * section also names its own `portinari-sections.<slug>` uid. A plan that is `unclear` must say
+ * what to ask.
+ */
+export const componentTarget: Gate = {
+  name: "component_target",
+  run(envelope, ctx) {
+    const report = new GateReport();
+    if (!builds(envelope)) {
+      const question = String(envelope.question ?? "").trim();
+      return report.check(
+        "question",
+        question.length > 0,
+        question
+          ? "asks one question"
+          : "the verdict is unclear but `question` is empty: set it to the one thing the requester must say",
+      );
+    }
+    const slug = String(envelope.component ?? "");
+    const valid = COMPONENT_SLUG_RE.test(slug);
+    report.check(
+      "component",
+      valid,
+      valid ? slug : "`component` is the kebab-case catalog slug of the component to build",
+    );
+    if (!valid) return report;
+    const items = catalogItems(ctx.workspace);
+    const entry = items.find((item) => item.slug === slug);
+    const mode = String(envelope.mode ?? "create");
+    const from = String(envelope.adopt_from ?? "");
+    const uid = `portinari-sections.${slug}`;
+    const registered = new Set(registeredSections(ctx.workspace));
+    if (mode === "create" || from) {
+      report.check(
+        "slug",
+        !entry,
+        entry
+          ? `${slug} is already in ${CATALOG}: ${mode === "create" ? "mode adopt, or another name" : "name the adopted section differently"}`
+          : "free",
+      );
+      if (envelope.kind === "section") {
+        report.check(
+          "uid",
+          !registered.has(uid),
+          registered.has(uid) ? `${uid} is already registered` : "free",
+        );
+      }
+    }
+    if (mode === "adopt") {
+      if (from) {
+        const source = items.find((item) => item.slug === from);
+        const pageOnly = items.filter((item) => item.pageOnly).map((item) => item.slug);
+        report.check(
+          "adopt_from",
+          source?.pageOnly === true,
+          source?.pageOnly
+            ? `adopts next/${source.file}`
+            : `"${from}" is not a page-only entry in ${CATALOG}: adopt one that is (${pageOnly.join(", ") || "there are none"}), or leave adopt_from empty for a component that exists`,
+        );
+      } else {
+        report.check(
+          "adopt",
+          entry !== undefined && !entry.pageOnly,
+          entry && !entry.pageOnly
+            ? `adopts ${entry.file}`
+            : entry
+              ? `${slug} is page-only: set adopt_from to ${slug} and name the section it becomes`
+              : `${slug} is not in ${CATALOG}: there is nothing to adopt, use mode create`,
+        );
+      }
+    }
+    if (envelope.kind === "section") {
+      const uids = Array.isArray(envelope.strapi_uids) ? envelope.strapi_uids : [];
+      report.check(
+        "strapi_uids",
+        uids.includes(uid),
+        uids.includes(uid) ? uid : `a section lists its Strapi component in strapi_uids: ${uid}`,
+      );
+    }
+    return report;
+  },
+};
+
 /** The component the plan named ships with its doc, its demo and a catalog-demos entry. */
 export function componentDocumented(slug: string): Gate {
   return {

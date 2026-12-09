@@ -9,6 +9,7 @@ import {
   carouselRule,
   catalogItems,
   componentDocumented,
+  componentTarget,
   consoleClean,
   consoleErrors,
   contentFor,
@@ -86,6 +87,110 @@ describe("reuseConsidered", () => {
     const create = { mode: "create", reuse: [{ component: "cta-band", used: false }] };
     expect((await reuseConsidered.run(create, ctx())).passed).toBe(true);
     expect((await reuseConsidered.run({ mode: "adopt", reuse: [] }, ctx())).passed).toBe(true);
+  });
+});
+
+describe("componentTarget", () => {
+  const ref = (name: string) => ["$", "{", name, "}"].join("");
+  const CATALOG_TEXT = [
+    "const C = 'components/portinari';",
+    "const FEED = 'app/(portinari)/feed/_sections';",
+    "export const CATALOG = [",
+    "  {",
+    "    slug: 'cta-band',",
+    `    file: \`${ref("C")}/sections/cta-band.tsx\`,`,
+    "    strapi: 'portinari-sections.cta-band',",
+    "  },",
+    "  {",
+    "    slug: 'feed-hero',",
+    `    file: \`${ref("FEED")}/hero.tsx\`,`,
+    "    pageOnly: true,",
+    "  },",
+    "  {",
+    "    slug: 'feature',",
+    `    file: \`${ref("C")}/sections/feature.tsx\`,`,
+    "  },",
+    "];",
+    "",
+  ].join("\n");
+  const plan = (extra: Record<string, unknown> = {}) => ({
+    verdict: "build",
+    mode: "create",
+    component: "quote-band",
+    kind: "section",
+    strapi_uids: ["portinari-sections.quote-band"],
+    ...extra,
+  });
+  const run = (envelope: Record<string, unknown>) => componentTarget.run(envelope, ctx());
+
+  beforeEach(() => put(CATALOG, CATALOG_TEXT));
+
+  it("passes a new section whose slug and uid are free", async () => {
+    expect((await run(plan())).violations).toEqual([]);
+  });
+
+  it("refuses a create whose slug the catalog already has", async () => {
+    const report = await run(
+      plan({ component: "cta-band", strapi_uids: ["portinari-sections.cta-band"] }),
+    );
+    expect(report.violations[0]).toMatch(/already in .*catalog.*mode adopt/);
+  });
+
+  it("refuses a section whose uid the registry already maps", async () => {
+    const report = await run(
+      plan({ component: "quote", strapi_uids: ["portinari-sections.quote"] }),
+    );
+    expect(report.violations).toEqual([expect.stringContaining("already registered")]);
+  });
+
+  it("adopts a page-only entry under a free slug", async () => {
+    const report = await run(
+      plan({
+        mode: "adopt",
+        adopt_from: "feed-hero",
+        component: "hero",
+        strapi_uids: ["portinari-sections.hero"],
+      }),
+    );
+    expect(report.violations).toEqual([]);
+  });
+
+  it("refuses an adoption from an entry that is not page-only, and lists the ones that are", async () => {
+    const report = await run(
+      plan({
+        mode: "adopt",
+        adopt_from: "cta-band",
+        component: "hero",
+        strapi_uids: ["portinari-sections.hero"],
+      }),
+    );
+    expect(report.violations).toEqual([
+      expect.stringMatching(/"cta-band" is not a page-only.*feed-hero/),
+    ]);
+  });
+
+  it("adopts an existing component that is not page-only, without adopt_from", async () => {
+    const report = await run(
+      plan({ mode: "adopt", component: "feature", strapi_uids: ["portinari-sections.feature"] }),
+    );
+    expect(report.violations).toEqual([]);
+  });
+
+  it("refuses an adopt of a component the catalog doesn't have", async () => {
+    const report = await run(plan({ mode: "adopt" }));
+    expect(report.violations).toEqual([expect.stringContaining("nothing to adopt")]);
+  });
+
+  it("makes a section list its Strapi component", async () => {
+    const report = await run(plan({ strapi_uids: [] }));
+    expect(report.violations).toEqual([expect.stringContaining("portinari-sections.quote-band")]);
+    expect((await run(plan({ kind: "primitive", strapi_uids: [] }))).passed).toBe(true);
+  });
+
+  it("lets an unclear plan through when it asks a question, and not when it doesn't", async () => {
+    const unclear = { verdict: "unclear", component: "" };
+    expect((await run({ ...unclear, question: "Which component?" })).passed).toBe(true);
+    expect((await run(unclear)).violations[0]).toMatch(/question/);
   });
 });
 
