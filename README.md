@@ -331,3 +331,7 @@ one demonstrates and the trade-offs behind it.
 ## License
 
 Apache 2.0
+
+
+
+tmux new-window -d -t av -n kanban-worker -c /home/urak/dev/use-acp 'pnpm kanban:worker; exec bash'
