@@ -62,7 +62,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { currentModelName } from "@/lib/agent-config";
 import type { AgentStatus } from "@/lib/agent-status";
-import type { AgentConfig, Session } from "@/lib/agents";
+import { type AgentConfig, hubPortOf, type Session } from "@/lib/agents";
+import { DEPLOYMENT } from "@/lib/deployment";
 import { isFactoryAgent } from "@/lib/factory-selection";
 import { isTeamAgent, singleAgents } from "@/lib/team-selection";
 import { cn } from "@/lib/utils";
@@ -87,15 +88,15 @@ export interface SessionsProps {
   canReload: boolean | null;
   onNewSession: () => void;
   isCreatingSession: boolean;
-  onResume: ( sessionId: string ) => void;
+  onResume: (sessionId: string) => void;
   isResuming: boolean;
-  onDelete: ( sessionId: string ) => void;
+  onDelete: (sessionId: string) => void;
   onClearAll: () => void;
   isDeleting: boolean;
   pendingPermissionSessionId?: string | null;
 }
 
-export function AppSidebar( {
+export function AppSidebar({
   agents,
   selectedAgent,
   onAgentChange,
@@ -121,71 +122,71 @@ export function AppSidebar( {
 }: {
   agents: AgentConfig[];
   selectedAgent: AgentConfig;
-  onAgentChange: ( agentId: string ) => void;
+  onAgentChange: (agentId: string) => void;
   teamPicker: {
     teams: TeamSpec[];
     selectedTeamId: string;
-    onTeamChange: ( teamId: string ) => void;
+    onTeamChange: (teamId: string) => void;
     active: boolean;
     disabled: boolean;
   };
   factoryPicker: {
     adws: PresetItem[];
     selectedAdwId: string;
-    onAdwChange: ( adwId: string ) => void;
+    onAdwChange: (adwId: string) => void;
     configs: PresetItem[];
     selectedConfigId: string;
-    onConfigChange: ( configId: string ) => void;
+    onConfigChange: (configId: string) => void;
     active: boolean;
     disabled: boolean;
   };
   customWsUrl: string;
-  onCustomWsUrlChange: ( url: string ) => void;
+  onCustomWsUrlChange: (url: string) => void;
   wsUrl: string;
   connectionState: ConnectionState;
   onConnect: () => void;
-  onDisconnect: ( url?: string ) => void;
+  onDisconnect: (url?: string) => void;
   // View mode
   activeView: DemoView;
-  onViewChange: ( view: DemoView ) => void;
+  onViewChange: (view: DemoView) => void;
   /** Processes the Process Guardian flagged: a red count on its item */
   guardianFlagged?: number;
   // Only present while connected
   sessions: SessionsProps | null;
   /** Each agent's model and effort as the modal edits them */
-  modelConfigFor: ( agentId: string ) => AgentModelConfig;
+  modelConfigFor: (agentId: string) => AgentModelConfig;
   pendingPermissionUrls?: string[];
   allSessions?: Session[];
   cwd: string;
   /** Each agent's workspace folder, for its card */
   folderByAgent: Record<string, string>;
-  onCwdChange: ( agentId: string, cwd: string ) => void;
-  onCwdCheckingChange?: ( checking: boolean ) => void;
-} ) {
+  onCwdChange: (agentId: string, cwd: string) => void;
+  onCwdCheckingChange?: (checking: boolean) => void;
+}) {
   const { status, error } = connectionState;
-  const badge = STATUS_BADGE[ status ];
-  const connections = useAcpStore( ( s ) => s.connections );
-  const turnTimings = useAcpStore( ( s ) => s.turnTimings );
+  const badge = STATUS_BADGE[status];
+  const connections = useAcpStore((s) => s.connections);
+  const turnTimings = useAcpStore((s) => s.turnTimings);
 
-  const [ configAgentId, setConfigAgentId ] = useState<string | null>( null );
-  const configAgent = agents.find( ( agent ) => agent.id === configAgentId ) ?? null;
+  const [configAgentId, setConfigAgentId] = useState<string | null>(null);
+  const configAgent = agents.find((agent) => agent.id === configAgentId) ?? null;
 
-  const urlOf = ( agent: AgentConfig ) => ( agent.id === "custom" ? customWsUrl : agent.wsUrl );
-  const statusOf = ( agent: AgentConfig ): AgentStatus => {
-    const url = urlOf( agent );
-    const conn = connections[ url ];
-    const agentSessions = allSessions.filter( ( s ) => s.agentId === agent.id );
+  const urlOf = (agent: AgentConfig) => (agent.id === "custom" ? customWsUrl : agent.wsUrl);
+  const statusOf = (agent: AgentConfig): AgentStatus => {
+    const url = urlOf(agent);
+    const conn = connections[url];
+    const agentSessions = allSessions.filter((s) => s.agentId === agent.id);
     const hasConnectionError = conn?.state.status === "error";
-    const hasLastTurnError = agentSessions.some( ( s ) => {
-      const timings = turnTimings[ s.id as SessionId ] ?? [];
-      const last = [ ...timings ].reverse().find( ( t ) => t.endedAt !== undefined );
+    const hasLastTurnError = agentSessions.some((s) => {
+      const timings = turnTimings[s.id as SessionId] ?? [];
+      const last = [...timings].reverse().find((t) => t.endedAt !== undefined);
       return last?.error !== undefined;
-    } );
+    });
     return {
       isLive: conn?.state.status === "connected",
-      isWaiting: pendingPermissionUrls.includes( url ),
+      isWaiting: pendingPermissionUrls.includes(url),
       hasOpenTurn: agentSessions.some(
-        ( s ) => openTurnIndex( turnTimings[ s.id as SessionId ] ?? [] ) !== -1,
+        (s) => openTurnIndex(turnTimings[s.id as SessionId] ?? []) !== -1,
       ),
       hasError: hasConnectionError || hasLastTurnError,
     };
@@ -193,23 +194,23 @@ export function AppSidebar( {
 
   // The team agent and the factory agent each have their own card with their own picker(s),
   // apart from the single agents
-  const singles = singleAgents( agents );
-  const teamAgent = agents.find( isTeamAgent );
-  const factoryAgent = agents.find( isFactoryAgent );
-  const renderCard = ( agent: AgentConfig ) => {
-    const status = statusOf( agent );
+  const singles = singleAgents(agents);
+  const teamAgent = agents.find(isTeamAgent);
+  const factoryAgent = agents.find(isFactoryAgent);
+  const renderCard = (agent: AgentConfig) => {
+    const status = statusOf(agent);
     const selected = agent.id === selectedAgent.id;
     return (
       <AgentCard
-        key={ agent.id }
-        agent={ agent }
-        selected={ selected }
-        status={ status }
-        folder={ folderByAgent[ agent.id ] ?? cwd }
-        modelLabel={ currentModelName( modelConfigFor( agent.id ).options ) }
-        onSelect={ () => onAgentChange( agent.id ) }
-        onConfigure={ () => setConfigAgentId( agent.id ) }
-        onDisconnect={ status.isLive && !selected ? () => onDisconnect( urlOf( agent ) ) : undefined }
+        key={agent.id}
+        agent={agent}
+        selected={selected}
+        status={status}
+        folder={folderByAgent[agent.id] ?? cwd}
+        modelLabel={currentModelName(modelConfigFor(agent.id).options)}
+        onSelect={() => onAgentChange(agent.id)}
+        onConfigure={() => setConfigAgentId(agent.id)}
+        onDisconnect={status.isLive && !selected ? () => onDisconnect(urlOf(agent)) : undefined}
       />
     );
   };
@@ -241,7 +242,7 @@ export function AppSidebar( {
           <div className="min-w-0 flex-1 leading-tight">
             <h1 className="truncate text-sm font-semibold">Agents OS</h1>
             <p className="text-xs text-muted-foreground">
-              AI-driven development system · by{ " " }
+              AI-driven development system · by{" "}
               <a
                 href="https://github.com/UrakFerraz"
                 className="underline-offset-4 hover:text-foreground hover:underline"
@@ -261,8 +262,8 @@ export function AppSidebar( {
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={ activeView === "chat" }
-                onClick={ () => onViewChange( "chat" ) }
+                isActive={activeView === "chat"}
+                onClick={() => onViewChange("chat")}
               >
                 <MessageSquare className="size-4" />
                 <span>Chat</span>
@@ -270,8 +271,8 @@ export function AppSidebar( {
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={ activeView === "observability" }
-                onClick={ () => onViewChange( "observability" ) }
+                isActive={activeView === "observability"}
+                onClick={() => onViewChange("observability")}
               >
                 <BarChart3 className="size-4" />
                 <span>Observability</span>
@@ -279,8 +280,8 @@ export function AppSidebar( {
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={ activeView === "software-factory" }
-                onClick={ () => onViewChange( "software-factory" ) }
+                isActive={activeView === "software-factory"}
+                onClick={() => onViewChange("software-factory")}
               >
                 <Factory className="size-4" />
                 <span>Software Factory</span>
@@ -288,83 +289,85 @@ export function AppSidebar( {
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={ activeView === "kanban" }
-                onClick={ () => onViewChange( "kanban" ) }
+                isActive={activeView === "kanban"}
+                onClick={() => onViewChange("kanban")}
               >
                 <SquareKanban className="size-4" />
                 <span>Kanban</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            {DEPLOYMENT.newio && (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={activeView === "newio"}
+                  onClick={() => onViewChange("newio")}
+                >
+                  <MessagesSquare className="size-4" />
+                  <span>Newio</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={ activeView === "newio" }
-                onClick={ () => onViewChange( "newio" ) }
+                isActive={activeView === "guardian"}
+                onClick={() => onViewChange("guardian")}
               >
-                <MessagesSquare className="size-4" />
-                <span>Newio</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                isActive={ activeView === "guardian" }
-                onClick={ () => onViewChange( "guardian" ) }
-              >
-                { guardianFlagged > 0 ? (
+                {guardianFlagged > 0 ? (
                   <ShieldAlert className="size-4 text-destructive" />
                 ) : (
                   <ShieldCheck className="size-4" />
-                ) }
+                )}
                 <span>Process Guardian</span>
               </SidebarMenuButton>
-              { guardianFlagged > 0 && (
+              {guardianFlagged > 0 && (
                 <SidebarMenuBadge
                   className="bg-destructive text-white peer-hover/menu-button:text-white peer-data-[active=true]/menu-button:text-white"
-                  aria-label={ `${ guardianFlagged } flagged` }
+                  aria-label={`${guardianFlagged} flagged`}
                 >
-                  { guardianFlagged }
+                  {guardianFlagged}
                 </SidebarMenuBadge>
-              ) }
+              )}
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
 
-        <SidebarPeekList />
+        {DEPLOYMENT.newio && <SidebarPeekList />}
 
         <SidebarGroup>
           <SidebarGroupLabel>Harness</SidebarGroupLabel>
           <SidebarGroupContent className="space-y-3 px-2">
-            <div className="space-y-1.5">{ singles.map( renderCard ) }</div>
+            <div className="space-y-1.5">{singles.map(renderCard)}</div>
           </SidebarGroupContent>
         </SidebarGroup>
 
         <SidebarGroup>
           <SidebarGroupLabel>Agents Teams</SidebarGroupLabel>
           <SidebarGroupContent className="space-y-3 px-2">
-            { teamAgent && renderCard( teamAgent ) }
-            <TeamSelector { ...teamPicker } />
+            {teamAgent && renderCard(teamAgent)}
+            <TeamSelector {...teamPicker} />
           </SidebarGroupContent>
         </SidebarGroup>
 
         <SidebarGroup>
           <SidebarGroupLabel>Software Factory</SidebarGroupLabel>
           <SidebarGroupContent className="space-y-3 px-2">
-            { factoryAgent && renderCard( factoryAgent ) }
+            {factoryAgent && renderCard(factoryAgent)}
             <PresetSelector
               label="ADW"
-              items={ factoryPicker.adws }
-              selectedId={ factoryPicker.selectedAdwId }
-              onChange={ factoryPicker.onAdwChange }
-              active={ factoryPicker.active }
-              disabled={ factoryPicker.disabled }
+              items={factoryPicker.adws}
+              selectedId={factoryPicker.selectedAdwId}
+              onChange={factoryPicker.onAdwChange}
+              active={factoryPicker.active}
+              disabled={factoryPicker.disabled}
               inactiveHint="Picking an ADW switches to Software Factory."
             />
             <PresetSelector
               label="Config"
-              items={ factoryPicker.configs }
-              selectedId={ factoryPicker.selectedConfigId }
-              onChange={ factoryPicker.onConfigChange }
-              active={ factoryPicker.active }
-              disabled={ factoryPicker.disabled }
+              items={factoryPicker.configs}
+              selectedId={factoryPicker.selectedConfigId}
+              onChange={factoryPicker.onConfigChange}
+              active={factoryPicker.active}
+              disabled={factoryPicker.disabled}
               inactiveHint="Which agent plays each role once Software Factory runs."
             />
           </SidebarGroupContent>
@@ -374,68 +377,69 @@ export function AppSidebar( {
           <SidebarGroupLabel>Connection</SidebarGroupLabel>
           <SidebarGroupContent className="space-y-3 px-2">
             <div className="flex items-center justify-between gap-2">
-              <Badge variant={ badge.variant }>
+              <Badge variant={badge.variant}>
                 <span
-                  className={ cn(
+                  className={cn(
                     "size-1.5 rounded-full bg-current",
                     status === "connecting" && "animate-pulse",
-                  ) }
+                  )}
                 />
-                { badge.label }
+                {badge.label}
               </Badge>
-              { status === "connected" ? (
-                <Button size="sm" variant="outline" onClick={ () => onDisconnect() }>
+              {status === "connected" ? (
+                <Button size="sm" variant="outline" onClick={() => onDisconnect()}>
                   Disconnect
                 </Button>
               ) : (
-                <Button size="sm" onClick={ onConnect } disabled={ status === "connecting" }>
-                  { status === "connecting" && <Spinner /> }
-                  { status === "connecting"
+                <Button size="sm" onClick={onConnect} disabled={status === "connecting"}>
+                  {status === "connecting" && <Spinner />}
+                  {status === "connecting"
                     ? "Connecting"
                     : status === "error"
                       ? "Retry"
-                      : "Connect" }
+                      : "Connect"}
                 </Button>
-              ) }
+              )}
             </div>
-            { error && (
+            {error && (
               <Alert variant="destructive" className="px-3 py-2">
                 <CircleAlert />
                 <AlertTitle className="text-xs">Connection failed</AlertTitle>
-                <AlertDescription className="text-xs break-words">{ error }</AlertDescription>
+                <AlertDescription className="text-xs break-words">{error}</AlertDescription>
               </Alert>
-            ) }
+            )}
           </SidebarGroupContent>
         </SidebarGroup>
 
-        { sessions && (
+        {sessions && (
           <>
             <SidebarSeparator className="mx-0" />
-            <SessionsGroup agentName={ selectedAgent.name } { ...sessions } />
+            <SessionsGroup agentName={selectedAgent.name} {...sessions} />
           </>
-        ) }
+        )}
       </SidebarContent>
 
       <SidebarFooter className="border-t">
-        <RunCommand agent={ selectedAgent } />
+        {/* Deployed, the server runs the hubs: there is nothing to start by hand */}
+        {!DEPLOYMENT.hubBase && <RunCommand agent={selectedAgent} />}
       </SidebarFooter>
       <SidebarRail />
       <AgentConfigDialog
-        agent={ configAgent }
-        wsUrl={ configAgent ? urlOf( configAgent ) : wsUrl }
-        customWsUrl={ customWsUrl }
-        onCustomWsUrlChange={ onCustomWsUrlChange }
-        folder={ configAgent ? ( folderByAgent[ configAgent.id ] ?? cwd ) : cwd }
-        onFolderApply={ onCwdChange }
-        onFolderCheckingChange={ onCwdCheckingChange }
-        modelConfig={ modelConfigFor( configAgent?.id ?? selectedAgent.id ) }
-        onClose={ () => setConfigAgentId( null ) }
+        agent={configAgent}
+        wsUrl={configAgent ? urlOf(configAgent) : wsUrl}
+        customWsUrl={customWsUrl}
+        onCustomWsUrlChange={onCustomWsUrlChange}
+        folder={configAgent ? (folderByAgent[configAgent.id] ?? cwd) : cwd}
+        onFolderApply={onCwdChange}
+        onFolderCheckingChange={onCwdCheckingChange}
+        modelConfig={modelConfigFor(configAgent?.id ?? selectedAgent.id)}
+        onClose={() => setConfigAgentId(null)}
       />
     </Sidebar>
   );
 }
 
-function SessionsGroup( {
+function SessionsGroup({
   agentName,
   sessions,
   activeSessionId,
@@ -449,15 +453,15 @@ function SessionsGroup( {
   onClearAll,
   isDeleting,
   pendingPermissionSessionId,
-}: SessionsProps & { agentName: string } ) {
-  const [ confirmOpen, setConfirmOpen ] = useState( false );
+}: SessionsProps & { agentName: string }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const count = sessions.length;
-  const turnTimings = useAcpStore( ( s ) => s.turnTimings );
+  const turnTimings = useAcpStore((s) => s.turnTimings);
 
   return (
     <SidebarGroup className="min-h-0 flex-1">
       <SidebarGroupLabel>Sessions</SidebarGroupLabel>
-      { count > 0 ? (
+      {count > 0 ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarGroupAction className="right-10" aria-label="Session actions">
@@ -467,47 +471,47 @@ function SessionsGroup( {
           <DropdownMenuContent align="end">
             <DropdownMenuItem
               variant="destructive"
-              disabled={ isDeleting }
-              onSelect={ () => setConfirmOpen( true ) }
+              disabled={isDeleting}
+              onSelect={() => setConfirmOpen(true)}
             >
               <Trash2 />
               Clear all
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      ) : null }
+      ) : null}
       <SidebarGroupAction
-        onClick={ onNewSession }
-        disabled={ isCreatingSession }
-        aria-label={ `New session (${ agentName })` }
-        title={ `New session (${ agentName })` }
+        onClick={onNewSession}
+        disabled={isCreatingSession}
+        aria-label={`New session (${agentName})`}
+        title={`New session (${agentName})`}
       >
-        { isCreatingSession ? <Spinner /> : <Plus /> }
+        {isCreatingSession ? <Spinner /> : <Plus />}
       </SidebarGroupAction>
 
       <SidebarGroupContent>
         <SidebarMenu>
-          { count === 0 && canReload === null && (
+          {count === 0 && canReload === null && (
             <>
               <SidebarMenuSkeleton showIcon />
               <SidebarMenuSkeleton showIcon />
             </>
-          ) }
-          { count === 0 && canReload !== null && (
+          )}
+          {count === 0 && canReload !== null && (
             <SidebarMenuItem>
-              <SidebarMenuButton onClick={ onNewSession } disabled={ isCreatingSession }>
+              <SidebarMenuButton onClick={onNewSession} disabled={isCreatingSession}>
                 <Plus />
                 <span>Start a new session</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-          ) }
-          { sessions.map( ( session ) => {
+          )}
+          {sessions.map((session) => {
             const isActive = session.id === activeSessionId;
             const isWaiting = pendingPermissionSessionId === session.id;
-            const hasTurn = openTurnIndex( turnTimings[ session.id as SessionId ] ?? [] ) !== -1;
+            const hasTurn = openTurnIndex(turnTimings[session.id as SessionId] ?? []) !== -1;
             const hint = isActive
               ? null
-              : liveSessionIds.has( session.id )
+              : liveSessionIds.has(session.id)
                 ? null
                 : canReload === null
                   ? "connecting"
@@ -515,35 +519,35 @@ function SessionsGroup( {
                     ? "reload"
                     : "ended";
             return (
-              <SidebarMenuItem key={ session.id }>
+              <SidebarMenuItem key={session.id}>
                 <SidebarMenuButton
                   size="lg"
-                  isActive={ isActive }
-                  disabled={ isResuming || isDeleting || canReload === null }
-                  onClick={ () => onResume( session.id ) }
+                  isActive={isActive}
+                  disabled={isResuming || isDeleting || canReload === null}
+                  onClick={() => onResume(session.id)}
                   className="pr-8"
                 >
                   <MessageSquare />
                   <div className="grid min-w-0 flex-1 leading-tight">
                     <span className="truncate text-xs font-medium">
-                      { session.title ?? `${ session.id.slice( 0, 16 ) }…` }
+                      {session.title ?? `${session.id.slice(0, 16)}…`}
                     </span>
                     <span className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-                      { session.lastActiveAt.toLocaleTimeString() }
-                      { isActive && <span className="size-1.5 rounded-full bg-success" /> }
-                      { isWaiting ? (
+                      {session.lastActiveAt.toLocaleTimeString()}
+                      {isActive && <span className="size-1.5 rounded-full bg-success" />}
+                      {isWaiting ? (
                         <span
                           className="size-1.5 rounded-full bg-amber-500 animate-pulse"
                           title="Waiting for permission"
                         />
                       ) : hasTurn ? (
                         <Spinner className="size-2.5" />
-                      ) : null }
-                      { hint && (
+                      ) : null}
+                      {hint && (
                         <Badge variant="outline" className="px-1 py-0 text-[10px]">
-                          { hint }
+                          {hint}
                         </Badge>
-                      ) }
+                      )}
                     </span>
                   </div>
                 </SidebarMenuButton>
@@ -551,26 +555,26 @@ function SessionsGroup( {
                   showOnHover
                   aria-label="Delete session"
                   title="Delete session"
-                  disabled={ isDeleting || isResuming }
-                  onClick={ () => onDelete( session.id ) }
+                  disabled={isDeleting || isResuming}
+                  onClick={() => onDelete(session.id)}
                   className="hover:text-destructive"
                 >
                   <Trash2 />
                 </SidebarMenuAction>
               </SidebarMenuItem>
             );
-          } ) }
+          })}
         </SidebarMenu>
       </SidebarGroupContent>
 
-      <AlertDialog open={ confirmOpen } onOpenChange={ setConfirmOpen }>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete { count } session{ count === 1 ? "" : "s" }?
+              Delete {count} session{count === 1 ? "" : "s"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              All sessions for { agentName } will be removed. Agents that support session/delete also
+              All sessions for {agentName} will be removed. Agents that support session/delete also
               delete them on their side. This can't be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -578,7 +582,7 @@ function SessionsGroup( {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={ onClearAll }
+              onClick={onClearAll}
             >
               Delete all
             </AlertDialogAction>
@@ -589,17 +593,15 @@ function SessionsGroup( {
   );
 }
 
-function RunCommand( { agent }: { agent: AgentConfig } ) {
-  const port = agent.id === "custom" ? null : agent.wsUrl.match( /:(\d+)/ )?.[ 1 ];
+function RunCommand({ agent }: { agent: AgentConfig }) {
+  const port = agent.id === "custom" ? null : hubPortOf(agent);
 
   const copy = async () => {
-    try
-    {
-      await navigator.clipboard.writeText( agent.command );
-      toast.success( "Command copied" );
-    } catch
-    {
-      toast.error( "Could not copy to the clipboard" );
+    try {
+      await navigator.clipboard.writeText(agent.command);
+      toast.success("Command copied");
+    } catch {
+      toast.error("Could not copy to the clipboard");
     }
   };
 
@@ -610,26 +612,26 @@ function RunCommand( { agent }: { agent: AgentConfig } ) {
           className="size-3.5 transition-transform group-data-[state=open]:rotate-90"
           aria-hidden="true"
         />
-        Run { agent.name }
+        Run {agent.name}
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-2 px-2 pt-2">
         <div className="relative">
           <pre className="max-h-40 overflow-auto rounded-md border bg-background p-2 pr-9 font-mono text-[11px] whitespace-pre-wrap break-all">
-            { agent.command }
+            {agent.command}
           </pre>
           <Button
             variant="ghost"
             size="icon-xs"
             className="absolute top-1.5 right-1.5"
-            onClick={ copy }
+            onClick={copy}
             aria-label="Copy command"
           >
             <Copy />
           </Button>
         </div>
-        { port && (
-          <p className="text-[11px] text-warning">Make sure the agent listens on port { port }.</p>
-        ) }
+        {port && (
+          <p className="text-[11px] text-warning">Make sure the agent listens on port {port}.</p>
+        )}
       </CollapsibleContent>
     </Collapsible>
   );

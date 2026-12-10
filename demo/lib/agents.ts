@@ -1,7 +1,12 @@
+import { DEPLOYMENT, type Deployment } from "./deployment.ts";
+
 export interface AgentConfig {
   id: string;
   name: string;
+  /** Where the browser connects. Deployed behind one origin this is wss://<host>/acp/<id>/message */
   wsUrl: string;
+  /** The hub's port on the machine it runs on; the guardian names hubs by it. From wsUrl if unset */
+  hubPort?: number;
   command: string;
   // Model ids ("provider/model") the demo lets this agent use; all models when omitted
   allowedModels?: string[];
@@ -13,7 +18,8 @@ export interface AgentConfig {
   workspaceNote?: string;
 }
 
-export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
+/** Every agent the demo knows, each on its hub's localhost URL: what Node processes connect to */
+export const LOCAL_AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
   {
     id: "claude",
     name: "Claude Code",
@@ -71,6 +77,53 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     command: "Your custom agent command here",
   },
 ];
+
+/** The port in a hub URL (ws://localhost:3003/message → 3003), or null when it has none */
+export function portOf(url: string): number | null {
+  try {
+    const port = Number(new URL(url).port);
+    return Number.isInteger(port) && port > 0 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The hub's own port: set by deployedAgents, else read from the localhost URL */
+export function hubPortOf(agent: Pick<AgentConfig, "wsUrl" | "hubPort">): number | null {
+  return agent.hubPort ?? portOf(agent.wsUrl);
+}
+
+/**
+ * The agents as a deployment offers them: only the ones it names (all when it names none, or none
+ * it knows), and, behind one origin, each at wss://<page host><hubBase>/<id>/message, the path the
+ * gateway sends on to that hub. The custom agent keeps the URL the user types.
+ */
+export function deployedAgents(
+  agents: [AgentConfig, ...AgentConfig[]],
+  deployment: Deployment,
+  page?: { protocol: string; host: string },
+): [AgentConfig, ...AgentConfig[]] {
+  const wanted = new Set(deployment.agentIds);
+  const offered = wanted.size > 0 ? agents.filter((a) => wanted.has(a.id)) : agents;
+  const [first, ...rest] = (offered.length > 0 ? offered : agents).map((agent) => {
+    const hubPort = hubPortOf(agent) ?? undefined;
+    if (!deployment.hubBase || !page || agent.id === "custom") return { ...agent, hubPort };
+    const scheme = page.protocol === "https:" ? "wss" : "ws";
+    return {
+      ...agent,
+      hubPort,
+      wsUrl: `${scheme}://${page.host}${deployment.hubBase}/${agent.id}/message`,
+    };
+  });
+  return [first as AgentConfig, ...rest];
+}
+
+/** The agents this page offers. On Node (no deployment, no page) they are LOCAL_AGENT_CONFIGS */
+export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = deployedAgents(
+  LOCAL_AGENT_CONFIGS,
+  DEPLOYMENT,
+  typeof location === "undefined" ? undefined : location,
+);
 
 // Sessions tracked by the demo; the agent process owns the real ones
 export interface Session {

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 export interface Config {
   port: number;
   host: string;
@@ -8,6 +10,10 @@ export interface Config {
   factoryRunStaleMs: number;
   /** The hubs whose process guardians /api/guardian puts together, by port */
   guardianHubPorts: number[];
+  /** Whether Newio's routes are served; a deployment without Newio turns them off */
+  newioEnabled: boolean;
+  /** The one folder the folder picker may show, with everything under it; null: the whole machine */
+  fsRoot: string | null;
 }
 
 /** Every hub in demo/lib/agents.ts: the agents' (3003, 3005, 3007) and Agents Teams' and the factory's */
@@ -54,6 +60,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  const newioEnabled = parseSwitch(env.NEWIO_ENABLED, true);
+  if (newioEnabled === undefined) {
+    throw new Error(`NEWIO_ENABLED must be true or false, got "${env.NEWIO_ENABLED}"`);
+  }
+
+  const fsRoot = env.FS_ROOT?.trim() || null;
+  if (fsRoot !== null && !path.isAbsolute(fsRoot)) {
+    throw new Error(`FS_ROOT must be an absolute path, got "${env.FS_ROOT}"`);
+  }
+
   // Loopback by default: the Vite dev server proxies to it, nothing else should reach it.
   return {
     port,
@@ -62,5 +78,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     kanbanWorkerStaleMs,
     factoryRunStaleMs,
     guardianHubPorts,
+    newioEnabled,
+    fsRoot: fsRoot === null ? null : path.resolve(fsRoot),
   };
+}
+
+/** An on/off variable: unset is the fallback, anything that is not clearly on or off is undefined */
+function parseSwitch(value: string | undefined, fallback: boolean): boolean | undefined {
+  if (value === undefined || value.trim() === "") return fallback;
+  const v = value.trim().toLowerCase();
+  if (["1", "true", "on", "yes"].includes(v)) return true;
+  if (["0", "false", "off", "no"].includes(v)) return false;
+  return undefined;
 }

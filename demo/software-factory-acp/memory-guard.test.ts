@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   lowMemoryMessage,
   type MemoryReader,
+  parseCgroupHeadroomMb,
   parseHeadroomMb,
   parseStallPercent,
   watchMemory,
@@ -41,6 +42,34 @@ describe("memory-guard parsing", () => {
   it("reads `full avg10`, not `some`", () => {
     expect(parseStallPercent(PSI)).toBe(12.25);
     expect(parseStallPercent("")).toBeUndefined();
+  });
+});
+
+describe("parseCgroupHeadroomMb", () => {
+  const GB = 1024 ** 3;
+
+  it("is RAM under the limit, page cache it can drop counted as free, plus swap under its limit", () => {
+    expect(
+      parseCgroupHeadroomMb({
+        max: `${4 * GB}\n`,
+        current: `${3 * GB}\n`,
+        stat: `anon 123\ninactive_file ${GB}\nactive_file 5\n`,
+        swapMax: `${6 * GB}\n`,
+        swapCurrent: `${GB}\n`,
+      }),
+    ).toBe((2 + 5) * 1024);
+  });
+
+  it("is undefined without a limit, so the host's numbers decide", () => {
+    expect(parseCgroupHeadroomMb({ max: "max\n", current: "1000\n" })).toBeUndefined();
+    expect(parseCgroupHeadroomMb({})).toBeUndefined();
+  });
+
+  it("counts no swap where the cgroup has none, and never goes below zero", () => {
+    expect(parseCgroupHeadroomMb({ max: `${GB}`, current: `${2 * GB}` })).toBe(0);
+    expect(parseCgroupHeadroomMb({ max: `${2 * GB}`, current: `${GB}`, swapMax: "max" })).toBe(
+      1024,
+    );
   });
 });
 

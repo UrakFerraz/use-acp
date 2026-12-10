@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import { afterEach } from "vitest";
-import { createApp } from "./app.ts";
+import { type AppOptions, createApp } from "./app.ts";
 import type { Queryable } from "./db.ts";
 
 const closers: Array<() => void> = [];
@@ -9,8 +9,13 @@ afterEach(() => {
 });
 
 /** Serves the app on a random port for the duration of one request. */
-export async function request(db: Queryable, path: string, init?: RequestInit) {
-  const server = createApp(db).listen(0, "127.0.0.1");
+export async function request(
+  db: Queryable,
+  path: string,
+  init?: RequestInit,
+  options?: AppOptions,
+) {
+  const server = createApp(db, options).listen(0, "127.0.0.1");
   closers.push(() => server.close());
   await new Promise((resolve) => server.once("listening", resolve));
   const { port } = server.address() as AddressInfo;

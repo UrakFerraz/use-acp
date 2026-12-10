@@ -42,18 +42,85 @@ export function parseStallPercent(pressure: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+/** A cgroup v2 memory controller's files, as read; a file the kernel doesn't offer is undefined */
+export interface CgroupMemoryFiles {
+  /** memory.max: bytes, or "max" for no limit */
+  max?: string;
+  /** memory.current: bytes in use, page cache included */
+  current?: string;
+  /** memory.stat, for inactive_file: page cache the kernel takes back before it runs short */
+  stat?: string;
+  /** memory.swap.max: bytes, or "max" */
+  swapMax?: string;
+  /** memory.swap.current */
+  swapCurrent?: string;
+}
+
+const bytes = (value: string | undefined): number | undefined => {
+  const n = Number(value?.trim());
+  return value !== undefined && value.trim() !== "" && Number.isFinite(n) ? n : undefined;
+};
+
+/**
+ * What a memory-limited cgroup (a container started with mem_limit) can still use, in MB: RAM
+ * under its limit plus swap under its swap limit. Undefined with no limit, which leaves the
+ * host's numbers to decide. Inside a container /proc/meminfo shows the host, not the limit, so
+ * without this a run would only notice the limit when the kernel killed it.
+ */
+export function parseCgroupHeadroomMb(files: CgroupMemoryFiles): number | undefined {
+  const max = bytes(files.max);
+  const current = bytes(files.current);
+  if (max === undefined || current === undefined) return undefined;
+  const inactiveFile = Number(/^inactive_file (\d+)$/m.exec(files.stat ?? "")?.[1] ?? 0);
+  const ram = Math.max(0, max - Math.max(0, current - inactiveFile));
+  const swapMax = bytes(files.swapMax);
+  const swap = swapMax === undefined ? 0 : Math.max(0, swapMax - (bytes(files.swapCurrent) ?? 0));
+  return Math.round((ram + swap) / 1024 / 1024);
+}
+
+/** This process's cgroup v2 folder (from /proc/self/cgroup), or undefined off cgroup v2 */
+function cgroupDir(): string | undefined {
+  try {
+    const line = readFileSync("/proc/self/cgroup", "utf8")
+      .split("\n")
+      .find((l) => l.startsWith("0::"));
+    return line ? `/sys/fs/cgroup${line.slice(3).replace(/\/$/, "")}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const readOrUndefined = (file: string): string | undefined => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
 /** The real reader, on /proc. `read()` is undefined where /proc has no memory info (not Linux). */
 export const procMemory: MemoryReader = {
   read() {
     try {
-      const headroomMb = parseHeadroomMb(readFileSync("/proc/meminfo", "utf8"));
-      if (headroomMb === undefined) return undefined;
-      let stallPercent = 0;
-      try {
-        stallPercent = parseStallPercent(readFileSync("/proc/pressure/memory", "utf8")) ?? 0;
-      } catch {
-        // no PSI on this kernel: headroom alone decides
-      }
+      const hostMb = parseHeadroomMb(readFileSync("/proc/meminfo", "utf8"));
+      if (hostMb === undefined) return undefined;
+      const dir = cgroupDir();
+      const cgroupMb = dir
+        ? parseCgroupHeadroomMb({
+            max: readOrUndefined(`${dir}/memory.max`),
+            current: readOrUndefined(`${dir}/memory.current`),
+            stat: readOrUndefined(`${dir}/memory.stat`),
+            swapMax: readOrUndefined(`${dir}/memory.swap.max`),
+            swapCurrent: readOrUndefined(`${dir}/memory.swap.current`),
+          })
+        : undefined;
+      const headroomMb = cgroupMb === undefined ? hostMb : Math.min(hostMb, cgroupMb);
+      // Under a limit, the cgroup's own pressure is the one that stalls this run
+      const pressure =
+        (cgroupMb !== undefined && dir ? readOrUndefined(`${dir}/memory.pressure`) : undefined) ??
+        readOrUndefined("/proc/pressure/memory");
+      // no PSI on this kernel: headroom alone decides
+      const stallPercent = pressure ? (parseStallPercent(pressure) ?? 0) : 0;
       return { headroomMb, stallPercent };
     } catch {
       return undefined;

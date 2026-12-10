@@ -20,8 +20,9 @@ export default defineConfig({
       reportOnFailure: true,
       reporter: ["text", "html", "json-summary", "json"],
     },
-    // The backend is its own package with its own node-environment config
-    exclude: [...configDefaults.exclude, "backend/**"],
+    // The backend is its own package with its own node-environment config. The Claude Code mods
+    // in .claude/skills test against Claude Code's own runtime (claude-code/testing), not this one
+    exclude: [...configDefaults.exclude, "backend/**", ".claude/**"],
     watch: false,
   },
   base: "/use-acp/",
