@@ -1,11 +1,13 @@
 import type { ResolvedFolder } from "../../backend/src/contract.ts";
+import { DEPLOYMENT } from "./deployment.ts";
 
 /**
  * The pure parts of the workspace-folder picker: what counts as a usable folder, how a path is
  * shown and compared, the recent-folders list, and reading and writing them safely.
  */
 
-export const DEFAULT_FOLDER = "/tmp";
+/** Where a session starts until a folder is picked: /tmp, or the deployment's (deployment.ts) */
+export const DEFAULT_FOLDER = DEPLOYMENT.defaultFolder;
 export const MAX_RECENT_FOLDERS = 5;
 
 const FOLDER_KEY = "acp-demo:cwd";

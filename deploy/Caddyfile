@@ -1,0 +1,94 @@
+# aos-web: the gateway in front of Agents OS. The n8n stack's Caddy ends TLS for aos.newnext.tech
+# and sends everything here (reverse_proxy aos-web:8080, network shared_network). Only the sign-in
+# page and its routes are open; everything else asks the backend first (forward_auth to
+# /api/auth/check), which answers 204 with a valid session, and otherwise 302 to /login for a page
+# or 401 for the API and the hubs.
+{
+	admin off
+	auto_https off
+	servers {
+		# Keep the client address the n8n Caddy put in X-Forwarded-For: the backend limits sign-in
+		# attempts per address
+		trusted_proxies static private_ranges
+	}
+}
+
+:8080 {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options DENY
+		-Server
+	}
+
+	# Open: the sign-in page, the files it loads, the sign-in routes and the health check. The
+	# assets are the app's bundle, built from the public repository: nothing in it is secret.
+	handle /login {
+		root * /srv
+		rewrite * /use-acp/login.html
+		file_server
+	}
+	handle /use-acp/login.html {
+		root * /srv
+		file_server
+	}
+	handle /use-acp/assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle /api/auth/* {
+		reverse_proxy app:3010
+	}
+	handle /api/health {
+		reverse_proxy app:3010
+	}
+
+	# Everything below needs a session
+	handle {
+		forward_auth app:3010 {
+			uri /api/auth/check
+		}
+
+		handle /api/* {
+			reverse_proxy app:3010
+		}
+
+		# The hubs' WebSockets and /status: /acp/<agent>/<path> → app:<port>/<path>
+		handle_path /acp/claude/* {
+			reverse_proxy app:3003
+		}
+		handle_path /acp/codex/* {
+			reverse_proxy app:3005
+		}
+		handle_path /acp/agy/* {
+			reverse_proxy app:3007
+		}
+		handle_path /acp/software-factory/* {
+			reverse_proxy app:3009
+		}
+
+		handle /use-acp/* {
+			root * /srv
+			encode zstd gzip
+			# index.html must not be cached: it names the current bundle
+			header /use-acp/ Cache-Control no-cache
+			try_files {path} /use-acp/index.html
+			file_server
+		}
+		handle / {
+			redir /use-acp/ 302
+		}
+		handle /use-acp {
+			redir /use-acp/ 308
+		}
+		handle {
+			respond 404
+		}
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,111 @@
+# Agents OS in production (aos.newnext.tech): `deploy/up.sh` builds and starts it as the compose
+# project `aos`. No port is published on the host: the n8n stack's Caddy, on shared_network, ends
+# TLS and sends aos.newnext.tech to aos-web:8080, the gateway that asks for the sign-in.
+#
+#   app               backend, hubs, kanban worker and launchpad, in the tmux session `av`
+#                     (ssh -t n8n-prod docker exec -it aos-app tmux attach -t av)
+#   web               the gateway (deploy/Caddyfile) and the built pages
+#   observability-db  Postgres for the backend; reachable only from app
+#
+# Keys and the sign-in come from deploy/.env (deploy/.env.example lists them).
+name: aos
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: app
+    image: aos-app:latest
+    container_name: aos-app
+    hostname: aos
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3010"
+      OBSERVABILITY_DATABASE_URL: postgres://acp:${OBSERVABILITY_DB_PASSWORD:?set OBSERVABILITY_DB_PASSWORD in deploy/.env}@observability-db:5432/acp_observability
+      NEWIO_ENABLED: "false"
+      FS_ROOT: /workspaces
+      GUARDIAN_HUB_PORTS: 3003,3005,3007,3009
+      # codex-acp signs in with OPENAI_API_KEY, without asking
+      DEFAULT_AUTH_REQUEST: '{"methodId":"api-key"}'
+      # Codex sessions start in "Full access". Its other modes sandbox each command with bwrap,
+      # which needs user namespaces that Docker doesn't give a container: every command would
+      # fail. The container is the sandbox instead (no root, no Docker socket, only its volumes).
+      INITIAL_AGENT_MODE: agent-full-access
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    volumes:
+      - workspaces:/workspaces
+      - app-home:/home/node
+      - logs:/var/log/aos
+    depends_on:
+      observability-db:
+        condition: service_healthy
+    # 4 GB of RAM and up to 6 GB more of swap: a busy factory run slows down instead of being
+    # killed. The factory's memory guard reads this limit (memory-guard.ts, cgroup v2).
+    mem_limit: 4g
+    memswap_limit: 10g
+    # Chrome (the design-system QA's browser) needs more than Docker's 64 MB of /dev/shm
+    shm_size: 512m
+    # Time for the hubs to stop their agents (av-prod.sh sends Ctrl-C to every pane)
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "/app/deploy/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    restart: unless-stopped
+    logging: *logging
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    image: aos-web:latest
+    container_name: aos-web
+    depends_on:
+      - app
+    networks:
+      - default
+      - proxy
+    mem_limit: 256m
+    restart: unless-stopped
+    logging: *logging
+
+  observability-db:
+    image: postgres:17-alpine
+    container_name: aos-observability-db
+    environment:
+      POSTGRES_USER: acp
+      POSTGRES_PASSWORD: ${OBSERVABILITY_DB_PASSWORD:?set OBSERVABILITY_DB_PASSWORD in deploy/.env}
+      POSTGRES_DB: acp_observability
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acp -d acp_observability"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # The n8n stack's network, where its Caddy finds aos-web
+  proxy:
+    external: true
+    name: shared_network
+
+volumes:
+  workspaces:
+  app-home:
+  logs:
+  pg-data:

@@ -1,0 +1,23 @@
+# A local trial of the production containers, kept away from the n8n network and from the dev
+# `av`: the gateway on http://127.0.0.1:8088 only, under the project name aos-local.
+#
+#   docker compose -p aos-local -f deploy/compose.yml -f deploy/compose.local.yml up -d --build
+#   docker compose -p aos-local -f deploy/compose.yml -f deploy/compose.local.yml down -v
+#
+# The cookie goes over plain http here; deploy/.env holds trial values, not the server's.
+services:
+  app:
+    container_name: aos-local-app
+    environment:
+      AUTH_COOKIE_SECURE: "false"
+  web:
+    container_name: aos-local-web
+    networks: !override
+      - default
+    ports:
+      - "127.0.0.1:8088:8080"
+  observability-db:
+    container_name: aos-local-observability-db
+
+networks:
+  proxy: !reset {}

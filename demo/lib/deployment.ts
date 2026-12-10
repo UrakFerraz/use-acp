@@ -10,6 +10,11 @@ export interface Deployment {
   agentIds: string[];
   /** Whether Newio (its screen, its sidebar list and its Peek windows) is part of the build */
   newio: boolean;
+  /**
+   * The folder a session starts in until one is picked: /tmp, unless the deployment keeps its
+   * work elsewhere (in production, /workspaces: a volume, and the root of the folder picker)
+   */
+  defaultFolder: string;
 }
 
 type Env = Record<string, string | boolean | undefined>;
@@ -27,7 +32,13 @@ export function readDeployment(env: Env | undefined): Deployment {
       .map((id) => id.trim())
       .filter(Boolean),
     newio: value("VITE_NEWIO") !== "off",
+    defaultFolder: absoluteFolder(value("VITE_ACP_DEFAULT_FOLDER")) ?? "/tmp",
   };
+}
+
+function absoluteFolder(path: string): string | null {
+  if (!path.startsWith("/")) return null;
+  return path.length > 1 ? path.replace(/\/+$/, "") || "/" : path;
 }
 
 // On Node `import.meta.env` is undefined; in a Vite build it is replaced with the build's env
