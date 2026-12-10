@@ -325,38 +325,43 @@ export function AppSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupLabel>Agents Teams</SidebarGroupLabel>
-          <SidebarGroupContent className="space-y-3 px-2">
-            {teamAgent && renderCard(teamAgent)}
-            <TeamSelector {...teamPicker} />
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {/* A deployment without the team agent (VITE_ACP_AGENTS) has no team to pick */}
+        {teamAgent && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Agents Teams</SidebarGroupLabel>
+            <SidebarGroupContent className="space-y-3 px-2">
+              {renderCard(teamAgent)}
+              <TeamSelector {...teamPicker} />
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
-        <SidebarGroup>
-          <SidebarGroupLabel>Software Factory</SidebarGroupLabel>
-          <SidebarGroupContent className="space-y-3 px-2">
-            {factoryAgent && renderCard(factoryAgent)}
-            <PresetSelector
-              label="ADW"
-              items={factoryPicker.adws}
-              selectedId={factoryPicker.selectedAdwId}
-              onChange={factoryPicker.onAdwChange}
-              active={factoryPicker.active}
-              disabled={factoryPicker.disabled}
-              inactiveHint="Picking an ADW switches to Software Factory."
-            />
-            <PresetSelector
-              label="Config"
-              items={factoryPicker.configs}
-              selectedId={factoryPicker.selectedConfigId}
-              onChange={factoryPicker.onConfigChange}
-              active={factoryPicker.active}
-              disabled={factoryPicker.disabled}
-              inactiveHint="Which agent plays each role once Software Factory runs."
-            />
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {factoryAgent && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Software Factory</SidebarGroupLabel>
+            <SidebarGroupContent className="space-y-3 px-2">
+              {renderCard(factoryAgent)}
+              <PresetSelector
+                label="ADW"
+                items={factoryPicker.adws}
+                selectedId={factoryPicker.selectedAdwId}
+                onChange={factoryPicker.onAdwChange}
+                active={factoryPicker.active}
+                disabled={factoryPicker.disabled}
+                inactiveHint="Picking an ADW switches to Software Factory."
+              />
+              <PresetSelector
+                label="Config"
+                items={factoryPicker.configs}
+                selectedId={factoryPicker.selectedConfigId}
+                onChange={factoryPicker.onConfigChange}
+                active={factoryPicker.active}
+                disabled={factoryPicker.disabled}
+                inactiveHint="Which agent plays each role once Software Factory runs."
+              />
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
         <SidebarGroup>
           <SidebarGroupLabel>Connection</SidebarGroupLabel>

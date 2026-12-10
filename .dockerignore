@@ -1,0 +1,29 @@
+# What the production image (deploy/Dockerfile) leaves out: installs it makes itself, local state,
+# secrets, and what only the developer's machine uses
+**/node_modules
+**/dist
+coverage
+.git
+.github
+.husky
+
+# Secrets and local settings never go into an image
+.env
+.env.*
+**/.env
+**/.env.*
+.claude/settings.local.json
+.envrc
+
+# State the agents write where they run
+.factory
+.teams
+.playwright-mcp
+backend/data
+demo/.ds-run.tmp.ts
+
+# Not used at runtime
+docs
+specs
+examples
+GEO-AUDIT-REPORT*.md

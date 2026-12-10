@@ -1,0 +1,18 @@
+{
+  "modelProvider": "gemini",
+  "model": "Gemini 4 Neon (Medium)",
+  "colorScheme": "dark",
+  "permissions": {
+    "allow": [
+      "command(git status)",
+      "command(git diff)",
+      "command(git log)",
+      "command(git grep)",
+      "command(ls)",
+      "command(grep)",
+      "command(wc)",
+      "command(tail)"
+    ]
+  },
+  "trustedWorkspaces": ["__WORKSPACES__"]
+}
