@@ -9,6 +9,7 @@ A base é o guia [*The AI-native SDLC playbook*](https://academy.claude.com/cour
 | Arquivo | Para quê |
 |---|---|
 | [registro-da-ideia.md](registro-da-ideia.md) | O registro formal da ideia na empresa: a oportunidade, a proposta, o que já existe, os benefícios a medir e o que se pede. Os campos `[a preencher]` são seus |
+| [registro-da-ideia-figma.md](registro-da-ideia-figma.md) | O registro de uma segunda ideia: a auditoria do Figma com os modos do Agents OS, e as páginas e os componentes fiéis ao design do UX. Os campos `[a preencher]` são seus |
 | [fonte-slides-notebooklm.md](fonte-slides-notebooklm.md) | A fonte da apresentação no NotebookLM: 13 slides roteirizados, um glossário sem jargão e um ciclo de lançamentos que atravessa a apresentação |
 | [fonte-podcast-notebooklm.md](fonte-podcast-notebooklm.md) | A fonte do áudio no estilo podcast: o arco da conversa em 7 blocos (cerca de 15 min), as perguntas do anfitrião com as respostas e as analogias |
 | [PLANO-DE-AJUSTES.md](PLANO-DE-AJUSTES.md) | As regras de tom e de conteúdo aplicadas a este material |

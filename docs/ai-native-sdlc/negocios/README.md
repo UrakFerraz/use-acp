@@ -7,6 +7,8 @@ Este é o material para apresentar o AI-native SDLC ao time de negócios no **No
 | [implementacao-ai-native-sdlc.md](implementacao-ai-native-sdlc.md) | A fonte principal. Explica, em linguagem simples, como vamos implementar o AI-native SDLC nos nossos portais. Usa seis tipos de tarefa como exemplo, cada um num segmento: criação de páginas, alteração de páginas, criação de features, landing pages, formulários e galerias |
 | [fonte-podcast-notebooklm.md](fonte-podcast-notebooklm.md) | O guia do áudio no estilo podcast: o arco da conversa em 7 blocos (cerca de 15 min), as seis tarefas como fio condutor, as perguntas do anfitrião com as respostas e as analogias |
 | [registro-da-ideia.md](registro-da-ideia.md) | O registro formal da ideia na empresa: a oportunidade, a proposta, como funciona, o que já existe, os benefícios a medir, a implantação e o que se pede. Os campos `[a preencher]` são seus |
+| [registro-da-ideia-figma.md](registro-da-ideia-figma.md) | O registro de uma segunda ideia: a auditoria dos protótipos, do style guide e das instruções do Figma pelos agentes, e a construção de páginas e componentes fiéis ao design do UX. Os campos `[a preencher]` são seus |
+| [analise-de-custo.md](analise-de-custo.md) | A análise de custo para a decisão: custo de desenvolvimento, de implementação e mensal, e os ganhos financeiros, por cenário. **Não suba no NotebookLM:** ela traz custos e riscos, que as regras do material de apresentação deixam de fora |
 | [PLANO-DE-AJUSTES.md](PLANO-DE-AJUSTES.md) | As regras de tom e de conteúdo aplicadas a este material, para usar também em material novo |
 | Este README | Como gerar no NotebookLM, e os textos de personalização dos slides, do podcast e do vídeo |
 
