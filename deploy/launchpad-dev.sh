@@ -11,7 +11,14 @@ dir=${1:?usage: launchpad-dev.sh <dir>}
 
 missing() {
   if [ ! -d "$dir/.git" ]; then echo "no clone at $dir"; return 0; fi
-  if [ ! -d "$dir/node_modules" ]; then echo "no node_modules: run yarn install in $dir"; return 0; fi
+  # Strapi's and Next's own installs (yarn setup) finish after the root one: wait for all three
+  local sub
+  for sub in . strapi next; do
+    if [ ! -d "$dir/$sub/node_modules" ]; then
+      echo "no $sub/node_modules: run yarn install && yarn setup in $dir"
+      return 0
+    fi
+  done
   return 1
 }
 
@@ -20,4 +27,7 @@ while reason=$(missing); do
   sleep 30
 done
 
+# Strapi and Next take their ports from their .env files, which a PORT or HOST already in the
+# environment would override
+unset PORT HOST
 cd "$dir" && exec yarn dev

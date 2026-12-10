@@ -90,7 +90,8 @@ build_session() {
   run_in "$b1" "$LOOP agy $hub --port 3007 -- node demo/agy-acp/index.ts --workspace $WORKSPACES"
   run_in "$b2" "$LOOP factory $hub --port 3009 --guard software-factory -- node demo/software-factory-acp/index.ts --workspace $WORKSPACES"
 
-  run_in "$backend" "$LOOP backend node backend/src/server.ts"
+  # 0.0.0.0: the gateway reaches the backend as app:3010 (its default port)
+  run_in "$backend" "$LOOP backend env HOST=0.0.0.0 node backend/src/server.ts"
   # One card at a time: the box has 2 CPUs and 4 GB for everything
   run_in "$kanban" "$LOOP kanban scripts/av.sh wait --port 3010 --port 3003 --port 3009 '&&' node demo/kanban-worker/cli.ts --max 1 --id kanban-worker@aos"
   run_in "$launchpad" "$LOOP launchpad deploy/launchpad-dev.sh $LAUNCHPAD"
