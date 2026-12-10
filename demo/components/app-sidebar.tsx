@@ -219,7 +219,7 @@ export function AppSidebar( {
       <SidebarHeader className="border-b">
         <div className="flex items-center gap-2 px-1 py-1">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-secondary text-primary-foreground">
-            <svg className='scale-x-[-1]'
+            <svg
               version="1.2"
               baseProfile="tiny"
               id="Layer_1"
