@@ -10,8 +10,8 @@ export interface Config {
   guardianHubPorts: number[];
 }
 
-/** Every hub in demo/lib/agents.ts: the agents' (3003-3007) and Agents Teams' and the factory's */
-const DEFAULT_GUARDIAN_HUB_PORTS = "3003,3005,3006,3007,3008,3009";
+/** Every hub in demo/lib/agents.ts: the agents' (3003, 3005, 3007) and Agents Teams' and the factory's */
+const DEFAULT_GUARDIAN_HUB_PORTS = "3003,3005,3007,3008,3009";
 
 /** Reads the environment once, at startup, so a bad setup fails before anything listens. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

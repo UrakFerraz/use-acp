@@ -45,6 +45,15 @@ describe("built-in presets", () => {
     }
   });
 
+  it("no built-in roster runs on OpenCode, which is out of this version", () => {
+    for (const { id } of CONFIG_PRESETS) {
+      expect(
+        loadConfig(id).agents.filter((a) => a.coding_agent === "opencode"),
+        id,
+      ).toEqual([]);
+    }
+  });
+
   it("every ADW bound to a roster is staffed by it", () => {
     const env = { ...process.env, LAUNCHPAD_STRAPI_ADMIN_TOKEN: "token" };
     for (const adw of ADWS.filter((a) => a.roster)) {

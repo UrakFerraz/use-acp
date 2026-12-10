@@ -178,7 +178,7 @@ describe("toObservabilityEvents: team turns", () => {
       description: "",
       model: "sonnet",
     },
-    { id: "opencode", name: "OpenCode", wsUrl: "ws://localhost:3006/message", description: "" },
+    { id: "codex", name: "Codex", wsUrl: "ws://localhost:3005/message", description: "" },
   ];
   const tally = (n: number) => ({
     inputTokens: n,
@@ -194,7 +194,7 @@ describe("toObservabilityEvents: team turns", () => {
       meta: {
         "use-acp/usage": {
           supervisor: tally(5),
-          members: { "geo-visibility": tally(10), opencode: tally(20), ghost: tally(1) },
+          members: { "geo-visibility": tally(10), codex: tally(20), ghost: tally(1) },
         },
         note: "kept",
       },
@@ -223,8 +223,8 @@ describe("toObservabilityEvents: team turns", () => {
       total_tokens: 30,
       attributes: { role: "geo-visibility", memberName: "GEO AI Visibility" },
     });
-    expect(rows.find((r) => r.id === "turn-1:opencode")).toMatchObject({
-      agent_id: "opencode",
+    expect(rows.find((r) => r.id === "turn-1:codex")).toMatchObject({
+      agent_id: "codex",
       model: null,
     });
   });

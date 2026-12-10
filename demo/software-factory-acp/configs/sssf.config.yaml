@@ -45,7 +45,7 @@ observability:
 # it doesn't know is drawn in the color given here.
 agents:
   - name: planner
-    coding_agent: opencode         # upstream: fireworks/.../kimi-k3
+    coding_agent: claude           # upstream: fireworks/.../kimi-k3; OpenCode is out of this version
     thinking: high
     color: "#d95926"
     purpose: Turn a request into a plan the builder can implement without asking questions.
