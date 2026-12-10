@@ -13,7 +13,8 @@ Tudo roda **numa só máquina, em loopback**. Não há autenticação real: a co
 | Página | Conteúdo |
 |---|---|
 | [Processos e portas](processos-e-portas.md) | Cada processo, a porta em que escuta e com quem fala |
-| [Como rodar](como-rodar.md) | Instalação, variáveis de ambiente, ordem de subida e a sessão tmux `av` |
+| [Como rodar](como-rodar.md) | Instalação, variáveis de ambiente e ordem de subida |
+| [A sessão tmux `av`](sessao-av.md) | `scripts/av.sh`: sobe os dez processos numa janela do tmux, na ordem certa |
 | [Dados](dados.md) | O Postgres por área (tabelas e views), os arquivos locais e o `localStorage` |
 | [Fluxos principais](fluxos-principais.md) | Os quatro caminhos de ponta a ponta: chat, factory, kanban e Newio |
 
@@ -75,7 +76,7 @@ As linhas tracejadas entre hubs mostram que o Teams e o Factory podem usar qualq
 | `demo/kanban-worker/` | O daemon que executa os cards do kanban no Software Factory |
 | `backend/` | O pacote `use-acp-backend`: `src/routes/` (rotas por área), `src/queries/`, `src/newio/` (regras do Newio), `src/kanban/` e `migrations/` (SQL numerado, aplicado ao subir) |
 | `examples/langchain-memory/` | Exemplos de memória, sessões e histórico com LangChain, separados do demo |
-| `scripts/` | `test-connection.ts`, que testa a conexão com um agente |
+| `scripts/` | `av.sh`, que sobe o ambiente inteiro na sessão tmux `av`, e `test-connection.ts`, que testa a conexão com um agente |
 | `docs/` | Esta documentação |
 
 ## As telas do demo

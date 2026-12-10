@@ -19,6 +19,8 @@ Num ambiente completo rodam **dez ou mais processos**, todos na mesma máquina e
 | **Connector Newio** | — (cliente) | `pnpm newio:connector` | O backend (`/api/newio/daemon`). Roda os agentes do Newio como processos filhos |
 | **Kanban worker** | — (cliente) | `pnpm kanban:worker` | O backend (`/api/kanban/worker`), o hub 3009 e o hub do chooser (3003) |
 
+Para subir todos eles de uma vez, numa sessão tmux, use `scripts/av.sh` ([A sessão tmux `av`](sessao-av.md)).
+
 A lista de agentes que o demo mostra está em `demo/lib/agents.ts`, com nome, porta e comando. Um hub do Gemini na porta 3004 está comentado lá.
 
 ## O hub
