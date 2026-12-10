@@ -6,6 +6,8 @@ import type {
   HubGuardianReport,
 } from "../../../backend/src/guardian/contract.ts";
 import { DEFAULT_GUARDIAN_SETTINGS } from "../../../backend/src/guardian/contract.ts";
+import { deployedAgents, LOCAL_AGENT_CONFIGS } from "../agents.ts";
+import { readDeployment } from "../deployment.ts";
 import {
   bytesToGb,
   flaggedRows,
@@ -131,6 +133,16 @@ describe("hubName", () => {
     expect(hubName(3008)).toBe("Agents Teams");
     expect(hubName(3009)).toBe("Software Factory");
     expect(hubName(4444)).toBe("Hub :4444");
+  });
+
+  test("deployed, where the browser reaches every hub at /acp/<id>, still by the hub's own port", () => {
+    const agents = deployedAgents(
+      LOCAL_AGENT_CONFIGS,
+      readDeployment({ VITE_ACP_HUB_BASE: "/acp" }),
+      { protocol: "https:", host: "aos.newnext.tech" },
+    );
+    expect(hubName(3003, agents)).toBe("Claude Code");
+    expect(hubName(3009, agents)).toBe("Software Factory");
   });
 });
 

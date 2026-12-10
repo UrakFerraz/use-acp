@@ -243,7 +243,10 @@ class AgyAgent implements Agent {
       if (isAuthError(message)) {
         throw RequestError.authRequired(
           { message },
-          "Sign in to Antigravity by running `agy` in a terminal",
+          // A server has no browser to sign in with: there agy runs on a Gemini API key
+          process.env.GEMINI_API_KEY
+            ? 'Antigravity refused the Gemini API key: check GEMINI_API_KEY, and modelProvider "gemini" in ~/.gemini/antigravity-cli/settings.json'
+            : 'Sign in to Antigravity by running `agy` in a terminal, or set GEMINI_API_KEY with modelProvider "gemini" in ~/.gemini/antigravity-cli/settings.json',
         );
       }
       throw new RequestError(-32603, message);

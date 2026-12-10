@@ -6,7 +6,7 @@ import type {
   GuardianProcess,
   GuardOrigin,
 } from "../../../backend/src/guardian/contract.ts";
-import { AGENT_CONFIGS, type AgentConfig } from "../agents.ts";
+import { AGENT_CONFIGS, type AgentConfig, hubPortOf } from "../agents.ts";
 
 /**
  * What the Process Guardian page shows, worked out from /api/guardian: the hubs by name, the
@@ -34,15 +34,12 @@ export const REASON_TEXT: Record<FlagReason, { label: string; description: strin
   },
 };
 
-/** The agent a hub runs, by the port in its WebSocket URL (demo/lib/agents.ts) */
+/**
+ * The agent a hub runs, by the hub's own port (demo/lib/agents.ts). Not the port in the URL the
+ * browser connects to: deployed, every hub is behind the page's origin at /acp/<id>.
+ */
 export function hubName(port: number, agents: AgentConfig[] = AGENT_CONFIGS): string {
-  const agent = agents.find((a) => {
-    try {
-      return Number(new URL(a.wsUrl).port) === port;
-    } catch {
-      return false;
-    }
-  });
+  const agent = agents.find((a) => hubPortOf(a) === port);
   return agent ? agent.name : `Hub :${port}`;
 }
 

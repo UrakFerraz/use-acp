@@ -35,6 +35,7 @@ import { droppedAgentIds } from "@/lib/agent-liveness";
 import { AGENT_CONFIGS, type Session } from "@/lib/agents";
 import { parseContextReport } from "@/lib/claude-context";
 import { getClientId } from "@/lib/client-id";
+import { DEPLOYMENT } from "@/lib/deployment";
 import { adwToApply, configToApply, FACTORY_AGENT_ID } from "@/lib/factory-selection";
 import { disallowedCurrentModel, restrictModelOptions } from "@/lib/model-allowlist";
 import { resolveModelEffortChange, splitModelEffort } from "@/lib/model-effort";
@@ -184,7 +185,13 @@ function AcpDemo() {
     clear: clearFactoryRoute,
   } = useFactoryRoute();
   // Newio (the agent-native messaging port, demo/NEWIO-PLAN.md) routes by hash too (#/newio/...)
-  const { route: newioRoute, navigate: navigateNewio, clear: clearNewioRoute } = useNewioRoute();
+  const {
+    route: newioHashRoute,
+    navigate: navigateNewio,
+    clear: clearNewioRoute,
+  } = useNewioRoute();
+  // A build without Newio (VITE_NEWIO=off) never opens it, whatever the hash says
+  const newioRoute = DEPLOYMENT.newio ? newioHashRoute : null;
   // The kanban (demo/KANBAN-PLAN.md) as well (#/kanban/...), so an open card is a link
   const {
     route: kanbanRoute,

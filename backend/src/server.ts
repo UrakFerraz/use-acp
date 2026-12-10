@@ -20,17 +20,19 @@ try {
 }
 
 // No connector is attached to a backend that just started: agents it showed as running aren't
-await markOffline(db).catch((error: Error) => {
-  console.error(`[newio] could not reset agent states: ${error.message}`);
-});
+if (config.newioEnabled) {
+  await markOffline(db).catch((error: Error) => {
+    console.error(`[newio] could not reset agent states: ${error.message}`);
+  });
+}
 
-const server = createApp(db, { guardian: { hubPorts: config.guardianHubPorts } }).listen(
-  config.port,
-  config.host,
-  () => {
-    console.log(`[api] listening on http://${config.host}:${config.port}`);
-  },
-);
+const server = createApp(db, {
+  guardian: { hubPorts: config.guardianHubPorts },
+  newioEnabled: config.newioEnabled,
+  fsRoot: config.fsRoot,
+}).listen(config.port, config.host, () => {
+  console.log(`[api] listening on http://${config.host}:${config.port}`);
+});
 
 // Background sweeps. Each starts only once the backend has been up for longer than its stale
 // limit: after a restart (`--watch` reloads too) every heartbeat looks old until its sender has had

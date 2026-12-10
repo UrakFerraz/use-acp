@@ -26,6 +26,14 @@ describe("GET /api/health", () => {
   });
 });
 
+describe("Newio switch", () => {
+  test("a deployment without Newio does not serve its routes", async () => {
+    const off = await request(healthyDb, "/api/newio/accounts", undefined, { newioEnabled: false });
+    expect(off.status).toBe(404);
+    expect(off.body.error).toBe("not_found");
+  });
+});
+
 describe("errors", () => {
   test("an unknown route is a JSON 404", async () => {
     const { status, body } = await request(healthyDb, "/api/nope");
@@ -57,7 +65,23 @@ describe("loadConfig", () => {
       kanbanWorkerStaleMs: 60_000,
       factoryRunStaleMs: 60_000,
       guardianHubPorts: [3003, 3005, 3007, 3008, 3009],
+      newioEnabled: true,
+      fsRoot: null,
     });
+  });
+
+  test("turns Newio off, and refuses a switch that is neither on nor off", () => {
+    const env = { OBSERVABILITY_DATABASE_URL: "postgresql://x" };
+    expect(loadConfig({ ...env, NEWIO_ENABLED: "false" }).newioEnabled).toBe(false);
+    expect(loadConfig({ ...env, NEWIO_ENABLED: "off" }).newioEnabled).toBe(false);
+    expect(loadConfig({ ...env, NEWIO_ENABLED: "1" }).newioEnabled).toBe(true);
+    expect(() => loadConfig({ ...env, NEWIO_ENABLED: "maybe" })).toThrow(/NEWIO_ENABLED/);
+  });
+
+  test("reads the folder picker's root, and refuses a relative one", () => {
+    const env = { OBSERVABILITY_DATABASE_URL: "postgresql://x" };
+    expect(loadConfig({ ...env, FS_ROOT: "/workspaces/" }).fsRoot).toBe("/workspaces");
+    expect(() => loadConfig({ ...env, FS_ROOT: "workspaces" })).toThrow(/FS_ROOT/);
   });
 
   test("reads the guardian's hub ports, and refuses anything but ports", () => {
