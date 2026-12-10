@@ -402,7 +402,7 @@ export const CONFIG_PRESETS: [ConfigPreset, ...ConfigPreset[]] = [
     id: "sssf",
     name: "Default roster",
     description:
-      "Upstream's roster on ACP agents: planner on OpenCode, builder on Antigravity, reviewer and documenter on Codex.",
+      "Upstream's roster on ACP agents: planner on Claude Code, builder on Antigravity, reviewer and documenter on Codex.",
   },
   {
     id: "frontier",

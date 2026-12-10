@@ -56,7 +56,7 @@ describe("loadConfig", () => {
       databaseUrl: "postgresql://x",
       kanbanWorkerStaleMs: 60_000,
       factoryRunStaleMs: 60_000,
-      guardianHubPorts: [3003, 3005, 3006, 3007, 3008, 3009],
+      guardianHubPorts: [3003, 3005, 3007, 3008, 3009],
     });
   });
 

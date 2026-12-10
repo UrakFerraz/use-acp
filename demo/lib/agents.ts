@@ -33,13 +33,6 @@ export const AGENT_CONFIGS: [AgentConfig, ...AgentConfig[]] = [
     command: "node demo/hub/cli.ts --port 3005 -- npx @agentclientprotocol/codex-acp@1.13.0",
   },
   {
-    id: "opencode",
-    name: "OpenCode",
-    wsUrl: "ws://localhost:3006/message",
-    command: "node demo/hub/cli.ts --port 3006 -- opencode acp",
-    allowedModels: ["omniroute/omini-unlimited", "9router/9router-unlimited"],
-  },
-  {
     id: "agy",
     name: "Antigravity",
     wsUrl: "ws://localhost:3007/message",
