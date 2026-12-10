@@ -1,5 +1,6 @@
 import { renderAcpDemo } from "./acp-demo.js";
 import { renderNewioPeek } from "./components/newio/peek/peek-app.js";
+import { installSignInRedirect } from "./lib/auth.js";
 import { DEPLOYMENT } from "./lib/deployment.js";
 import { isPeekHash } from "./lib/newio/route.js";
 import "./global.css";
@@ -10,6 +11,8 @@ import "./global.css";
 if (DEPLOYMENT.newio && isPeekHash(window.location.hash)) {
   renderNewioPeek();
 } else {
+  // When the login's session ends while the demo is open, its next API call leads back to /login
+  installSignInRedirect();
   renderAcpDemo();
   console.log("use-acp demo loaded");
 }

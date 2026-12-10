@@ -1,4 +1,6 @@
 import path from "node:path";
+import { isPasswordHash } from "./auth/password.ts";
+import type { AuthConfig } from "./routes/auth.ts";
 
 export interface Config {
   port: number;
@@ -14,6 +16,8 @@ export interface Config {
   newioEnabled: boolean;
   /** The one folder the folder picker may show, with everything under it; null: the whole machine */
   fsRoot: string | null;
+  /** The login (AUTH_PASSWORD_HASH and the rest); null: no login, as on a developer's own machine */
+  auth: AuthConfig | null;
 }
 
 /** Every hub in demo/lib/agents.ts: the agents' (3003, 3005, 3007) and Agents Teams' and the factory's */
@@ -70,6 +74,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`FS_ROOT must be an absolute path, got "${env.FS_ROOT}"`);
   }
 
+  const auth = loadAuth(env);
+
   // Loopback by default: the Vite dev server proxies to it, nothing else should reach it.
   return {
     port,
@@ -80,7 +86,36 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     guardianHubPorts,
     newioEnabled,
     fsRoot: fsRoot === null ? null : path.resolve(fsRoot),
+    auth,
   };
+}
+
+/** The login, on when AUTH_PASSWORD_HASH is set; then the rest of it must be right too */
+function loadAuth(env: NodeJS.ProcessEnv): AuthConfig | null {
+  const passwordHash = env.AUTH_PASSWORD_HASH?.trim();
+  if (!passwordHash) return null;
+  if (!isPasswordHash(passwordHash)) {
+    throw new Error(
+      "AUTH_PASSWORD_HASH is not a password hash: make one with `node scripts/hash-password.ts`",
+    );
+  }
+  const user = env.AUTH_USER?.trim();
+  if (!user) throw new Error("AUTH_USER must be set with AUTH_PASSWORD_HASH");
+  const secret = env.SESSION_SECRET ?? "";
+  if (secret.length < 32) {
+    throw new Error(
+      "SESSION_SECRET must be at least 32 characters with AUTH_PASSWORD_HASH (`openssl rand -base64 48`)",
+    );
+  }
+  const sessionDays = Number(env.AUTH_SESSION_DAYS ?? 7);
+  if (!Number.isFinite(sessionDays) || sessionDays <= 0 || sessionDays > 90) {
+    throw new Error(`AUTH_SESSION_DAYS must be between 1 and 90, got "${env.AUTH_SESSION_DAYS}"`);
+  }
+  const secureCookie = parseSwitch(env.AUTH_COOKIE_SECURE, true);
+  if (secureCookie === undefined) {
+    throw new Error(`AUTH_COOKIE_SECURE must be true or false, got "${env.AUTH_COOKIE_SECURE}"`);
+  }
+  return { user, passwordHash, secret, sessionDays, secureCookie };
 }
 
 /** An on/off variable: unset is the fallback, anything that is not clearly on or off is undefined */

@@ -30,6 +30,7 @@ const server = createApp(db, {
   guardian: { hubPorts: config.guardianHubPorts },
   newioEnabled: config.newioEnabled,
   fsRoot: config.fsRoot,
+  auth: config.auth,
 }).listen(config.port, config.host, () => {
   console.log(`[api] listening on http://${config.host}:${config.port}`);
 });
