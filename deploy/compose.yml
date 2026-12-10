@@ -26,9 +26,9 @@ services:
     container_name: aos-app
     hostname: aos
     env_file: .env
+    # No PORT or HOST here: launchpad's Strapi and Next, and any dev server an agent starts, read
+    # them too, and an env var wins over their .env. The backend gets its HOST in av-prod.sh.
     environment:
-      HOST: 0.0.0.0
-      PORT: "3010"
       OBSERVABILITY_DATABASE_URL: postgres://acp:${OBSERVABILITY_DB_PASSWORD:?set OBSERVABILITY_DB_PASSWORD in deploy/.env}@observability-db:5432/acp_observability
       NEWIO_ENABLED: "false"
       FS_ROOT: /workspaces
