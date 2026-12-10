@@ -26,6 +26,15 @@ export default defineConfig({
     watch: false,
   },
   base: "/use-acp/",
+  build: {
+    rollupOptions: {
+      // The demo, and the login page the deployed gateway sends people to (demo/login.html)
+      input: {
+        main: path.resolve(import.meta.dirname, "demo/index.html"),
+        login: path.resolve(import.meta.dirname, "demo/login.html"),
+      },
+    },
+  },
   server: {
     // The observability backend; the browser only ever talks to the dev server's origin
     proxy: { "/api": "http://127.0.0.1:3010" },

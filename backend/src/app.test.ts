@@ -67,6 +67,7 @@ describe("loadConfig", () => {
       guardianHubPorts: [3003, 3005, 3007, 3008, 3009],
       newioEnabled: true,
       fsRoot: null,
+      auth: null,
     });
   });
 

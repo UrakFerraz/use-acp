@@ -17,9 +17,11 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { AgentCard } from "@/components/agent-card";
 import { AgentConfigDialog, type AgentModelConfig } from "@/components/agent-config-dialog";
+import { BrandLogo } from "@/components/brand-logo";
 import { ModeToggle } from "@/components/mode-toggle";
 import { SidebarPeekList } from "@/components/newio/peek/sidebar-peek-list";
 import { type PresetItem, PresetSelector } from "@/components/preset-selector";
+import { SignOutButton } from "@/components/sign-out-button";
 import { TeamSelector } from "@/components/team-selector";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -220,24 +222,7 @@ export function AppSidebar({
       <SidebarHeader className="border-b">
         <div className="flex items-center gap-2 px-1 py-1">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-secondary text-primary-foreground">
-            <svg
-              version="1.2"
-              baseProfile="tiny"
-              id="Layer_1"
-              xmlns="http://www.w3.org/2000/svg"
-              xmlnsXlink="http://www.w3.org/1999/xlink"
-              x="0px"
-              y="0px"
-              viewBox="0 0 705 369.8"
-              overflow="visible"
-              xmlSpace="preserve"
-              aria-hidden="true"
-            >
-              <polygon fill="#1C75BC" points="245.8,0 134.6,0 0,369.8 111.3,369.8 " />
-              <polygon fill="#1C75BC" points="385.9,369.8 274.7,369.8 140.1,0 251.3,0 " />
-              <polygon fill="#1C75BC" points="564.9,369.8 453.6,369.8 319,0 430.3,0 " />
-              <polygon fill="#1C75BC" points="705,0 593.7,0 459.1,369.8 570.4,369.8 " />
-            </svg>
+            <BrandLogo />
           </div>
           <div className="min-w-0 flex-1 leading-tight">
             <h1 className="truncate text-sm font-semibold">Agents OS</h1>
@@ -422,6 +407,7 @@ export function AppSidebar({
       <SidebarFooter className="border-t">
         {/* Deployed, the server runs the hubs: there is nothing to start by hand */}
         {!DEPLOYMENT.hubBase && <RunCommand agent={selectedAgent} />}
+        <SignOutButton />
       </SidebarFooter>
       <SidebarRail />
       <AgentConfigDialog
