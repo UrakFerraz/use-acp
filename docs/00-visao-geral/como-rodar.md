@@ -33,7 +33,7 @@ O backend e os testes do backend leem `.env.local`, na raiz do repositório.
 | `TEAMS_BASE_URL`, `TEAMS_API_KEY`, `TEAMS_MODEL` | Agents Teams | o gateway do OpenCode, modelo `auto/best-coding-fast` | O modelo do supervisor |
 | `FACTORY_API_URL` | Software Factory | o `observability.api` do roster | Para onde vai o trace dos runs |
 | `ENGINEER_NAME` | Software Factory | o `user.name` do git | Quem aparece como autor do pedido |
-| `LAUNCHPAD_STRAPI_TOKEN` | Software Factory, roster `design-system` | **obrigatória** para esse roster | Token de API do admin do Strapi (acesso total): o `content_editor` grava o rascunho da landing pelo MCP do Strapi. O hub não lê `.env.local`: exporte no shell do painel `av:0.8` antes de iniciar o hub |
+| `LAUNCHPAD_STRAPI_TOKEN` | Software Factory, roster `design-system` | **obrigatória** para esse roster | Token de API do admin do Strapi (acesso total): o `content_editor` grava o rascunho da landing pelo MCP do Strapi. O hub não lê `.env.local` sozinho: o `scripts/av.sh` sobe o hub 3009 com `node --env-file-if-exists=.env.local` |
 | `LAUNCHPAD_STRAPI_URL` | Software Factory, roster `design-system` | `http://localhost:1337` | Onde está o Strapi do launchpad (o MCP fica em `/mcp`) |
 | `AGY_BIN` | Ponte agy | `agy` | O binário do Antigravity |
 | `NEWIO_HOME` | Backend e connector | `~/.newio-demo` | Daemon token e arquivos do Newio |
@@ -60,21 +60,13 @@ flowchart TD
 
 ## A sessão tmux `av`
 
-No dia a dia, tudo roda numa sessão tmux chamada `av`, um painel por processo:
+No dia a dia, tudo roda numa sessão tmux chamada `av`, um painel por processo, numa janela só. Um comando sobe tudo, na ordem certa:
 
-| Painel | Processo |
-|---|---|
-| `av:0.0` | `pnpm backend:dev` |
-| `av:0.1` | `pnpm newio:connector` |
-| `av:0.2` | `pnpm dev` (Vite) |
-| `av:0.3` | Hub 3003, Claude Code |
-| `av:0.4` | Hub 3005, Codex |
-| `av:0.5` | Hub 3006, OpenCode |
-| `av:0.6` | Hub 3007, Antigravity |
-| `av:0.7` | Hub 3008, Agents Teams |
-| `av:0.8` | Hub 3009, Software Factory |
+```bash
+scripts/av.sh
+```
 
-O kanban worker (`pnpm kanban:worker`) roda num painel à parte, quando necessário.
+O layout, a ordem de subida e o que acontece ao rodar de novo estão em [A sessão tmux `av`](sessao-av.md).
 
 Cada hub mostra no terminal todo o tráfego das suas conexões. Os hubs carregam o código ao iniciar, então uma mudança em `demo/hub`, `demo/teams-acp` ou `demo/software-factory-acp` só vale depois de reiniciar o painel e recarregar a página. O backend roda com `node --watch` e se reinicia sozinho quando um arquivo que ele carrega muda.
 
@@ -83,7 +75,7 @@ Cada hub mostra no terminal todo o tráfego das suas conexões. Os hubs carregam
 Olhe o sistema rodando antes de olhar o código:
 
 ```bash
-tmux capture-pane -p -t av:0.3        # o que o hub do Claude está dizendo
+tmux capture-pane -p -t av:0.4        # o que o hub do Claude está dizendo
 ss -ltnp | grep -E '30(0[3-9]|10)'    # quem está ouvindo em cada porta
 curl -s localhost:3003/status         # o hub responde? quais clientes e sessões tem?
 ```
