@@ -1,5 +1,4 @@
 {
-  "modelProvider": "gemini",
   "model": "Gemini 4 Neon (Medium)",
   "colorScheme": "dark",
   "permissions": {

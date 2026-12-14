@@ -33,8 +33,9 @@ services:
       NEWIO_ENABLED: "false"
       FS_ROOT: /workspaces
       GUARDIAN_HUB_PORTS: 3003,3005,3007,3009
-      # codex-acp signs in with OPENAI_API_KEY, without asking
-      DEFAULT_AUTH_REQUEST: '{"methodId":"api-key"}'
+      # codex-acp uses the ChatGPT sign-in saved in ~/.codex (codex login --device-auth, once),
+      # as Codex does on the developer's machine
+      DEFAULT_AUTH_REQUEST: '{"methodId":"chat-gpt"}'
       # Codex sessions start in "Full access". Its other modes sandbox each command with bwrap,
       # which needs user namespaces that Docker doesn't give a container: every command would
       # fail. The container is the sandbox instead (no root, no Docker socket, only its volumes).

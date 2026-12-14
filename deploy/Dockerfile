@@ -35,7 +35,9 @@ RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chrome \
 RUN npm install -g "pnpm@${PNPM_VERSION}" \
         "@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION}" \
         "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}" \
-    && npm cache clean --force
+    && npm cache clean --force \
+    && ln -s /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
+    && codex --version
 
 # Launchpad pins Yarn 4 (packageManager): corepack's yarn replaces the image's Yarn 1
 RUN rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg && corepack enable yarn
