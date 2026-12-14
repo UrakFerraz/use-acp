@@ -123,15 +123,23 @@ ssh n8n-prod /opt/aos/deploy/up.sh        # git pull, build das imagens, up -d
 
 O [`up.sh`](../../deploy/up.sh) recusa rodar sem o `.env`, com o `.env` legível por outros ou sem o login configurado. Os volumes ficam: o launchpad, os `node_modules` dele e o banco sobrevivem a um rebuild.
 
-### Chaves de API
+### Login dos motores: as assinaturas, como no tmux local
 
-No `/opt/aos/deploy/.env`:
+Os três motores entram com as contas das assinaturas, como no `av` da máquina local, não com chaves de API. O uso na produção sai das **mesmas cotas** do uso local (a janela de 5 horas do Claude, os limites do ChatGPT e do Google AI Pro): um run grande na VPS consome a cota do dia de trabalho local, e vice-versa. O plano da troca está em [demo/HOSTINGER-SUBSCRIPTION-LOGIN-PLAN.md](../../demo/HOSTINGER-SUBSCRIPTION-LOGIN-PLAN.md).
 
-| Motor | Variável | Observação |
-|---|---|---|
-| Claude Code | `ANTHROPIC_API_KEY` | |
-| Codex | `OPENAI_API_KEY` | O compose define `DEFAULT_AUTH_REQUEST` para ele entrar com a chave sem perguntar |
-| Antigravity (agy) | `GEMINI_API_KEY` | O `~/.gemini/antigravity-cli/settings.json` do container tem `modelProvider: "gemini"` (criado de [`deploy/agy-settings.json`](../../deploy/agy-settings.json) na primeira subida) |
+| Motor | Login | Onde fica | Como renovar |
+|---|---|---|---|
+| Claude Code | `CLAUDE_CODE_OAUTH_TOKEN` no `.env` | `/opt/aos/deploy/.env` | Na máquina local, `claude setup-token` (o token dura cerca de 1 ano); grave no `.env` e recrie o `aos-app` |
+| Codex | Conta ChatGPT | `~/.codex/auth.json` no volume `app-home` | `docker exec -it aos-app codex login --device-auth`, abrir https://auth.openai.com/codex/device e digitar o código (vale 15 min). A conta precisa de **Settings → Security → login com código de dispositivo** ativado |
+| Antigravity (agy) | Conta Google (Google AI Pro) | `~/.gemini/antigravity-cli/` no volume `app-home` | `docker exec -it aos-app agy login --no-browser`, abrir a URL e colar o código no terminal em **até 5 minutos** |
+
+- O Codex e o agy renovam o próprio acesso sozinhos; recriar o container não perde os logins, que ficam no volume `app-home`. Para conferir: `docker exec aos-app codex login status` ("Logged in using ChatGPT") e `docker exec aos-app agy login --status` (saída 0).
+- O compose define `DEFAULT_AUTH_REQUEST={"methodId":"chat-gpt"}`: o `codex-acp` usa o login do ChatGPT já salvo.
+- O `settings.json` do agy não tem `modelProvider`: sem ele, o agy usa a conta Google. Ele é criado de [`deploy/agy-settings.json`](../../deploy/agy-settings.json) só quando falta.
+
+#### Chaves de API guardadas
+
+As chaves de API continuam no `.env` da VPS, guardadas para fluxos futuros, em nomes que nenhum motor lê: `AOS_ANTHROPIC_API_KEY`, `AOS_OPENAI_API_KEY` e `AOS_GEMINI_API_KEY`. Os nomes padrão (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) ficam **vazios**: uma chave definida neles vence o login da assinatura e passa a cobrar por token. O Codex também grava uma chave no `~/.codex/auth.json` quando entra por ela; se isso acontecer, `codex logout` e o login do ChatGPT de novo.
 
 Depois de editar o `.env`, recrie o `aos-app` para ele ler os valores novos:
 
@@ -176,11 +184,13 @@ O `data.db` copiado com o Strapi rodando pode pegar uma escrita no meio; para um
 - **`PORT` e `HOST` não são do container inteiro.** Só o comando do backend recebe `HOST=0.0.0.0`. Uma `PORT` global faria o Strapi, o Next e qualquer servidor que um agente suba tentar a porta do backend.
 - **A pasta padrão das sessões é `/workspaces`** (`VITE_ACP_DEFAULT_FOLDER`), o volume e a raiz do seletor de pastas (`FS_ROOT`). Fora dele, arquivos somem quando o container é recriado.
 - **O guard de memória do factory** lê o limite do container (cgroup v2: 4 GB + swap), não a memória da VPS.
-- **Custo.** Com chave de API, o cache do Claude dura 5 minutos. O Codex e o agy aparecem no Observability como "sem custo informado".
+- **Custo.** Pelas assinaturas, não há cobrança por token: o limite são as cotas de cada plano, compartilhadas com o uso local. O Observability mostra o custo do Claude como o equivalente em API; o Codex e o agy aparecem como "sem custo informado".
 - **Next na primeira compilação.** Logo depois da primeira subida, o Turbopack registrou o erro `next/font/google queries have exactly one entry` e a página `/en` respondeu 500; depois do redeploy, a mesma página passou a responder 200 com o conteúdo e as imagens. Se voltar, o painel do launchpad mostra o erro, e uma compilação do zero na máquina local não o reproduz.
 
 ## Pendências
 
 - [x] As três chaves de API no `.env` da VPS. Em 2026-12-14, um prompt pela internet (login, gateway, `wss://`) respondeu em cada motor: Claude Code, Codex (`gpt-6-astra`, que também rodou `pwd && whoami` no container: `/workspaces`, `node`) e agy (`gemini-4-neon-medium`).
-- [ ] Um run curto do factory, um card do Kanban até Review e um ADW `ds_*` passando do preflight.
-- [ ] Opcional: vigiar o `docker stats` num run de factory com o launchpad ligado; se faltar memória, o caminho é o KVM 4.
+- [x] Os três motores pelas assinaturas (2026-12-14, branch `feat/producao-assinaturas`): um prompt pela internet respondeu em cada um (Claude; Codex em `gpt-6-luna`, que também rodou `pwd && whoami`: `/workspaces`, `node`; agy em `gemini-4-neon-medium`).
+- [x] Um card do Kanban com o ADW `plan_build_test` foi de In Progress a Review: plano e build no Claude, `npm test` com 3 de 3 passando, um commit no repositório de teste `/workspaces/smoke-test`. O `aos-app` ficou em cerca de 2 GB, abaixo do limite de 4 GB.
+- [x] Um ADW `ds_component` no launchpad passou do preflight (guia de design, Next em :3000 e Strapi em :1337 respondendo) e do brief; o pedido era vago de propósito, e o planner parou pedindo esclarecimento, sem tocar no git do launchpad.
+- [ ] Opcional: um ADW `ds_*` completo, com o QA no navegador, vigiando o `docker stats`; se faltar memória, o caminho é o KVM 4.
