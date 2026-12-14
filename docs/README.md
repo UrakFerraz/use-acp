@@ -34,6 +34,7 @@ Esta documentação descreve como cada parte funciona hoje, com fluxogramas, e t
 | [07-newio](07-newio/README.md) | Contas, DMs, grupos, Work Sessions, agentes e connector | pronto |
 | [08-memoria-e-contexto](08-memoria-e-contexto/README.md) | Memória, janelas de contexto, persistência de sessões e handoffs | pronto |
 | [09-producao-aws](09-producao-aws/README.md) | Arquitetura alvo na AWS e plano de migração em estágios | pronto |
+| [10-producao-hostinger](10-producao-hostinger/README.md) | A produção em aos.newnext.tech: containers, login, operação, launchpad e pendências | pronto |
 | [apresentacao](apresentacao/README.md) | Para o time de negócios: registro da ideia de AI-native SDLC e as fontes de slides e podcast para o NotebookLM | pronto |
 | [ai-native-sdlc](ai-native-sdlc/README.md) | Guia para implementar o AI-native SDLC nos projetos Next.js + Strapi na AWS (fora deste repositório) | pronto |
 
