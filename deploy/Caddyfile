@@ -79,10 +79,11 @@
 			file_server
 		}
 		handle / {
-			redir /use-acp/ 302
+			# `*`: without a matcher token, Caddy reads the first path as one and the code as the target
+			redir * /use-acp/ 302
 		}
 		handle /use-acp {
-			redir /use-acp/ 308
+			redir * /use-acp/ 308
 		}
 		handle {
 			respond 404
