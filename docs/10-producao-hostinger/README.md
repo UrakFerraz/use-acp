@@ -181,6 +181,6 @@ O `data.db` copiado com o Strapi rodando pode pegar uma escrita no meio; para um
 
 ## Pendências
 
-- [ ] `ANTHROPIC_API_KEY` e `OPENAI_API_KEY` no `.env` da VPS (o `GEMINI_API_KEY` já está). Sem elas, o Claude Code e o Codex conectam mas não respondem a prompts, e o factory e o kanban, que usam os dois, não rodam.
-- [ ] O checkpoint do estágio 5 com as chaves: um prompt em cada motor, um run curto do factory, um card do Kanban até Review e um ADW `ds_*` passando do preflight.
+- [x] As três chaves de API no `.env` da VPS. Em 2026-12-14, um prompt pela internet (login, gateway, `wss://`) respondeu em cada motor: Claude Code, Codex (`gpt-6-astra`, que também rodou `pwd && whoami` no container: `/workspaces`, `node`) e agy (`gemini-4-neon-medium`).
+- [ ] Um run curto do factory, um card do Kanban até Review e um ADW `ds_*` passando do preflight.
 - [ ] Opcional: vigiar o `docker stats` num run de factory com o launchpad ligado; se faltar memória, o caminho é o KVM 4.
