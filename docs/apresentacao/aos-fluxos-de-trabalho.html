@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluxos de trabalho do AOS</title>
+<meta name="claude:search" content="Apresentação interativa em slides sobre o AOS, a plataforma de agentes que une os times de negócios, UX e desenvolvimento. Mostra com animações o quadro Kanban, a esteira da fábrica de software, o design system como base de páginas e componentes, o caminho de seis tipos de demanda até a cloud, a observabilidade com estimativa de gastos e a gestão do contexto dos agentes. Navega-se com as setas, e cada fluxo tem um botão para reproduzir a animação.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--g:#00463c;--g2:#0b5a4d;--g3:#02372f;--line:#2f7a6b;--ink:#ffffff;--soft:#cfe5da;--lime:#e6f5c8;--coral:#ff6f59;
+--neg:#ffb495;--ux:#cbbcff;--dev:#86e6d6;--aos:#e6f5c8;--cloud:#ffffff;--ease:cubic-bezier(.2,.7,.2,1)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--g);color:var(--ink);font:16px/1.55 Inter,Arial,sans-serif;overflow:hidden}
+h1,h2,h3{font-family:'Inter Tight',Inter,Arial,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(40px,7vw,96px);letter-spacing:-.02em}
+h2{font-size:clamp(28px,3.6vw,52px);letter-spacing:-.01em}
+h3{font-size:clamp(18px,1.6vw,22px)}
+p{margin:0}
+.lead{color:var(--soft);font-size:clamp(16px,1.35vw,20px);max-width:70ch}
+.small{font-size:14px;color:var(--soft)}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--lime);outline-offset:3px}
+
+/* deck */
+.deck{height:100%;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
+.deck::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;height:100%;scroll-snap-align:start;overflow-y:auto;display:flex;flex-direction:column;gap:clamp(16px,2.4vh,28px);
+padding:clamp(24px,5vh,64px) max(5vw,16px) 104px}
+.slide>header{display:flex;flex-direction:column;gap:10px;max-width:1240px}
+.wrap{width:100%;max-width:1400px;margin-inline:auto;display:flex;flex-direction:column;gap:clamp(16px,2.4vh,28px);flex:1}
+.kick{color:var(--lime);font-weight:600;font-size:15px}
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:12px;padding:12px max(5vw,16px);background:linear-gradient(transparent,var(--g3) 40%);z-index:5}
+.bar .nav{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--g2);font-size:22px;line-height:1}
+.bar .nav:disabled{opacity:.35;cursor:default}
+.dots{display:flex;gap:6px;flex-wrap:wrap;flex:1;justify-content:center}
+.dots button{width:12px;height:12px;padding:0;border-radius:50%;border:0;background:var(--line);transition:background .3s,transform .3s}
+.dots button[aria-current=true]{background:var(--lime);transform:scale(1.35)}
+.count{font-variant-numeric:tabular-nums;color:var(--soft);font-size:14px;min-width:56px;text-align:right}
+
+/* actor chips */
+.who{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding:4px 12px 4px 8px;border-radius:99px;background:rgba(255,255,255,.08);white-space:nowrap}
+.who::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
+.neg{--c:var(--neg)}.ux{--c:var(--ux)}.dev{--c:var(--dev)}.aos{--c:var(--aos)}.cloud{--c:var(--cloud)}
+
+/* generic panels */
+.panel{background:var(--g2);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.g5{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+
+/* step reveal driven by the player */
+[data-s]{transition:opacity .5s var(--ease),transform .5s var(--ease),background-color .4s,border-color .4s,box-shadow .4s,color .4s}
+.play [data-s]:not(.on){opacity:.18}
+.play .rise[data-s]:not(.on){transform:translateY(14px)}
+.ctrl{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ctrl button{min-height:44px;padding:0 18px;border-radius:99px;border:1px solid var(--line);background:var(--g2);font-weight:600}
+.ctrl button.pri{background:var(--lime);color:var(--g3);border-color:var(--lime)}
+.log{background:var(--g3);border-radius:14px;padding:14px 16px;min-height:112px;max-height:200px;overflow-y:auto;font-size:15px;display:flex;flex-direction:column;gap:6px}
+.log p{color:var(--soft);animation:in .45s var(--ease) both}
+.log p b{color:var(--ink)}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+@media(max-width:600px){.dots button{display:none}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--soft);font-weight:400}.stack td:first-child{padding-inline-start:0;font-size:17px}.stack td:first-child::before{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="deck" id="deck">
+<style>
+/* capa */
+.hero{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px;align-items:stretch;margin-top:auto}
+.hero .st{position:relative;padding:22px 20px 20px;border-radius:18px;background:var(--g2);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px;animation:in .7s var(--ease) both;animation-delay:calc(var(--i)*160ms + 200ms)}
+
+.hero .st+.st::before{content:"";position:absolute;left:-36px;top:50%;width:36px;height:3px;background:repeating-linear-gradient(90deg,var(--lime) 0 8px,transparent 8px 14px);background-size:28px 3px;animation:flow 1.2s linear infinite}
+@keyframes flow{to{background-position:28px 0}}
+.hero .st.key{background:var(--lime);color:var(--g3);border-color:var(--lime)}
+.hero .st.key p{color:var(--g3)}
+.hero .st p{color:var(--soft);font-size:15px}
+.mini{height:96px;border-radius:10px;background:var(--g3);position:relative;overflow:hidden}
+.key .mini{background:#cfe3b0}
+.mini i{position:absolute;display:block;border-radius:5px;background:var(--c,rgba(255,255,255,.25))}
+@media(max-width:820px){.hero{grid-template-columns:1fr 1fr;gap:16px}.hero .st+.st{margin-left:0}.hero .st+.st::before{display:none}}
+@media(max-width:460px){.hero{grid-template-columns:1fr}}
+/* orbit */
+.orbit{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,300px) minmax(0,1fr);grid-template-rows:auto auto auto;gap:22px 28px;align-items:center;flex:1}
+.orbit .team{animation:in .6s var(--ease) both;animation-delay:calc(var(--i)*180ms)}
+.orbit .team h3{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.orbit .team h3::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--c)}
+.orbit .team ul{margin:0;padding-left:18px;color:var(--soft)}
+.core{grid-column:2;grid-row:2;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;position:relative;text-align:center}
+.core::before{content:"";position:absolute;inset:0;border-radius:50%;border:2px dashed var(--lime);animation:spin 40s linear infinite}
+.core::after{content:"";position:absolute;inset:14%;border-radius:50%;background:var(--lime);box-shadow:0 0 0 14px rgba(230,245,200,.12),0 0 0 30px rgba(230,245,200,.06);animation:pulse 3s ease-in-out infinite alternate}
+.core div{position:relative;z-index:1;color:var(--g3);padding:0 18%}
+.core b{font:700 clamp(30px,3.4vw,48px)/1 'Inter Tight',sans-serif;display:block}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{to{box-shadow:0 0 0 20px rgba(230,245,200,.14),0 0 0 42px rgba(230,245,200,.05)}}
+.o-ux{grid-column:2;grid-row:1}.o-neg{grid-column:1;grid-row:2}.o-dev{grid-column:3;grid-row:2}.o-cloud{grid-column:2;grid-row:3;text-align:center}
+@media(max-width:820px){.orbit{grid-template-columns:1fr;grid-template-rows:none}.orbit>*{grid-column:1!important;grid-row:auto!important}.core{width:min(240px,70%);justify-self:center}}
+/* DS primeiro */
+.layers{display:flex;flex-direction:column;gap:0;max-width:880px;width:100%}
+.layer{display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;align-items:center;padding:16px 20px;border-radius:16px;background:var(--g2);border:1px solid var(--line)}
+.layer+.arrow{height:30px;margin-left:92px;width:3px;background:var(--lime);position:relative}
+.arrow::after{content:"";position:absolute;bottom:-2px;left:-6px;border:7.5px solid transparent;border-top:9px solid var(--lime);border-bottom:0}
+.layer.ds{background:var(--lime);color:var(--g3);border-color:var(--lime);padding:22px 20px;box-shadow:0 0 0 6px rgba(230,245,200,.15)}
+.layer.ds .small,.layer.ds p{color:var(--g3)}
+.layer p{color:var(--soft);font-size:15px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tags span{font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;background:rgba(2,55,47,.12)}
+.rules{display:flex;flex-direction:column;gap:14px;max-width:420px}
+.rule{border-left:4px solid var(--lime);padding:6px 0 6px 16px}
+.rule b{display:block;font:700 20px/1.2 'Inter Tight',sans-serif;margin-bottom:4px}
+.rule p{color:var(--soft);font-size:15px}
+.dsrow{display:flex;gap:clamp(20px,4vw,56px);align-items:flex-start;flex-wrap:wrap}
+@media(max-width:560px){.layer{grid-template-columns:1fr;gap:6px}.layer+.arrow{margin-left:24px}}
+</style>
+
+<!-- 1 capa -->
+<section class="slide" id="capa" data-title="Capa">
+<div class="wrap">
+<span class="kick">Negócios, UX e Desenvolvimento num fluxo só</span>
+<h1>AOS: do protótipo<br>à página no ar</h1>
+<p class="lead">Como o AOS conecta o pedido de negócios, o design do time de UX e o trabalho do time de desenvolvimento, com o design system como base de tudo o que vai para as páginas.</p>
+<div class="ctrl"><span class="who neg">Negócios</span><span class="who ux">UX</span><span class="who dev">Desenvolvimento</span><span class="who aos">AOS</span><span class="who cloud">cloud</span></div>
+<div class="hero">
+<div class="st" style="--i:0"><div class="mini"><i style="left:10%;top:14%;width:50%;height:14%;--c:var(--ux)"></i><i style="left:10%;top:38%;width:80%;height:22%"></i><i style="left:10%;top:70%;width:24%;height:16%;--c:var(--ux)"></i><i style="left:40%;top:70%;width:24%;height:16%"></i></div><h3>Protótipo no Figma</h3><p>O UX cria, e Negócios aprova</p></div>
+<div class="st key" style="--i:1"><div class="mini"><i style="left:8%;top:14%;width:22%;height:30%;--c:#9fc77a"></i><i style="left:36%;top:14%;width:22%;height:30%;--c:#7fb6a6"></i><i style="left:64%;top:14%;width:28%;height:30%;--c:#c3a9ff"></i><i style="left:8%;top:56%;width:84%;height:30%;--c:#a9cf8a"></i></div><h3>Design system</h3><p>Tokens, seções e componentes, sempre primeiro</p></div>
+<div class="st" style="--i:2"><div class="mini"><i style="left:8%;top:10%;width:84%;height:30%;--c:var(--dev)"></i><i style="left:8%;top:48%;width:40%;height:40%"></i><i style="left:52%;top:48%;width:40%;height:40%"></i></div><h3>Página e Strapi</h3><p>Montada só com o que está no design system</p></div>
+<div class="st" style="--i:3"><div class="mini"><i style="left:30%;top:30%;width:40%;height:40%;border-radius:50%;--c:rgba(255,255,255,.55)"></i><i style="left:18%;top:44%;width:64%;height:30%;border-radius:40px;--c:rgba(255,255,255,.35)"></i></div><h3>No ar, na cloud</h3><p>Depois da aprovação, com conferência</p></div>
+</div>
+</div>
+</section>
+
+<!-- 2 quem participa -->
+<section class="slide" id="times" data-title="Quem participa">
+<div class="wrap">
+<header><span class="kick">Quem participa</span><h2>Três times em volta do AOS</h2><p class="lead">Cada time continua dono do que já é seu. O AOS recebe os pedidos, executa as receitas com agentes, registra tudo e publica na cloud depois da aprovação.</p></header>
+<div class="orbit">
+<div class="panel team o-ux ux" style="--i:0"><h3>UX</h3><ul><li>Cria e atualiza os protótipos no Figma</li><li>É dono do design system</li><li>Confere a fidelidade ao design</li></ul></div>
+<div class="panel team o-neg neg" style="--i:1"><h3>Negócios</h3><ul><li>Abre os pedidos no Kanban</li><li>Aprova protótipos e entregas</li><li>Edita e publica o conteúdo</li></ul></div>
+<div class="core"><div><b>AOS</b><span>Kanban, fábrica de software e agentes</span></div></div>
+<div class="panel team o-dev dev" style="--i:2"><h3>Desenvolvimento</h3><ul><li>Conduz e orienta os agentes</li><li>Revisa e decide sobre o código</li><li>Cuida da arquitetura e das receitas</li></ul></div>
+<div class="o-cloud" style="--i:3"><span class="who cloud">cloud</span><p class="small" style="margin-top:6px">Onde o site, o CMS e o AOS ficam no ar</p></div>
+</div>
+</div>
+</section>
+
+<!-- 3 design system primeiro -->
+<section class="slide play" id="design-system-primeiro" data-title="Design system primeiro" data-auto>
+<div class="wrap">
+<header><span class="kick">O princípio</span><h2>O design system vem primeiro</h2><p class="lead">Toda página e todo componente dependem das especificações do design system. O que o UX cria entra primeiro nele, e só depois vai para as páginas.</p></header>
+<div class="dsrow">
+<div class="layers">
+<div class="layer rise" data-s="1" data-say="<b>UX</b> cria ou atualiza o protótipo no Figma."><span class="who ux">UX</span><div><h3>Protótipo no Figma</h3><p>Telas, estados, versões para celular e anotações</p></div></div>
+<div class="arrow" data-s="2"></div>
+<div class="layer rise" data-s="2" data-say="<b>Negócios</b> aprova o protótipo."><span class="who neg">Negócios</span><div><h3>Aprovação</h3><p>O protótipo aprovado é o ponto de partida</p></div></div>
+<div class="arrow" data-s="3"></div>
+<div class="layer ds rise" data-s="3" data-say="As seções e os componentes entram <b>primeiro no design system</b>, com documentação e vitrine."><span class="who ux" style="background:rgba(2,55,47,.12)">UX + AOS</span><div><h3>Design system</h3><p>A especificação que todos os fluxos consultam</p><div class="tags"><span>tokens</span><span>seções</span><span>componentes</span><span>documentação</span><span>vitrine</span><span>bloco no Strapi</span></div></div></div>
+<div class="arrow" data-s="4"></div>
+<div class="layer rise" data-s="4" data-say="A página é montada <b>só com componentes do design system</b>, no código e no Strapi."><span class="who dev">Dev + AOS</span><div><h3>Páginas</h3><p>No código e no Strapi, só com o que existe no design system</p></div></div>
+<div class="arrow" data-s="5"></div>
+<div class="layer rise" data-s="5" data-say="Depois da aprovação, a página vai para a <b>cloud</b>."><span class="who cloud">cloud</span><div><h3>No ar</h3><p>Publicada depois da aprovação</p></div></div>
+</div>
+<div class="rules">
+<div class="rule rise" data-s="3"><b>Tudo o que o UX cria entra primeiro no design system</b><p>Uma seção nova de uma LP nasce como componente, com documentação, demonstração e bloco no Strapi.</p></div>
+<div class="rule rise" data-s="4"><b>Nenhuma página usa o que não está no design system</b><p>Se falta um componente, a LP sai sem ele, e a falta vira um pedido de componente.</p></div>
+<div class="rule rise" data-s="5"><b>Uma mudança no design system chega a todas as páginas</b><p>Tokens e componentes são os mesmos em toda página que os usa.</p></div>
+<div class="log" aria-live="polite"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</div>
+</section>
+<style>
+/* peças */
+.piece{display:flex;flex-direction:column;gap:10px;animation:in .6s var(--ease) both;animation-delay:calc(var(--i)*120ms)}
+.piece svg{width:56px;height:56px}
+.piece p{color:var(--soft);font-size:15px}
+.piece ul{margin:0;padding-left:18px;color:var(--soft);font-size:15px}
+/* kanban */
+.board{display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:14px;min-width:920px}
+.col{background:var(--g3);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px}
+.col h3{font-size:16px;display:flex;justify-content:space-between;color:var(--soft);padding:2px 4px}
+.kc{background:var(--g2);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:15px}
+.kc .t{font-weight:600}
+.kc .meta{display:flex;gap:6px;flex-wrap:wrap}
+.kc .meta span{font-size:13px;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.08);color:var(--soft)}
+.kc.hot{border:2px solid var(--lime);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.kc .badge{font-size:13px;font-weight:600;padding:3px 10px;border-radius:8px;background:rgba(230,245,200,.14);color:var(--lime)}
+.kc .badge.ok{background:var(--lime);color:var(--g3)}
+.play .kc [data-s]:not(.on){display:none}
+.prog{height:8px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--lime);transition:width 2.2s linear}
+.prog.on i{width:100%}
+.scroll{overflow-x:auto;padding-bottom:6px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:20px;align-items:start}
+@media(max-width:1000px){.two{grid-template-columns:1fr}}
+/* fábrica */
+.belt{display:flex;align-items:stretch;gap:0;min-width:980px;position:relative;padding-top:8px}
+.ph{flex:1;background:var(--g2);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:6px;position:relative}
+.ph h3{font-size:17px}
+.ph p{font-size:14px;color:var(--soft);flex:1}
+.ph .role{font-size:13px;font-weight:600;color:var(--g3);background:var(--dev);border-radius:99px;padding:2px 10px;align-self:flex-start;margin-top:6px}
+.ph{min-height:200px}
+.ph.on{border-color:var(--lime);box-shadow:0 0 0 3px rgba(230,245,200,.18)}
+.gate{flex:0 0 40px;display:grid;place-items:center}
+.gate i{width:22px;height:22px;border-radius:50%;background:var(--line);display:block;transition:background .4s,box-shadow .4s}
+.gate.on i{background:var(--lime);box-shadow:0 0 0 6px rgba(230,245,200,.18)}
+.ph.bad{border-color:var(--coral)!important;box-shadow:0 0 0 3px rgba(255,111,89,.25)!important}
+.gate.bad i{background:var(--coral)}
+.ph .st{font-size:13px;font-weight:600;color:var(--lime)}
+.ph .st.err{color:var(--coral)}
+.fix{position:absolute;left:calc(100%/7*2.6);top:100%;margin-top:14px;padding:10px 14px;border-radius:12px;background:var(--g3);border:1px dashed var(--coral);font-size:14px}
+.roles{display:flex;gap:10px;flex-wrap:wrap}
+</style>
+
+<!-- 4 peças -->
+<section class="slide" id="pecas" data-title="As peças do AOS">
+<div class="wrap">
+<header><span class="kick">As peças</span><h2>O que o AOS usa em cada pedido</h2><p class="lead">Cinco peças que trabalham juntas. O pedido nasce no Kanban, a fábrica executa uma receita, e o design system é a regra que vale para todas elas.</p></header>
+<div class="grid g5">
+<div class="panel piece" style="--i:0"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="3" y="6" width="14" height="44" rx="4" fill="#02372f"/><rect x="21" y="6" width="14" height="44" rx="4" fill="#02372f"/><rect x="39" y="6" width="14" height="44" rx="4" fill="#02372f"/><rect x="5" y="10" width="10" height="9" rx="2" fill="#ffb495"/><rect x="23" y="10" width="10" height="9" rx="2" fill="#e6f5c8"/><rect x="5" y="22" width="10" height="9" rx="2" fill="#2f7a6b"/><rect x="41" y="10" width="10" height="9" rx="2" fill="#86e6d6"/></svg><h3>Kanban</h3><p>Onde o pedido nasce e é acompanhado: Backlog, Em andamento, Revisão e Concluído.</p></div>
+<div class="panel piece" style="--i:1"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="2" y="34" width="52" height="10" rx="5" fill="#02372f"/><rect x="6" y="18" width="12" height="14" rx="3" fill="#e6f5c8"/><rect x="22" y="18" width="12" height="14" rx="3" fill="#86e6d6"/><rect x="38" y="18" width="12" height="14" rx="3" fill="#2f7a6b"/><circle cx="12" cy="10" r="3" fill="#e6f5c8"/><circle cx="28" cy="10" r="3" fill="#e6f5c8"/><circle cx="44" cy="10" r="3" fill="#2f7a6b"/></svg><h3>Fábrica de software</h3><p>As receitas: fases com agentes especializados e portões de qualidade entre elas.</p></div>
+<div class="panel piece" style="--i:2"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="22" height="22" rx="5" fill="#e6f5c8"/><rect x="30" y="4" width="22" height="22" rx="11" fill="#cbbcff"/><rect x="4" y="30" width="48" height="22" rx="5" fill="#86e6d6"/></svg><h3>Design system</h3><p>Tokens, seções e componentes com documentação e vitrine. A especificação de tudo.</p></div>
+<div class="panel piece" style="--i:3"><svg viewBox="0 0 56 56" aria-hidden="true"><rect x="6" y="6" width="44" height="44" rx="8" fill="#02372f"/><rect x="12" y="13" width="32" height="5" rx="2" fill="#ffb495"/><rect x="12" y="23" width="24" height="4" rx="2" fill="#cfe5da"/><rect x="12" y="31" width="28" height="4" rx="2" fill="#cfe5da"/><rect x="12" y="39" width="14" height="5" rx="2" fill="#e6f5c8"/></svg><h3>CMS (Strapi)</h3><p>O conteúdo das páginas: textos, banners e imagens, com rascunho e publicação.</p></div>
+<div class="panel piece" style="--i:4"><svg viewBox="0 0 56 56" aria-hidden="true"><ellipse cx="22" cy="30" rx="14" ry="12" fill="#ffffff" opacity=".85"/><ellipse cx="36" cy="26" rx="14" ry="14" fill="#ffffff"/><rect x="10" y="32" width="40" height="12" rx="6" fill="#ffffff"/></svg><h3>cloud</h3><p>Onde o site, o CMS e o AOS ficam no ar. Publica só o que foi aprovado.</p></div>
+</div>
+<p class="small">As receitas usam agentes com papéis definidos: quem planeja, quem constrói, quem revisa, quem confere no navegador e quem edita o conteúdo. O time de desenvolvimento define e ajusta esses papéis.</p>
+</div>
+</section>
+
+<!-- 5 kanban -->
+<section class="slide play" id="kanban" data-title="Kanban" data-auto>
+<div class="wrap">
+<header><span class="kick">Kanban</span><h2>O card anda pelo quadro até a decisão de uma pessoa</h2><p class="lead">Negócios descreve o pedido no card e o move para Em andamento. O AOS escolhe a receita, a fábrica trabalha, e o card chega a Revisão com tudo anexado para uma pessoa decidir.</p></header>
+<div class="two">
+<div class="scroll"><div class="board">
+<div class="col" data-col="back"><h3>Backlog</h3>
+<div class="kc hot" data-move="2:prog,5:rev,7:done">
+<span class="t">Ajuste de layout no rodapé da home</span>
+<div class="meta"><span>layout</span><span>prioridade média</span></div>
+<span class="who neg" style="align-self:flex-start">Negócios</span>
+<span class="badge" data-s="3">Receita: ajuste de layout</span>
+<div class="prog" data-s="4"><i></i></div>
+<span class="badge" data-s="5">2 screenshots · diferenças do código</span>
+<span class="badge ok" data-s="6">Aprovado por Desenvolvimento</span>
+<span class="badge ok" data-s="7">No ar na cloud</span>
+</div>
+<div class="kc"><span class="t">Banner da campanha de inverno</span><div class="meta"><span>conteúdo</span></div></div>
+<div class="kc"><span class="t">Componente de depoimentos</span><div class="meta"><span>design system</span></div></div>
+</div>
+<div class="col" data-col="prog"><h3>Em andamento</h3></div>
+<div class="col" data-col="rev"><h3>Revisão</h3><div class="kc"><span class="t">LP de campanha</span><div class="meta"><span>LP</span><span>aguarda aprovação</span></div></div></div>
+<div class="col" data-col="done"><h3>Concluído</h3><div class="kc"><span class="t">Correção no formulário de contato</span><div class="meta"><span>bug</span></div></div></div>
+</div></div>
+<div style="display:flex;flex-direction:column;gap:12px">
+<div class="log" aria-live="polite" style="min-height:260px;max-height:340px"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+<span hidden data-s="1" data-say="<b>Negócios</b> cria o card no Backlog e descreve o pedido."></span>
+<span hidden data-s="2" data-say="O card vai para <b>Em andamento</b>. O worker do AOS pega o pedido."></span>
+<span hidden data-s="3" data-say="O <b>AOS</b> lê o card e escolhe a receita: ajuste de layout."></span>
+<span hidden data-s="4" data-say="A <b>fábrica</b> executa a receita, fase por fase, dentro das regras do design system."></span>
+<span hidden data-s="5" data-say="O card chega a <b>Revisão</b> com screenshots e as diferenças do código."></span>
+<span hidden data-s="6" data-say="Uma pessoa revisa e clica em <b>Aprovar e publicar</b>."></span>
+<span hidden data-s="7" data-say="A mudança entra na <b>cloud</b> e o card termina em Concluído."></span>
+</div>
+</div>
+</div>
+</section>
+
+<!-- 6 fábrica -->
+<section class="slide play" id="fabrica" data-title="Fábrica de software" data-auto>
+<div class="wrap">
+<header><span class="kick">Fábrica de software</span><h2>Uma receita, fase por fase, com portões de qualidade</h2><p class="lead">Cada fase tem um agente com papel definido. Entre as fases, verificações automáticas decidem se o trabalho avança. Quando algo não passa, a fase volta para correção sozinha.</p></header>
+<div class="scroll" style="padding-bottom:70px"><div class="belt">
+<div class="ph" data-s="1" data-say="O <b>pedido</b> chega do card, com anexos e a referência do protótipo."><h3>Pedido</h3><p>Texto do card, anexos e o protótipo</p><span class="role">Kanban</span></div>
+<div class="gate" data-s="2"><i></i></div>
+<div class="ph" data-s="2" data-say="O <b>planejador</b> consulta o design system e decide o que reaproveitar."><h3>Planejar</h3><p>Reaproveitar primeiro: o que já existe no design system</p><span class="role">Agente planejador</span></div>
+<div class="gate" data-s="3"><i></i></div>
+<div class="ph" data-s="3" data-say="O <b>construtor</b> escreve o código com os tokens e componentes do design system."><h3>Construir</h3><p>Só tokens e componentes do design system</p><span class="role">Agente construtor</span></div>
+<div class="gate" data-s="4" data-bad="4" data-ok="6"><i></i></div>
+<div class="ph" data-s="4" data-bad="4" data-ok="6" data-say="A <b>verificação</b> roda tipos, formato e esquemas do Strapi. Um ponto não passa."><h3>Verificar</h3><p>Tipos, formato, esquemas e documentação</p><span class="role">Automática</span><span class="st err" data-s="4" data-until="6">não passou</span><span class="st" data-s="6">passou</span></div>
+<div class="gate" data-s="6"><i></i></div>
+<div class="ph" data-s="7" data-say="O <b>revisor</b> confere o trabalho contra o plano e o design system."><h3>Revisar</h3><p>Plano, design system e qualidade do código</p><span class="role">Agente revisor</span></div>
+<div class="gate" data-s="8"><i></i></div>
+<div class="ph" data-s="8" data-say="O <b>QA</b> abre a página num navegador de verdade, no computador e no celular."><h3>Conferir</h3><p>Navegador real, computador e celular, com screenshots</p><span class="role">Agente de QA</span></div>
+<div class="gate" data-s="9"><i></i></div>
+<div class="ph" data-s="9" data-say="Tudo fica <b>registrado</b> num commit, e o card vai para Revisão."><h3>Registrar</h3><p>Commit e card em Revisão</p><span class="role">Automático</span></div>
+<div class="fix" data-s="5" data-until="6" data-say="O <b>construtor</b> corrige o que a verificação apontou, e a verificação roda de novo.">↺ Corrigir e verificar de novo</div>
+</div></div>
+<div class="two">
+<div class="log" aria-live="polite"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+<style>
+.play [data-until]:not(.on){display:none}
+.ph .st:not(.on){display:none}
+/* raias */
+.lanes{display:grid;grid-template-columns:168px repeat(var(--n),minmax(112px,1fr));grid-auto-rows:minmax(64px,auto);gap:6px 8px;min-width:calc(168px + var(--n)*120px)}
+.lane{grid-column:1/-1;border-radius:14px;background:rgba(2,55,47,.55)}
+.ln{grid-column:1;display:flex;align-items:center;padding-left:12px}
+.nd{background:var(--g2);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:12px;padding:8px 10px 8px 12px;font-size:14px;line-height:1.3;display:flex;flex-direction:column;gap:3px;margin:5px 0;align-self:center}
+.nd b{font-size:15px}
+.nd span{color:var(--soft)}
+@media(max-height:1180px){.nd>span:not(.tagds){display:none}}
+.nd.on{box-shadow:0 0 0 3px rgba(230,245,200,.25);border-color:var(--lime);border-left-color:var(--c)}
+.nd.ds{background:var(--lime);color:var(--g3);border-color:var(--lime)}
+.nd.ds span{color:var(--g3)}
+.nd.ds .tagds,.nd .tagds{color:var(--lime);align-self:flex-start;font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--g3);color:var(--lime);white-space:nowrap}
+.track{height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+.track i{display:block;height:100%;width:var(--p,0%);background:var(--lime);transition:width .6s var(--ease)}
+</style>
+
+<!-- 7 fluxo LP -->
+<section class="slide play" id="fluxo-lp" data-title="Fluxo: criação de LP" data-auto>
+<div class="wrap">
+<header><span class="kick">Fluxo 1 · criação de LP</span><h2>Uma LP nova parte do protótipo e passa pelo design system</h2><p class="lead">A página só é montada depois que todas as suas seções existem no design system. As seções que faltam são criadas lá primeiro.</p></header>
+<div class="track"><i></i></div>
+<div class="scroll"><div class="lanes" style="--n:10">
+<div class="lane" style="grid-row:1"></div><div class="lane" style="grid-row:2"></div><div class="lane" style="grid-row:3"></div><div class="lane" style="grid-row:4"></div><div class="lane" style="grid-row:5"></div>
+<div class="ln" style="grid-row:1"><span class="who neg">Negócios</span></div>
+<div class="ln" style="grid-row:2"><span class="who ux">UX</span></div>
+<div class="ln" style="grid-row:3"><span class="who aos">AOS</span></div>
+<div class="ln" style="grid-row:4"><span class="who dev">Desenvolvimento</span></div>
+<div class="ln" style="grid-row:5"><span class="who cloud">cloud</span></div>
+<div class="nd ux" style="grid-row:2;grid-column:2" data-s="1" data-say="<b>UX</b> cria ou atualiza o protótipo da LP no Figma, com as versões para celular."><b>Protótipo da LP</b><span>Figma, computador e celular</span></div>
+<div class="nd neg" style="grid-row:1;grid-column:3" data-s="2" data-say="<b>Negócios</b> aprova o protótipo."><b>Aprova o protótipo</b><span>Versão final do layout</span></div>
+<div class="nd neg" style="grid-row:1;grid-column:4" data-s="3" data-say="<b>Negócios</b> abre o card &quot;LP de campanha&quot; com o protótipo e o conteúdo."><b>Card da LP</b><span>Protótipo e textos anexados</span></div>
+<div class="nd aos" style="grid-row:3;grid-column:5" data-s="4" data-say="O <b>AOS</b> planeja a LP a partir do design system: quais seções já existem e quais faltam."><b>Planeja com o DS</b><span>Seções existentes e faltantes</span></div>
+<div class="nd aos ds" style="grid-row:3;grid-column:6" data-s="5" data-say="As seções que faltam são criadas <b>primeiro no design system</b>, com documentação, demonstração e bloco no Strapi."><span class="tagds">design system</span><b>Cria as seções</b><span>Componente, docs e bloco no Strapi</span></div>
+<div class="nd ux" style="grid-row:2;grid-column:7" data-s="6" data-say="<b>UX</b> confere as seções novas na vitrine do design system."><b>Confere na vitrine</b><span>Fidelidade ao Figma</span></div>
+<div class="nd aos" style="grid-row:3;grid-column:7" data-s="6"><b>Vitrine atualizada</b><span>Seções novas documentadas</span></div>
+<div class="nd aos" style="grid-row:3;grid-column:8" data-s="7" data-say="O <b>AOS</b> monta a LP só com componentes do design system e cria a página no Strapi como rascunho."><b>Monta a LP</b><span>Só componentes do DS e página no Strapi em rascunho</span></div>
+<div class="nd aos" style="grid-row:3;grid-column:9" data-s="8" data-say="O <b>AOS</b> confere o rascunho num navegador real, contra o protótipo, no computador e no celular."><b>Confere no navegador</b><span>Contra o protótipo, com screenshots</span></div>
+<div class="nd dev" style="grid-row:4;grid-column:10" data-s="9" data-say="Em Revisão, o <b>Desenvolvimento</b> revisa o código e o <b>UX</b> confere a fidelidade."><b>Revisa o código</b><span>Card em Revisão</span></div>
+<div class="nd ux" style="grid-row:2;grid-column:10" data-s="9"><b>Confere a fidelidade</b><span>Página × protótipo</span></div>
+<div class="nd neg" style="grid-row:1;grid-column:10" data-s="9"><b>Revisa o conteúdo</b><span>Textos e imagens</span></div>
+<div class="nd cloud" style="grid-row:5;grid-column:11" data-s="10" data-say="Com a aprovação, a LP vai para a <b>cloud</b>. A publicação confere a página e o card termina em Concluído."><b>LP no ar</b><span>Aprovar e publicar, com conferência</span></div>
+</div></div>
+<div class="two">
+<div class="log" aria-live="polite"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+
+<!-- 8 fluxo componente -->
+<section class="slide play" id="fluxo-componente" data-title="Fluxo: criação de componente" data-auto>
+<div class="wrap">
+<header><span class="kick">Fluxo 2 · criação de componente</span><h2>Um componente nasce no design system, pronto para qualquer página</h2><p class="lead">O componente sai com tudo o que uma página precisa para usá-lo: código, documentação, demonstração, bloco no Strapi e registro na vitrine.</p></header>
+<div class="track"><i></i></div>
+<div class="scroll"><div class="lanes" style="--n:8">
+<div class="lane" style="grid-row:1"></div><div class="lane" style="grid-row:2"></div><div class="lane" style="grid-row:3"></div><div class="lane" style="grid-row:4"></div><div class="lane" style="grid-row:5"></div>
+<div class="ln" style="grid-row:1"><span class="who neg">Negócios</span></div>
+<div class="ln" style="grid-row:2"><span class="who ux">UX</span></div>
+<div class="ln" style="grid-row:3"><span class="who aos">AOS</span></div>
+<div class="ln" style="grid-row:4"><span class="who dev">Desenvolvimento</span></div>
+<div class="ln" style="grid-row:5"><span class="who cloud">cloud</span></div>
+<div class="nd ux" style="grid-row:2;grid-column:2" data-s="1" data-say="<b>UX</b> desenha o componente de depoimentos no Figma: variações, estados e celular."><b>Desenha no Figma</b><span>Variações, estados e celular</span></div>
+<div class="nd neg" style="grid-row:1;grid-column:3" data-s="2" data-say="<b>Negócios</b> aprova o protótipo."><b>Aprova</b><span>Protótipo do componente</span></div>
+<div class="nd ux" style="grid-row:2;grid-column:4" data-s="3" data-say="<b>UX</b> abre o card &quot;Componente de depoimentos&quot; com as imagens do protótipo."><b>Card do componente</b><span>Imagens do protótipo anexadas</span></div>
+<div class="nd aos" style="grid-row:3;grid-column:5" data-s="4" data-say="O <b>AOS</b> lê o guia do design system. Se o pedido não estiver claro, ele para e pergunta antes de construir."><b>Lê o guia</b><span>Pedido pouco claro? Para e pergunta</span></div>
+<div class="nd aos" style="grid-row:3;grid-column:6" data-s="5" data-say="<b>Reaproveitar primeiro</b>: o AOS procura um componente parecido para adotar antes de criar um novo."><b>Reaproveita primeiro</b><span>Adota o que existe ou cria</span></div>
+<div class="nd aos ds" style="grid-row:3;grid-column:7" data-s="6" data-say="O AOS constrói o componente <b>no design system</b>, com documentação, demonstração, bloco no Strapi e registro."><span class="tagds">design system</span><b>Constrói completo</b><span>Código, docs, demo, Strapi e registro</span></div>
+<div class="nd aos" style="grid-row:3;grid-column:8" data-s="7" data-say="Verificações, revisão e conferência no navegador contra a lista do guia."><b>Verifica e confere</b><span>Portões, revisão e navegador</span></div>
+<div class="nd ux" style="grid-row:2;grid-column:9" data-s="8" data-say="Em Revisão, o <b>UX</b> confere o componente na vitrine e o <b>Desenvolvimento</b> revisa o código."><b>Confere na vitrine</b><span>Fidelidade e estados</span></div>
+<div class="nd dev" style="grid-row:4;grid-column:9" data-s="8"><b>Revisa o código</b><span>Card em Revisão</span></div>
+<div class="nd cloud" style="grid-row:5;grid-column:9" data-s="9" data-say="Aprovado, o componente vai para a <b>cloud</b> e fica disponível para todas as páginas e para o Strapi."><b>Disponível</b><span>Para todas as páginas e no Strapi</span></div>
+</div></div>
+<div class="two">
+<div class="log" aria-live="polite"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+<style>
+/* gestão do DS */
+.ring{position:relative;width:min(100%,560px);aspect-ratio:1;margin-inline:auto}
+.ring svg{position:absolute;inset:0;width:100%;height:100%}
+.ring .hub{position:absolute;left:50%;top:50%;width:36%;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;background:var(--lime);color:var(--g3);display:grid;place-items:center;text-align:center;padding:12px}
+.ring .hub b{font:700 clamp(18px,2vw,26px)/1.1 'Inter Tight',sans-serif;display:block}
+.ring .hub span{font-size:13px}
+.rn{position:absolute;width:clamp(130px,30%,172px);transform:translate(-50%,-50%);background:var(--g2);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.3}
+.rn b{display:block;font-size:15px}
+.rn span{color:var(--soft)}
+.rn.on{border-color:var(--lime);border-left-color:var(--c);box-shadow:0 0 0 3px rgba(230,245,200,.22)}
+.orb{transform-origin:280px 280px;animation:spin 14s linear infinite}
+.doc{display:grid;gap:10px}
+.doc .panel p{color:var(--soft);font-size:15px}
+.doc ul{margin:6px 0 0;padding-left:18px;color:var(--soft);font-size:15px}
+@media(max-width:700px){.ring{aspect-ratio:auto;display:flex;flex-direction:column;gap:10px}.ring svg{display:none}.ring .hub,.rn{position:static;transform:none;width:auto}.ring .hub{aspect-ratio:auto;border-radius:16px}}
+/* demandas */
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tabs button{min-height:44px;padding:0 16px;border-radius:99px;border:1px solid var(--line);background:var(--g2);font-weight:600;font-size:15px}
+.tabs button[aria-selected=true]{background:var(--lime);color:var(--g3);border-color:var(--lime)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.facts div{background:var(--g3);border-radius:12px;padding:12px 14px}
+.facts small{display:block;color:var(--soft);font-size:13px;margin-bottom:2px}
+.facts b{font-size:16px}
+.pipe{display:flex;flex-wrap:wrap;gap:10px 0;align-items:stretch}
+.pipe .sn{display:flex;align-items:center;flex:1 1 0;min-width:136px}
+.pipe .sn+.sn{min-width:162px}
+.pipe .sn+.sn::before{content:"";width:26px;height:3px;background:var(--line);flex:none;transition:background .4s}
+.pipe .sn.on+.sn.on::before{background:var(--lime)}
+.pipe .box{background:var(--g2);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:12px;padding:10px 12px;font-size:14px;flex:1;align-self:stretch;display:flex;flex-direction:column;gap:3px}
+.pipe .box span{color:var(--soft);font-size:13px}
+.pipe .sn.on .box{border-color:var(--lime);border-top-color:var(--c)}
+.pipe .sn.ds .box{background:var(--lime);color:var(--g3)}
+.pipe .sn.ds .box span{color:var(--g3)}
+.pipe .sn.end .box{border:2px solid var(--lime)}
+.note{border-left:4px solid var(--lime);padding:4px 0 4px 14px;color:var(--soft)}
+</style>
+
+<!-- 9 gestão do design system -->
+<section class="slide play" id="gestao-design-system" data-title="Gestão do design system" data-auto>
+<div class="wrap">
+<header><span class="kick">Fluxo 3 · gestão do design system</span><h2>O design system é mantido como um produto do time de UX</h2><p class="lead">O Figma e o design system falam a mesma língua. Uma mudança no Figma vira um card, o design system se atualiza, e as páginas que usam aquele token ou componente acompanham.</p></header>
+<div class="grid g2" style="align-items:center">
+<div class="ring">
+<svg viewBox="0 0 560 560" aria-hidden="true"><circle cx="280" cy="280" r="200" fill="none" stroke="#2f7a6b" stroke-width="3" stroke-dasharray="6 10"/><g class="orb"><circle cx="280" cy="80" r="9" fill="#e6f5c8"/></g></svg>
+<div class="hub"><div><b>Design system</b><span>a especificação de tudo</span></div></div>
+<div class="rn ux" style="left:50%;top:9%" data-s="1" data-say="<b>UX</b> atualiza um token ou um componente no Figma."><b>UX atualiza o Figma</b><span>Token, componente ou estado</span></div>
+<div class="rn neg" style="left:88%;top:36%" data-s="2" data-say="A mudança é aprovada e vira um <b>card</b> de design system no Kanban."><b>Card no Kanban</b><span>Aprovado, com o protótipo</span></div>
+<div class="rn aos" style="left:76%;top:84%" data-s="3" data-say="O <b>AOS</b> atualiza tokens, componente, documentação e vitrine."><b>DS atualizado</b><span>Tokens, docs e vitrine</span></div>
+<div class="rn dev" style="left:24%;top:84%" data-s="4" data-say="As <b>páginas</b> que usam o token ou o componente herdam a mudança, e a revisão confere."><b>Páginas herdam</b><span>Mesmo token, mesmo componente</span></div>
+<div class="rn aos" style="left:12%;top:36%" data-s="5" data-say="Uma LP que precisou de algo que não existia gera a <b>lista de componentes faltantes</b>, que vira novos pedidos ao UX."><b>Faltas viram pedidos</b><span>Lista de componentes faltantes</span></div>
+</div>
+<div class="doc">
+<div class="panel"><h3>A vitrine</h3><p>Uma página do próprio site lista cada componente com a documentação e as demonstrações. É onde o UX confere, o revisor checa e o agente consulta.</p></div>
+<div class="panel"><h3>A documentação de cada componente</h3><ul><li>Para que serve, quando usar e quando não usar</li><li>Propriedades e tokens usados</li><li>Notas de acessibilidade</li><li>O bloco do Strapi que o acompanha</li></ul></div>
+<div class="panel"><h3>As regras que os agentes seguem</h3><ul><li>Só tokens: nenhuma cor ou medida fixa</li><li>Reaproveitar antes de criar</li><li>Componente novo sempre com documentação</li></ul></div>
+<div class="log" aria-live="polite" style="min-height:90px"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- 10 demandas -->
+<section class="slide play" id="demandas" data-title="Os seis tipos de demanda">
+<div class="wrap">
+<header><span class="kick">Os tipos de demanda</span><h2>Seis tipos de pedido, cada um com o seu caminho</h2><p class="lead">O AOS reconhece o tipo de pedido no card e escolhe a receita. Escolha um tipo para ver o caminho.</p></header>
+<div class="tabs" role="tablist" id="dtabs"></div>
+<div class="facts" id="dfacts"></div>
+<div class="pipe" id="dpipe"></div>
+<p class="note" id="dnote"></p>
+<div class="two">
+<div class="log" aria-live="polite"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+<style>
+/* aprovação */
+.paths{display:grid;gap:14px}
+.path{display:grid;grid-template-columns:170px minmax(0,1fr);gap:14px;align-items:center;background:rgba(2,55,47,.55);border-radius:16px;padding:14px}
+.path h3{font-size:18px}
+.path .small{margin-top:4px}
+.alt .box{border-top-color:var(--coral)!important}
+.sim{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}
+.sim input{width:22px;height:22px;accent-color:var(--lime)}
+@media(max-width:700px){.path{grid-template-columns:1fr}}
+/* matriz */
+table{border-collapse:collapse;width:100%;font-size:clamp(15px,1.25vw,21px)}
+th,td{text-align:left;padding:clamp(12px,1.6vh,20px) 16px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;line-height:1.3;color:var(--soft)}
+td:first-child{font-weight:600;white-space:nowrap}
+tbody tr{animation:in .5s var(--ease) both;animation-delay:calc(var(--i)*90ms)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:8px}
+/* ficha do card */
+.sheet{background:var(--g3);border-radius:18px;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.sheet .row{display:flex;gap:8px;flex-wrap:wrap}
+.act{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;font-size:15px;padding:8px 0;border-top:1px solid rgba(255,255,255,.07)}
+.act time{color:var(--soft);font-variant-numeric:tabular-nums}
+.shots{display:flex;gap:10px}
+.shot{width:120px;height:78px;border-radius:8px;background:var(--g2);border:1px solid var(--line);position:relative;overflow:hidden}
+.shot i{position:absolute;display:block;border-radius:3px;background:rgba(255,255,255,.22)}
+.shot.m{width:46px}
+/* fechamento */
+.close{flex:1;display:flex;flex-direction:column;justify-content:center;gap:28px}
+.close h2{font-size:clamp(36px,6vw,84px)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
+.steps .panel{animation:in .6s var(--ease) both;animation-delay:calc(var(--i)*140ms + 200ms)}
+.steps p{color:var(--soft);font-size:15px;margin-top:6px}
+</style>
+
+<!-- 11 aprovação -->
+<section class="slide play" id="aprovacao" data-title="Aprovação e publicação" data-auto>
+<div class="wrap">
+<header><span class="kick">Aprovação e publicação</span><h2>Conteúdo vai direto, código espera uma pessoa aprovar</h2><p class="lead">Mudanças de conteúdo são publicadas no CMS e aparecem no site sem nova publicação do código. Mudanças de código param em Revisão e só vão para a cloud depois do clique em Aprovar e publicar.</p></header>
+<div class="paths">
+<div class="path"><div><h3>Conteúdo</h3><p class="small">Texto, banner, imagem</p></div>
+<div class="pipe">
+<div class="sn" data-s="1" data-say="<b>Conteúdo:</b> o editor de conteúdo do AOS altera e publica no CMS." style="--c:var(--aos)"><div class="box"><b>Publica no CMS</b><span>Dentro dos campos do DS</span></div></div>
+<div class="sn" data-s="2" data-say="O site <b>se atualiza sozinho</b>, sem nova publicação do código." style="--c:var(--cloud)"><div class="box"><b>Site atualizado</b><span>Sem nova publicação</span></div></div>
+<div class="sn end" data-s="3" data-say="O AOS <b>confere a página no navegador</b> e o card termina em Concluído com screenshot." style="--c:var(--aos)"><div class="box"><b>Conferido</b><span>Concluído, com screenshot</span></div></div>
+</div></div>
+<div class="path"><div><h3>Código</h3><p class="small">Bug, layout, feature, dependência, componente, LP</p></div>
+<div class="pipe">
+<div class="sn" data-s="4" data-say="<b>Código:</b> o card chega a Revisão com screenshots e as diferenças." style="--c:var(--dev)"><div class="box"><b>Revisão</b><span>Screenshots e diferenças</span></div></div>
+<div class="sn" data-s="5" data-say="Uma pessoa clica em <b>Aprovar e publicar</b>." style="--c:var(--neg)"><div class="box"><b>Aprovar e publicar</b><span>Decisão de uma pessoa</span></div></div>
+<div class="sn" data-s="6" data-say="A nova versão é <b>preparada e publicada</b> na cloud, com cópia de segurança do conteúdo antes." style="--c:var(--aos)"><div class="box"><b>Publica na cloud</b><span>Com cópia de segurança antes</span></div></div>
+<div class="sn" data-s="7" data-say="A publicação <b>confere as páginas principais</b> em cada idioma." style="--c:var(--aos)"><div class="box"><b>Confere as páginas</b><span>Páginas principais e o CMS</span></div></div>
+<div class="sn end" id="okbox" data-s="8" data-say="Tudo certo: <b>no ar</b>, e o card termina em Concluído com o link." style="--c:var(--cloud)"><div class="box"><b>No ar</b><span>Concluído, com o link</span></div></div>
+</div></div>
+<div class="path alt" id="altpath" hidden><div><h3>Se a conferência falhar</h3><p class="small">Ensaio</p></div>
+<div class="pipe">
+<div class="sn" data-s="8" data-say="A conferência <b>não passou</b>: a versão anterior continua no ar." style="--c:var(--coral)"><div class="box"><b>Versão anterior no ar</b><span>Volta automática</span></div></div>
+<div class="sn end" data-s="9" data-say="O card volta para <b>Revisão</b> com o motivo, e a pessoa decide o próximo passo." style="--c:var(--coral)"><div class="box"><b>De volta à Revisão</b><span>Com o motivo</span></div></div>
+</div></div>
+</div>
+<div class="ctrl"><label class="sim"><input type="checkbox" id="simfail"> Ensaiar uma conferência que falha</label><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+<div class="log" aria-live="polite"></div>
+<p class="small">Depois de publicada, uma versão só é revertida por decisão do responsável, com o botão Reverter no card.</p>
+</div>
+</section>
+
+<!-- 12 quem faz o quê -->
+<section class="slide" id="papeis" data-title="Quem faz o quê">
+<div class="wrap">
+<header><span class="kick">Papéis</span><h2>Quem faz o quê em cada etapa</h2><p class="lead">Os agentes executam. As pessoas pedem, desenham, conduzem, revisam e decidem.</p></header>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Etapa</th><th><span class="dot neg"></span>Negócios</th><th><span class="dot ux"></span>UX</th><th><span class="dot dev"></span>Desenvolvimento</th><th><span class="dot aos"></span>AOS</th></tr></thead>
+<tbody>
+<tr style="--i:0"><td>Protótipo</td><td>Aprova o protótipo</td><td>Cria e atualiza no Figma</td><td>Opina sobre a viabilidade</td><td>Lê o protótipo e aponta dúvidas</td></tr>
+<tr style="--i:1"><td>Design system</td><td>Acompanha</td><td>É dono: tokens, componentes e regras</td><td>Cuida da base técnica e das receitas</td><td>Cria e documenta componentes</td></tr>
+<tr style="--i:2"><td>Pedido</td><td>Abre o card e descreve</td><td>Abre cards de design system</td><td>Abre cards técnicos e de dependências</td><td>Escolhe a receita</td></tr>
+<tr style="--i:3"><td>Construção</td><td>Responde dúvidas de conteúdo</td><td>Responde dúvidas de design</td><td>Conduz e orienta os agentes</td><td>Planeja, constrói e verifica</td></tr>
+<tr style="--i:4"><td>Revisão</td><td>Revisa conteúdo e resultado</td><td>Confere a fidelidade ao design</td><td>Revisa e decide sobre o código</td><td>Anexa screenshots e diferenças</td></tr>
+<tr style="--i:5"><td>Publicação</td><td>Publica o conteúdo e aprova</td><td>Confere a página no ar</td><td>Aprova o código e decide reverter</td><td>Publica, confere e registra</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<!-- 13 transparência -->
+<section class="slide play" id="transparencia" data-title="Transparência" data-auto>
+<div class="wrap">
+<header><span class="kick">Transparência</span><h2>Cada pedido deixa um registro completo</h2><p class="lead">Quem pediu, qual receita foi escolhida e por quê, o que cada fase fez, as conferências com screenshots e quem aprovou. Tudo na ficha do card.</p></header>
+<div class="grid g2" style="align-items:start">
+<div class="sheet">
+<div class="row"><span class="who neg">Negócios</span><span class="who aos">Receita: ajuste de layout</span></div>
+<h3>Ajuste de layout no rodapé da home</h3>
+<div>
+<div class="act rise" data-s="1"><time>09:12</time><span>Card criado por Negócios</span></div>
+<div class="act rise" data-s="2"><time>09:15</time><span>Movido de Backlog para Em andamento</span></div>
+<div class="act rise" data-s="3"><time>09:15</time><span>Receita escolhida: ajuste de layout, porque o pedido muda só a disposição do rodapé</span></div>
+<div class="act rise" data-s="4"><time>09:31</time><span>Verificações, revisão e conferência no navegador concluídas</span></div>
+<div class="act rise" data-s="5"><time>09:32</time><span>Movido para Revisão, com screenshots e diferenças</span></div>
+<div class="act rise" data-s="6"><time>10:05</time><span>Aprovado e publicado pelo Desenvolvimento</span></div>
+</div>
+<div class="shots rise" data-s="5"><div class="shot"><i style="left:8%;top:10%;width:84%;height:30%"></i><i style="left:8%;top:52%;width:38%;height:36%"></i><i style="left:54%;top:52%;width:38%;height:36%"></i></div><div class="shot m"><i style="left:12%;top:8%;width:76%;height:24%"></i><i style="left:12%;top:40%;width:76%;height:50%"></i></div></div>
+<p class="small">Exemplo ilustrativo de ficha de card.</p>
+</div>
+<div class="grid" style="gap:12px">
+<div class="panel"><h3>Para Negócios</h3><p class="small" style="margin-top:6px">O andamento de cada pedido no quadro, sem precisar perguntar.</p></div>
+<div class="panel"><h3>Para UX</h3><p class="small" style="margin-top:6px">As conferências contra o protótipo, no computador e no celular.</p></div>
+<div class="panel"><h3>Para Desenvolvimento</h3><p class="small" style="margin-top:6px">Cada fase, cada verificação e cada commit, para revisar e decidir.</p></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</div>
+</section>
+
+<style>
+/* observabilidade */
+.obs{display:grid;grid-template-columns:minmax(0,1.1fr) 56px minmax(0,.8fr) 56px minmax(0,1fr);align-items:center;gap:0}
+.obs .col3{display:flex;flex-direction:column;gap:10px}
+.src{background:var(--g2);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:12px;padding:10px 14px;font-size:14px}
+.src b{display:block;font-size:16px}
+.src span{color:var(--soft)}
+.wire{height:3px;background:repeating-linear-gradient(90deg,var(--lime) 0 8px,transparent 8px 14px);background-size:28px 3px;animation:flow 1.2s linear infinite}
+.vault{background:var(--lime);color:var(--g3);border-radius:22px;padding:22px 18px;text-align:center;display:flex;flex-direction:column;gap:8px;box-shadow:0 0 0 10px rgba(230,245,200,.1)}
+.vault b{font:700 clamp(20px,1.8vw,26px)/1.1 'Inter Tight',sans-serif}
+.vault span{font-size:14px}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.qs div{border-top:3px solid var(--lime);padding:10px 2px 0}
+.qs b{font:700 19px/1.2 'Inter Tight',sans-serif;display:block}
+.qs span{color:var(--soft);font-size:14px}
+@media(max-width:900px){.obs{grid-template-columns:1fr;gap:12px}.wire{height:28px;width:3px;justify-self:center;background:var(--lime)}}
+/* gastos */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}
+.kpi{background:var(--g3);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.kpi small{color:var(--soft);font-size:13px}
+.kpi b{font:700 22px/1.1 'Inter Tight',sans-serif}
+.kpi span{font-size:14px;color:var(--soft)}
+.kpi.hl{background:var(--lime);color:var(--g3)}
+.kpi.hl small,.kpi.hl span{color:var(--g3)}
+.bars{display:flex;flex-direction:column;gap:10px}
+.brow{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;align-items:center;font-size:15px}
+.brow .tr{height:22px;border-radius:6px;background:rgba(255,255,255,.07);overflow:hidden}
+.brow .tr i{display:block;height:100%;width:0;background:var(--c,var(--dev));border-radius:6px;transition:width 1.1s var(--ease)}
+.brow.on .tr i{width:var(--v)}
+.dims{display:flex;gap:6px;flex-wrap:wrap}
+.dims span{font-size:13px;font-weight:600;padding:4px 12px;border-radius:99px;border:1px solid var(--line);color:var(--soft)}
+.dims span.cur{background:var(--lime);color:var(--g3);border-color:var(--lime)}
+</style>
+
+<!-- observabilidade -->
+<section class="slide play" id="observabilidade" data-title="Observabilidade" data-auto>
+<div class="wrap">
+<header><span class="kick">Observabilidade</span><h2>Tudo o que roda no AOS fica registrado</h2><p class="lead">Cada turno de cada agente, cada fase de cada receita e cada movimento de card vai para um registro único. As telas do AOS leem dali, e nada depende da memória de alguém.</p></header>
+<div class="obs">
+<div class="col3">
+<div class="src rise" style="--c:var(--neg)" data-s="1" data-say="O <b>Kanban</b> registra cada movimento do card, a receita escolhida e quem aprovou."><b>Kanban</b><span>Movimentos, receita escolhida, aprovações</span></div>
+<div class="src rise" style="--c:var(--aos)" data-s="2" data-say="A <b>fábrica</b> registra cada fase, envelope, portão de qualidade e prompt de cada pedido."><b>Fábrica de software</b><span>Fases, envelopes, portões e prompts</span></div>
+<div class="src rise" style="--c:var(--dev)" data-s="3" data-say="Cada <b>agente</b> registra cada turno: tokens, custo, tempo, ferramentas usadas e erros."><b>Agentes</b><span>Cada turno: tokens, custo, tempo e ferramentas</span></div>
+<div class="src rise" style="--c:var(--ux)" data-s="4" data-say="As <b>janelas de contexto</b> registram a ocupação de cada sessão ao longo do tempo."><b>Janelas de contexto</b><span>A ocupação de cada sessão no tempo</span></div>
+</div>
+<div class="wire" data-s="5"></div>
+<div class="vault rise" data-s="5" data-say="Tudo chega a um <b>registro único</b>, com fila e novo envio: o registro nunca interrompe um trabalho."><b>Registro único</b><span>Com fila e novo envio: registrar nunca interrompe um trabalho</span></div>
+<div class="wire" data-s="6"></div>
+<div class="col3">
+<div class="src rise" style="--c:var(--lime)" data-s="6" data-say="O <b>painel de observabilidade</b> mostra gastos, contexto e tempo, com filtros."><b>Painel de observabilidade</b><span>Gastos, contexto e tempo, com filtros</span></div>
+<div class="src rise" style="--c:var(--lime)" data-s="6"><b>Tela da fábrica</b><span>O passo a passo de cada pedido</span></div>
+<div class="src rise" style="--c:var(--lime)" data-s="6"><b>Ficha do card</b><span>A história do pedido, do início ao fim</span></div>
+</div>
+</div>
+<div class="qs">
+<div class="rise" data-s="7" data-say="Cada registro responde a quatro perguntas: <b>quanto gastou, quão cheia está a janela, quanto tempo levou e onde</b>."><b>Quanto gastou</b><span>Tokens e custo estimado</span></div>
+<div class="rise" data-s="7"><b>Quão cheia está a janela</b><span>A ocupação do contexto</span></div>
+<div class="rise" data-s="7"><b>Quanto tempo levou</b><span>Por turno, fase e pedido</span></div>
+<div class="rise" data-s="7"><b>Onde</b><span>Pedido, receita, agente, modelo e esforço</span></div>
+</div>
+<div class="two">
+<div class="log" aria-live="polite"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+
+<!-- gastos -->
+<section class="slide play" id="gastos" data-title="Estimativa de gastos" data-auto>
+<div class="wrap">
+<header><span class="kick">Estimativa de gastos</span><h2>Quanto custa cada pedido, fase por fase</h2><p class="lead">O AOS estima o custo de cada turno de cada agente e soma por pedido, receita, papel, modelo e esforço. Assim dá para ver para onde vai o gasto e onde vale ajustar.</p></header>
+<div class="kpis">
+<div class="kpi rise" data-s="1" data-say="<b>Tokens</b>: o volume de trabalho, separado em entrada, cache, saída e pensamento."><small>Tokens</small><b>Volume de trabalho</b><span>Entrada, cache, saída e pensamento</span></div>
+<div class="kpi hl rise" data-s="2" data-say="<b>Custo estimado</b>: por turno, somado por pedido, por milhão de tokens e por turno."><small>Custo estimado</small><b>Por pedido e por turno</b><span>Também por milhão de tokens</span></div>
+<div class="kpi rise" data-s="3" data-say="<b>Reaproveitamento de cache</b>: quanto do prompt veio do cache, que custa menos."><small>Cache</small><b>Reaproveitamento</b><span>Quanto do prompt veio do cache</span></div>
+<div class="kpi rise" data-s="3"><small>Janelas de contexto</small><b>Quantas e quão cheias</b><span>E quais estão perto do limite</span></div>
+<div class="kpi rise" data-s="3"><small>Turno mediano</small><b>Tempo e erros</b><span>Ferramentas usadas e turnos com erro</span></div>
+</div>
+<div class="grid g2" style="align-items:start">
+<div class="panel" style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><h3>Gasto de um pedido, por fase</h3><div class="dims"><span class="cur">fase</span><span>papel</span><span>modelo</span><span>esforço</span><span>receita</span></div></div>
+<div class="bars">
+<div class="brow" data-s="4" data-say="O gasto aparece por <b>fase</b>, e também por papel, modelo, esforço ou receita."><span>Planejar</span><div class="tr"><i style="--v:46%;--c:var(--ux)"></i></div></div>
+<div class="brow" data-s="4"><span>Construir</span><div class="tr"><i style="--v:92%;--c:var(--dev)"></i></div></div>
+<div class="brow" data-s="4"><span>Corrigir</span><div class="tr"><i style="--v:34%;--c:var(--coral)"></i></div></div>
+<div class="brow" data-s="4"><span>Revisar</span><div class="tr"><i style="--v:40%;--c:var(--ux)"></i></div></div>
+<div class="brow" data-s="4"><span>Conferir</span><div class="tr"><i style="--v:52%;--c:var(--dev)"></i></div></div>
+<div class="brow" data-s="4"><span>Registrar</span><div class="tr"><i style="--v:8%;--c:var(--aos)"></i></div></div>
+</div>
+<p class="small">Exemplo ilustrativo de proporções, sem valores reais.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px">
+<div class="rule rise" data-s="5" data-say="Pedidos do mesmo tipo podem ser <b>comparados</b>: uma LP com a outra, um bug com o outro."><b>Pedidos comparáveis</b><p>Uma LP com a outra, um ajuste de layout com o outro, a mesma receita ao longo do tempo.</p></div>
+<div class="rule rise" data-s="6" data-say="Cada <b>papel</b> mostra o próprio gasto, no próprio modelo: o do construtor não se mistura com o do revisor."><b>Cada papel com o seu gasto</b><p>O gasto do construtor não se mistura com o do revisor, e cada um aparece no próprio modelo.</p></div>
+<div class="rule rise" data-s="7" data-say="As <b>correções</b> aparecem separadas: dá para ver quanto custaram as voltas."><b>As voltas aparecem</b><p>As correções têm fase própria, então dá para ver quanto custou cada volta.</p></div>
+<div class="log" aria-live="polite" style="min-height:90px"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</div>
+</section>
+
+<style>
+/* melhoria contínua */
+.loop{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px;position:relative}
+.loop .lp{position:relative;background:var(--g2);border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.loop .lp+.lp::before{content:"";position:absolute;left:-36px;top:50%;width:36px;height:3px;background:var(--lime)}
+.loop .lp.on{border-color:var(--lime);box-shadow:0 0 0 3px rgba(230,245,200,.2)}
+.loop .lp p{color:var(--soft);font-size:15px}
+.back{margin:6px 0 0 auto;width:calc(75% + 18px);height:22px;border:3px solid var(--lime);border-top:0;border-radius:0 0 18px 18px;position:relative}
+.back::after{content:"";position:absolute;left:-9px;top:-12px;border:7.5px solid transparent;border-bottom:10px solid var(--lime);border-top:0}
+.adj{width:100%;border-collapse:collapse;font-size:clamp(15px,1.1vw,18px)}
+.adj td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+.adj td:first-child{color:var(--soft);font-weight:400;white-space:normal;width:46%}
+.adj td:last-child{font-weight:600}
+.adj tr{animation:none}
+@media(max-width:900px){.loop{grid-template-columns:1fr 1fr;gap:14px}.loop .lp+.lp::before,.back{display:none}}
+/* contexto registrado */
+.strips{display:flex;flex-direction:column;gap:10px}
+.strip{display:grid;grid-template-columns:170px minmax(0,1fr) 110px;gap:14px;align-items:center;background:var(--g2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:15px}
+.strip .meter{height:14px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;position:relative}
+.strip .meter i{display:block;height:100%;width:0;border-radius:99px;background:var(--dev);transition:width 1.4s var(--ease)}
+.strip.on .meter i{width:var(--v)}
+.strip .meter::before,.strip .meter::after{content:"";position:absolute;top:0;bottom:0;width:2px;background:rgba(255,255,255,.35)}
+.strip .meter::before{left:60%}.strip .meter::after{left:80%}
+.strip.w .meter i{background:#f3d36b}
+.strip.c .meter i{background:var(--coral)}
+.strip em{font-style:normal;font-size:13px;font-weight:600;text-align:right;color:var(--soft)}
+.cgrid{display:grid;grid-template-columns:repeat(20,1fr);gap:3px;max-width:420px}
+.cgrid i{aspect-ratio:1;border-radius:2px;background:rgba(255,255,255,.08);display:block}
+.cgrid i.a{background:var(--ux)}.cgrid i.b{background:var(--dev)}.cgrid i.m{background:var(--neg)}.cgrid i.s{background:var(--aos)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--soft)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--c)}
+/* orquestração */
+.orch{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:30px;position:relative;padding-top:8px}
+.role{background:var(--g2);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px;position:relative}
+.role+.role::before{content:"";position:absolute;left:-30px;top:44px;width:30px;height:3px;background:var(--line);transition:background .4s}
+.role.on+.role.on::before{background:var(--lime)}
+.role.on{border-color:var(--lime)}
+.role h3{font-size:17px}
+.win{height:10px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.win i{display:block;height:100%;width:0;background:var(--dev);transition:width 1.2s var(--ease)}
+.role.on .win i{width:var(--v)}
+.role small{font-size:13px;color:var(--soft)}
+.env{font-size:13px;font-weight:600;padding:4px 10px;border-radius:8px;background:rgba(230,245,200,.14);color:var(--lime);align-self:flex-start}
+.play .role .env:not(.on){opacity:0}
+.princ{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}
+@media(max-width:900px){.orch{grid-template-columns:1fr 1fr;gap:12px}.role+.role::before{display:none}.strip{grid-template-columns:1fr}.strip em{text-align:left}}
+</style>
+
+<!-- melhoria contínua -->
+<section class="slide play" id="melhoria-continua" data-title="Melhoria contínua" data-auto>
+<div class="wrap">
+<header><span class="kick">Melhoria contínua</span><h2>O registro mostra onde ajustar as receitas</h2><p class="lead">Com tudo medido, cada pedido ensina algo sobre o próximo. O time de desenvolvimento ajusta papéis, modelos, prompts e receitas a partir do que o registro mostra, e o resultado aparece nas entregas seguintes.</p></header>
+<div>
+<div class="loop">
+<div class="lp" data-s="1" data-say="<b>Medir</b>: cada pedido gera o seu registro de gasto, tempo, contexto e voltas."><h3>Medir</h3><p>Gasto, tempo, contexto e voltas de cada pedido</p></div>
+<div class="lp" data-s="2" data-say="<b>Comparar</b>: pedidos do mesmo tipo, a mesma receita, o mesmo papel em modelos diferentes."><h3>Comparar</h3><p>Pedidos parecidos, receitas e papéis</p></div>
+<div class="lp" data-s="3" data-say="<b>Ajustar</b>: o modelo e o esforço de cada papel, os prompts, os guias e os portões de qualidade."><h3>Ajustar</h3><p>Modelo e esforço por papel, prompts, guias e portões</p></div>
+<div class="lp" data-s="4" data-say="<b>Entregar melhor</b>: menos voltas, o modelo certo para cada papel e entregas mais fiéis ao design."><h3>Entregar melhor</h3><p>Menos voltas e o modelo certo para cada papel</p></div>
+</div>
+<div class="back" data-s="5" data-say="E o ciclo recomeça: o próximo pedido já roda com a receita ajustada."></div>
+</div>
+<div class="grid g2" style="align-items:start">
+<table class="adj"><tbody>
+<tr class="rise" data-s="6" data-say="Exemplo: uma fase simples num modelo caro passa para um modelo mais econômico, sem perder qualidade."><td>Uma fase simples roda num modelo caro</td><td>Passar o papel para um modelo mais econômico</td></tr>
+<tr class="rise" data-s="6"><td>Muitas voltas de correção na mesma fase</td><td>Melhorar o plano, o prompt ou o guia do design system</td></tr>
+<tr class="rise" data-s="6"><td>Pouco reaproveitamento de cache</td><td>Deixar estável o começo dos prompts</td></tr>
+</tbody></table>
+<table class="adj"><tbody>
+<tr class="rise" data-s="6"><td>Uma janela perto do limite</td><td>Dividir a fase ou passar menos contexto</td></tr>
+<tr class="rise" data-s="6"><td>Turnos que terminam com erro</td><td>Corrigir a ferramenta ou o passo da receita</td></tr>
+<tr class="rise" data-s="6"><td>A revisão sempre aponta o mesmo ponto</td><td>Virar uma regra do guia ou um portão automático</td></tr>
+</tbody></table>
+</div>
+<div class="two">
+<div class="log" aria-live="polite" style="min-height:90px"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+
+<!-- contexto registrado -->
+<section class="slide play" id="contexto-registrado" data-title="Registro do contexto" data-auto>
+<div class="wrap">
+<header><span class="kick">Contexto</span><h2>A janela de contexto de cada agente fica registrada</h2><p class="lead">O contexto é o que o agente tem em mente numa sessão: o pedido, os arquivos lidos, os resultados das ferramentas. O AOS mede a ocupação de cada janela ao longo do pedido e mostra quando alguma se aproxima do limite.</p></header>
+<div class="grid g2" style="align-items:start">
+<div style="display:flex;flex-direction:column;gap:12px">
+<h3>As janelas de um pedido</h3>
+<div class="strips">
+<div class="strip" data-s="1" data-say="Cada <b>papel</b> do pedido tem a própria janela, medida a cada envio."><b>Planejador</b><div class="meter"><i style="--v:38%"></i></div><em>normal</em></div>
+<div class="strip w" data-s="2" data-say="Uma fase com muitas correções enche mais a janela: o medidor passa de <b>60%</b> e fica em atenção."><b>Construtor</b><div class="meter"><i style="--v:68%"></i></div><em>atenção</em></div>
+<div class="strip" data-s="3"><b>Revisor</b><div class="meter"><i style="--v:44%"></i></div><em>normal</em></div>
+<div class="strip c" data-s="4" data-say="A partir de <b>80%</b> a janela conta como perto do limite e aparece em destaque no painel."><b>QA no navegador</b><div class="meter"><i style="--v:84%"></i></div><em>perto do limite</em></div>
+<div class="strip" data-s="5"><b>Editor de conteúdo</b><div class="meter"><i style="--v:22%"></i></div><em>normal</em></div>
+</div>
+<p class="small">Marcas em 60% (atenção) e 80% (perto do limite). Exemplo ilustrativo.</p>
+</div>
+<div class="panel rise" data-s="6" data-say="O <b>relatório de contexto</b> mostra do que a janela é feita: sistema, ferramentas, mensagens e espaço livre. Ele fica salvo no registro." style="display:flex;flex-direction:column;gap:12px">
+<h3>Do que a janela é feita</h3>
+<div class="cgrid" id="cgrid" aria-label="Grade de 200 quadrados mostrando a composição da janela de contexto"></div>
+<div class="legend"><span style="--c:var(--aos)">Instruções do sistema</span><span style="--c:var(--ux)">Ferramentas</span><span style="--c:var(--dev)">Guias e arquivos</span><span style="--c:var(--neg)">Mensagens</span><span style="--c:rgba(255,255,255,.2)">Livre</span></div>
+<p class="small">O relatório de contexto é salvo no registro, para ser consultado depois do pedido. Exemplo ilustrativo.</p>
+</div>
+</div>
+<div class="two">
+<div class="log" aria-live="polite" style="min-height:90px"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+
+<!-- contexto orquestrado -->
+<section class="slide play" id="contexto-orquestracao" data-title="Gestão do contexto" data-auto>
+<div class="wrap">
+<header><span class="kick">Gestão do contexto</span><h2>Cada agente recebe só o contexto de que precisa</h2><p class="lead">Em vez de um agente que carrega tudo, o AOS orquestra papéis com janelas próprias. O que passa de um para o outro vai por escrito, em envelopes e arquivos de passagem, e não depende de ninguém lembrar da conversa.</p></header>
+<div class="scroll"><div class="orch" style="min-width:900px">
+<div class="role" data-s="1" data-say="O <b>card</b> abre um pedido com sessões novas: nada vaza de um pedido para outro."><h3>Card</h3><small>Sessões novas a cada pedido</small><div class="win"><i style="--v:6%"></i></div><span class="env" data-s="2">pedido + protótipo</span></div>
+<div class="role" data-s="2" data-say="O <b>planejador</b> lê o pedido e os guias do design system, e entrega o plano num envelope e num arquivo."><h3>Planejador</h3><small>Pedido, guias do DS</small><div class="win"><i style="--v:34%"></i></div><span class="env" data-s="3">plano + recado</span></div>
+<div class="role" data-s="3" data-say="O <b>construtor</b> recebe o plano, não a conversa do planejador. Nas correções, continua na mesma sessão e lembra do que construiu."><h3>Construtor</h3><small>Plano e arquivos do código</small><div class="win"><i style="--v:58%"></i></div><span class="env" data-s="4">arquivos alterados</span></div>
+<div class="role" data-s="4" data-say="O <b>revisor</b> recebe o plano e as diferenças. Os pontos que bloqueiam voltam ao construtor com o pedido original."><h3>Revisor</h3><small>Plano e diferenças</small><div class="win"><i style="--v:40%"></i></div><span class="env" data-s="5">aprovado</span></div>
+<div class="role" data-s="5" data-say="O <b>QA</b> recebe a página e a lista do guia, e confere no navegador."><h3>QA</h3><small>A página e a lista do guia</small><div class="win"><i style="--v:30%"></i></div><span class="env" data-s="6">screenshots</span></div>
+</div></div>
+<div class="princ">
+<div class="rule rise" data-s="6"><b>Janelas pequenas e focadas</b><p>Cada papel carrega só o que a sua fase pede, e as janelas enchem menos.</p></div>
+<div class="rule rise" data-s="6"><b>Passagem por escrito</b><p>Plano, diferenças e saída dos testes ficam em arquivos que o próximo agente lê.</p></div>
+<div class="rule rise" data-s="6"><b>Mesmo papel, mesma sessão</b><p>Dentro de um pedido, quem corrige é quem construiu, com a memória do que fez.</p></div>
+<div class="rule rise" data-s="6"><b>O pedido original sempre junto</b><p>Uma correção recebe o pedido original, e não um resumo dele.</p></div>
+<div class="rule rise" data-s="6"><b>Times com notas</b><p>Num time de agentes, cada membro deixa notas, e o coordenador passa adiante só o necessário.</p></div>
+<div class="rule rise" data-s="6"><b>O design system como referência fixa</b><p>Os guias do design system entram em todo pedido como a mesma referência.</p></div>
+</div>
+<div class="two">
+<div class="log" aria-live="polite" style="min-height:90px"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+
+<!-- 14 fechamento -->
+<section class="slide" id="fechamento" data-title="Próximos passos">
+<div class="wrap close">
+<span class="kick">Próximos passos</span>
+<h2>As decisões continuam sendo nossas</h2>
+<div class="steps">
+<div class="panel" style="--i:0"><h3>Design system como base</h3><p>O UX leva os protótipos aprovados ao design system antes de qualquer página.</p></div>
+<div class="panel" style="--i:1"><h3>Pedidos pelo Kanban</h3><p>Negócios abre os pedidos no quadro, nos seis tipos de demanda.</p></div>
+<div class="panel" style="--i:2"><h3>Revisão compartilhada</h3><p>Desenvolvimento e UX revisam juntos o que chega a Revisão.</p></div>
+<div class="panel" style="--i:3"><h3>Medir e ajustar</h3><p>Usar o registro de gastos e de contexto para melhorar as receitas a cada ciclo.</p></div>
+<div class="panel" style="--i:4"><h3>Um primeiro ciclo</h3><p>Uma LP de campanha do protótipo à cloud, com os três times.</p></div>
+</div>
+</div>
+</section>
+</main>
+<nav class="bar" aria-label="Navegação dos slides">
+<button class="nav" id="prev" aria-label="Slide anterior">‹</button>
+<div class="dots" id="dots"></div>
+<span class="count" id="count"></span>
+<button class="nav" id="next" aria-label="Próximo slide">›</button>
+</nav>
+<script>
+{
+const D=[
+{n:'Conteúdo ou banner',who:'Negócios',rec:'Edição de conteúdo',chk:'A página no navegador',end:'Publicado direto, card em Concluído',note:'O conteúdo entra nos campos que o design system definiu para cada seção: o texto e o banner mudam, o layout continua o do design system.',
+s:[['neg','Card','“Trocar o banner da home”'],['aos','Escolhe a receita','Edição de conteúdo'],['aos','Edita no CMS','Texto, banner ou imagem'],['aos','Publica','No CMS'],['cloud','Site atualizado','Sem nova publicação do código'],['aos','Confere','Navegador, com screenshot'],['neg','Concluído','Screenshot no card','end']]},
+{n:'Correção de bug',who:'Qualquer time',rec:'Mudança no código',chk:'Verificações, revisão e navegador',end:'Revisão, depois Aprovar e publicar',note:'A correção usa os componentes do design system, sem desvios visuais.',
+s:[['neg','Card','“O formulário não envia no celular”'],['aos','Escolhe a receita','Mudança no código'],['aos','Planeja','Reproduz e localiza o problema'],['aos','Corrige','No código do site'],['aos','Verifica e revisa','Portões de qualidade'],['aos','Confere','Navegador, computador e celular'],['dev','Revisão','Desenvolvimento decide'],['cloud','No ar','Aprovar e publicar','end']]},
+{n:'Ajuste de layout',who:'Negócios ou UX',rec:'Mudança no código',chk:'Design system, revisão e navegador',end:'Revisão, depois Aprovar e publicar',note:'Se o ajuste muda o padrão visual, ele vai primeiro ao design system e só depois para as páginas.',
+s:[['ux','Card','“Reorganizar o rodapé da home”'],['aos','Escolhe a receita','Mudança no código'],['aos','Consulta o DS','Tokens e componentes do ajuste','ds'],['aos','Ajusta','Só com tokens e componentes'],['aos','Verifica e revisa','Portões de qualidade'],['aos','Confere','Navegador, computador e celular'],['dev','Revisão','UX confere, Dev decide'],['cloud','No ar','Aprovar e publicar','end']]},
+{n:'Feature nova',who:'Negócios',rec:'Mudança no código',chk:'Verificações, revisão e navegador',end:'Revisão, depois Aprovar e publicar',note:'Uma feature com interface nova começa no protótipo do UX, e a interface entra primeiro no design system como componente.',
+s:[['neg','Card','“Filtro de produtos por categoria”'],['ux','Protótipo','Figma, aprovado por Negócios'],['aos','Componente no DS','Interface nova, documentada','ds'],['aos','Planeja','Usa o componente do DS'],['aos','Constrói','A feature completa'],['aos','Verifica e revisa','Portões de qualidade'],['aos','Confere','Navegador, computador e celular'],['dev','Revisão','Desenvolvimento decide'],['cloud','No ar','Aprovar e publicar','end']]},
+{n:'Plugin ou dependência',who:'Desenvolvimento',rec:'Atualização de dependências',chk:'Build, verificações e navegador',end:'Revisão, depois Aprovar e publicar',note:'A atualização fica no escopo pedido. O site e o CMS são construídos e conferidos antes da Revisão.',
+s:[['dev','Card','“Atualizar o plugin de SEO”'],['aos','Escolhe a receita','Atualização de dependências'],['aos','Atualiza','No escopo pedido'],['aos','Build','Do site e do CMS'],['aos','Verifica','Portões de qualidade'],['aos','Confere','Navegador, páginas principais'],['dev','Revisão','Desenvolvimento decide'],['cloud','No ar','Aprovar e publicar','end']]},
+{n:'LP nova',who:'Negócios',rec:'LP do design system',chk:'Design system, revisão e navegador',end:'Revisão, depois Aprovar e publicar',note:'O caminho completo está no Fluxo 1: as seções que faltam entram primeiro no design system.',
+s:[['ux','Protótipo','Figma, aprovado por Negócios'],['neg','Card','“LP de campanha”'],['aos','Planeja com o DS','Seções existentes e faltantes'],['aos','Seções no DS','As que faltam, documentadas','ds'],['aos','Monta a LP','Página no Strapi em rascunho'],['aos','Confere','Contra o protótipo'],['dev','Revisão','Negócios, UX e Dev'],['cloud','No ar','Aprovar e publicar','end']]}
+];
+const deck=document.getElementById('deck');
+const slides=[...deck.querySelectorAll('.slide')];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+let cur=-1;
+
+/* player */
+const P=new Map();
+const live=el=>!(el.parentElement&&el.parentElement.closest('[hidden]'));
+function maxStep(sl){return Math.max(0,...$$('[data-s]',sl).filter(live).map(e=>+e.dataset.s).filter(n=>n<99))}
+function moveTo(card,col){
+  if(card.parentElement===col)return;
+  const a=card.getBoundingClientRect();col.appendChild(card);const b=card.getBoundingClientRect();
+  if(reduce)return;
+  card.animate([{transform:`translate(${a.left-b.left}px,${a.top-b.top}px)`},{transform:'none'}],{duration:700,easing:'cubic-bezier(.2,.7,.2,1)'});
+}
+function set(sl,k,say){
+  for(const e of $$('[data-s]',sl)){const s=+e.dataset.s,u=e.dataset.until;e.classList.toggle('on',k>=s&&(!u||k<+u))}
+  for(const e of $$('[data-bad]',sl))e.classList.toggle('bad',k>=+e.dataset.bad&&k<+e.dataset.ok);
+  for(const c of $$('[data-move]',sl)){
+    if(!c._home)c._home=c.parentElement;
+    let col=c._home;
+    for(const p of c.dataset.move.split(',')){const [s,id]=p.split(':');if(k>=+s)col=$(`[data-col="${id}"]`,sl)}
+    moveTo(c,col);
+  }
+  const m=maxStep(sl),t=$('.track i',sl);if(t)t.style.setProperty('--p',(m?k/m*100:0)+'%');
+  const log=$('.log',sl);
+  if(log&&say){for(const e of $$('[data-say]',sl).filter(live)){if(+e.dataset.s===k){const p=document.createElement('p');p.innerHTML=e.dataset.say;log.appendChild(p);log.scrollTop=log.scrollHeight}}}
+}
+function reset(sl){const st=P.get(sl);if(st)clearInterval(st.t);P.set(sl,{k:0});const log=$('.log',sl);if(log)log.textContent='';set(sl,0)}
+function play(sl){
+  reset(sl);const m=maxStep(sl),st=P.get(sl);
+  if(reduce){for(let i=1;i<=m;i++){st.k=i;set(sl,i,true)}return}
+  const tick=()=>{st.k++;set(sl,st.k,true);if(st.k>=m)clearInterval(st.t)};
+  st.t=setInterval(tick,1400);setTimeout(tick,300);
+}
+for(const sl of slides.filter(s=>s.classList.contains('play'))){
+  reset(sl);
+  sl.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;b.dataset.act==='play'?play(sl):reset(sl)});
+}
+
+/* demandas */
+const ds=$('#demandas'),tabs=$('#dtabs');
+tabs.innerHTML=D.map((d,i)=>`<button role="tab" id="dt${i}" aria-selected="${i===0}">${d.n}</button>`).join('');
+const nm={neg:'Negócios',ux:'UX',dev:'Desenvolvimento',aos:'AOS',cloud:'cloud'};
+function showD(i){
+  const d=D[i];
+  $$('button',tabs).forEach((b,j)=>b.setAttribute('aria-selected',j===i));
+  $('#dfacts').innerHTML=[['Quem pede',d.who],['Receita',d.rec],['O que é conferido',d.chk],['Onde termina',d.end]].map(([a,b])=>`<div><small>${a}</small><b>${b}</b></div>`).join('');
+  $('#dpipe').innerHTML=d.s.map(([a,t,s,f],j)=>`<div class="sn ${f||''}" style="--c:var(--${a})" data-s="${j+1}" data-say="<b>${nm[a]}</b> · ${t}: ${s.replace(/"/g,'&quot;')}"><div class="box"><b>${t}</b><span>${s}</span></div></div>`).join('');
+  $('#dnote').textContent=d.note;
+  play(ds);
+}
+tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)showD(+b.id.slice(2))});
+tabs.addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;e.stopPropagation();const i=$$('button',tabs).findIndex(b=>b.getAttribute('aria-selected')==='true');const n=(i+(e.key==='ArrowRight'?1:D.length-1))%D.length;showD(n);$('#dt'+n).focus()});
+showD(0);reset(ds);
+
+/* rótulos da tabela no celular */
+for(const t of $$('table.stack')){const h=$$('th',t).map(x=>x.textContent.trim());for(const r of $$('tbody tr',t))[...r.cells].forEach((c,i)=>c.dataset.l=h[i]||'')}
+
+/* ensaio de falha */
+const sim=$('#simfail'),apr=$('#aprovacao');
+sim.addEventListener('change',()=>{$('#altpath').hidden=!sim.checked;$('#okbox').dataset.s=sim.checked?'99':'8';play(apr)});
+
+/* grade do relatório de contexto */
+{const g=$('#cgrid');const parts=[['s',18],['a',30],['b',40],['m',52],['',60]];g.innerHTML=parts.map(([c,n])=>`<i class="${c}"></i>`.repeat(n)).join('')}
+
+/* navegação */
+const dots=$('#dots');
+dots.innerHTML=slides.map((s,i)=>`<button aria-label="${i+1}: ${s.dataset.title}"></button>`).join('');
+function go(i,instant){i=Math.max(0,Math.min(slides.length-1,i));deck.scrollTo({left:i*deck.clientWidth,behavior:instant||reduce?'instant':'smooth'})}
+function activate(i){
+  if(i===cur)return;cur=i;const sl=slides[i];
+  $$('button',dots).forEach((b,j)=>b.setAttribute('aria-current',j===i));
+  $('#count').textContent=`${i+1} / ${slides.length}`;
+  $('#prev').disabled=i===0;$('#next').disabled=i===slides.length-1;
+  try{history.replaceState(null,'','#'+sl.id)}catch(e){}
+  for(const a of $$('.slide:not(.play) [style*="--i"]',sl)){a.style.animation='none';a.offsetWidth;a.style.animation=''}
+  if(sl.hasAttribute('data-auto'))play(sl);
+}
+const io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting)activate(slides.indexOf(e.target))},{root:deck,threshold:.6});
+slides.forEach(s=>io.observe(s));
+dots.addEventListener('click',e=>{const b=e.target.closest('button');if(b)go([...dots.children].indexOf(b))});
+$('#prev').addEventListener('click',()=>go(cur-1));
+$('#next').addEventListener('click',()=>go(cur+1));
+document.addEventListener('keydown',e=>{
+  if(e.target.closest('input,textarea'))return;
+  if(e.key==='ArrowRight'||e.key==='PageDown'||(e.key===' '&&!e.target.closest('button'))){e.preventDefault();go(cur+1)}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();go(cur-1)}
+  else if(e.key==='Home'){go(0)}else if(e.key==='End'){go(slides.length-1)}
+});
+addEventListener('resize',()=>go(cur,true));
+function fromHash(){const i=slides.findIndex(s=>'#'+s.id===location.hash);if(i>=0){go(i,true);requestAnimationFrame(()=>go(i,true))}return i}
+addEventListener('hashchange',fromHash);
+activate(Math.max(0,fromHash()));
+}
+</script>
+</body>
+</html>
