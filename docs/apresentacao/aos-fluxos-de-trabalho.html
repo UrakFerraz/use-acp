@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fluxos de trabalho do AOS</title>
-<meta name="claude:search" content="Apresentação interativa em slides sobre o AOS, a plataforma de agentes que une os times de negócios, UX e desenvolvimento. Mostra com animações o quadro Kanban, a esteira da fábrica de software, o design system como base de páginas e componentes, o caminho de seis tipos de demanda até a cloud, a observabilidade com estimativa de gastos e a gestão do contexto dos agentes. Navega-se com as setas, e cada fluxo tem um botão para reproduzir a animação.">
+<meta name="claude:search" content="Apresentação interativa em slides sobre o AOS, a plataforma de agentes que une os times de negócios, UX e desenvolvimento. Mostra com animações o quadro Kanban, a esteira da fábrica de software, o design system como base de páginas e componentes, o protótipo especificado e o design system contra o resultado genérico, o caminho de seis tipos de demanda até a cloud, a observabilidade com estimativa de gastos e a gestão do contexto dos agentes. Navega-se com as setas, e cada fluxo tem um botão para reproduzir a animação.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -216,6 +216,128 @@ padding:clamp(24px,5vh,64px) max(5vw,16px) 104px}
 .roles{display:flex;gap:10px;flex-wrap:wrap}
 </style>
 
+<style>
+/* protótipo especificado */
+.spec{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:24px;align-items:start}
+.frame{position:relative;background:var(--g3);border-radius:18px;padding:18px;display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:14px;align-items:end}
+.desk,.phone{background:#0d2f29;border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;position:relative}
+.phone{border-radius:18px;padding:10px 8px}
+.blk{border-radius:6px;background:rgba(255,255,255,.12)}
+.pin{position:absolute;width:28px;height:28px;border-radius:50%;background:var(--ux);color:var(--g3);font-weight:700;font-size:14px;display:grid;place-items:center;box-shadow:0 0 0 4px rgba(203,188,255,.25)}
+.play .pin:not(.on){opacity:0;transform:scale(.4)}
+.checks{display:flex;flex-direction:column;gap:8px}
+.chk{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:start;padding:8px 10px;border-radius:12px}
+.chk.on{background:rgba(203,188,255,.1)}
+.chk i{width:28px;height:28px;border-radius:50%;background:var(--ux);color:var(--g3);font-style:normal;font-weight:700;font-size:14px;display:grid;place-items:center}
+.chk b{display:block;font-size:16px}
+.chk span{color:var(--soft);font-size:14px}
+.scale{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;border-radius:14px;overflow:hidden}
+.scale div{padding:12px 16px;font-size:15px}
+.scale .lo{background:rgba(255,111,89,.16)}
+.scale .hi{background:rgba(230,245,200,.16);text-align:right}
+.scale b{display:block;font:700 18px/1.2 'Inter Tight',sans-serif}
+.track2{height:8px;border-radius:99px;background:linear-gradient(90deg,var(--coral),var(--lime));position:relative;margin:4px 0 0}
+.track2 i{position:absolute;top:50%;left:4%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 5px rgba(255,255,255,.2);transition:left 1.6s var(--ease)}
+.track2.on i{left:96%}
+@media(max-width:900px){.spec{grid-template-columns:1fr}}
+/* anti-slop */
+.vs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.vs .panel ul{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.vs li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;font-size:15px;color:var(--soft)}
+.vs li b{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;margin-top:2px}
+.vs .no{border-color:rgba(255,111,89,.5)}
+.vs .no li b{background:rgba(255,111,89,.2);color:#ffb3a6}
+.vs .yes{border-color:var(--lime)}
+.vs .yes li b{background:var(--lime);color:var(--g3)}
+.vs h3{display:flex;gap:10px;align-items:center}
+.alt2 .pipe .sn:first-child .box{border-top-color:var(--coral);background:rgba(255,111,89,.14)}
+@media(max-width:800px){.vs{grid-template-columns:1fr}}
+</style>
+
+<!-- protótipo especificado -->
+<section class="slide play" id="prototipo-especificado" data-title="Protótipo especificado" data-auto>
+<div class="wrap">
+<header><span class="kick">O protótipo do UX</span><h2>Quanto mais especificado o protótipo, menos o agente supõe</h2><p class="lead">O protótipo do time de UX é a fonte do que os agentes constroem. Cada detalhe que está nele vira regra, e cada detalhe que falta vira uma suposição. Um protótipo completo é o que garante uma página fiel ao design.</p></header>
+<div class="spec">
+<div style="display:flex;flex-direction:column;gap:14px">
+<div class="frame" aria-label="Desenho de um protótipo com anotações numeradas">
+<div class="desk">
+<div class="blk" style="height:16px;width:40%;background:var(--ux)"></div>
+<div class="blk" style="height:84px"></div>
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><div class="blk" style="height:54px"></div><div class="blk" style="height:54px"></div><div class="blk" style="height:54px"></div></div>
+<div style="display:flex;gap:8px"><div class="blk" style="height:22px;width:110px;background:var(--lime)"></div><div class="blk" style="height:22px;width:90px;border:2px solid var(--lime);background:transparent"></div></div>
+<div class="blk" style="height:40px;background:rgba(255,111,89,.3)"></div>
+<span class="pin" style="left:46%;top:6px" data-s="3">3</span>
+<span class="pin" style="left:8px;top:46px" data-s="4">4</span>
+<span class="pin" style="right:10px;top:100px" data-s="5">5</span>
+<span class="pin" style="left:62%;bottom:52px" data-s="6">6</span>
+<span class="pin" style="right:12px;bottom:14px" data-s="1">1</span>
+</div>
+<div class="phone">
+<div class="blk" style="height:10px;width:60%;background:var(--ux)"></div>
+<div class="blk" style="height:60px"></div>
+<div class="blk" style="height:30px"></div><div class="blk" style="height:30px"></div>
+<div class="blk" style="height:14px;background:var(--lime)"></div>
+<span class="pin" style="right:-10px;top:30px" data-s="2">2</span>
+<span class="pin" style="left:-10px;bottom:10px" data-s="7">7</span>
+</div>
+</div>
+<div class="scale">
+<div class="lo"><b>Protótipo sem especificação</b>O agente preenche as lacunas sozinho</div>
+<div class="hi"><b>Protótipo especificado</b>O agente segue o que foi desenhado</div>
+</div>
+<div class="track2" data-s="8" data-say="Com tudo especificado, o agente <b>segue</b> o protótipo em vez de supor."><i></i></div>
+</div>
+<div class="checks">
+<div class="chk" data-s="1" data-say="<b>Todos os estados</b>: vazio, carregando, erro e sucesso, e não só a tela bonita."><i>1</i><div><b>Todas as telas e estados</b><span>Vazio, carregando, erro e sucesso</span></div></div>
+<div class="chk" data-s="2" data-say="<b>Cada tamanho de tela</b>: computador, tablet e celular, com o comportamento entre eles."><i>2</i><div><b>Computador, tablet e celular</b><span>E como o layout muda entre eles</span></div></div>
+<div class="chk" data-s="3" data-say="<b>Tokens nomeados</b>: cores, tipografia, espaçamentos e raios com o mesmo nome do design system."><i>3</i><div><b>Tokens nomeados</b><span>Cores, tipografia, espaçamentos e raios</span></div></div>
+<div class="chk" data-s="4" data-say="<b>Componentes com nome</b>: o mesmo nome do design system, com variações e propriedades."><i>4</i><div><b>Componentes com o nome do design system</b><span>Com variações e propriedades</span></div></div>
+<div class="chk" data-s="5" data-say="<b>Conteúdo real</b>: textos e limites de tamanho, e o que pode ser editado no CMS."><i>5</i><div><b>Conteúdo real e editável</b><span>Limites de texto e o que muda pelo CMS</span></div></div>
+<div class="chk" data-s="6" data-say="<b>Interações</b>: o que acontece ao passar o mouse, clicar e enviar, e as animações."><i>6</i><div><b>Interações anotadas</b><span>Passar o mouse, clicar, enviar e animações</span></div></div>
+<div class="chk" data-s="7" data-say="<b>Acessibilidade</b>: contraste, ordem de foco e textos alternativos das imagens."><i>7</i><div><b>Acessibilidade</b><span>Contraste, foco e textos alternativos</span></div></div>
+</div>
+</div>
+<div class="two">
+<div class="log" aria-live="polite" style="min-height:90px"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+
+<!-- anti-slop -->
+<section class="slide play" id="anti-slop" data-title="Anti-slop" data-auto>
+<div class="wrap">
+<header><span class="kick">Anti-slop</span><h2>O design system impede que o site invente o que ninguém desenhou</h2><p class="lead">Slop é o resultado genérico, com cara de feito por IA: cores fora da marca, espaçamentos aleatórios, seções que ninguém desenhou. No AOS, o visual não sai do gosto do modelo, e sim da customização que o UX fez no design system.</p></header>
+<div class="vs">
+<div class="panel no rise" data-s="1" data-say="<b>Sem design system</b>, o agente supõe: o resultado parece certo, mas destoa da marca."><h3>Sem design system, o agente supõe</h3>
+<ul><li><b>supõe</b><span>Cores e fontes parecidas, mas fora da paleta</span></li><li><b>supõe</b><span>Espaçamentos diferentes em cada página</span></li><li><b>inventa</b><span>Seções genéricas, que ninguém desenhou</span></li><li><b>duplica</b><span>Um componente quase igual a um que já existe</span></li><li><b>genérico</b><span>O visual padrão dos modelos, igual ao de qualquer site</span></li></ul></div>
+<div class="panel yes rise" data-s="2" data-say="<b>Com o design system</b>, o agente segue: só tokens, só componentes da vitrine, e a falta de algo vira pedido ao UX."><h3>Com o design system, o agente segue</h3>
+<ul><li><b>segue</b><span>Só tokens: nenhuma cor ou medida fixa no código</span></li><li><b>reusa</b><span>Só componentes da vitrine, reaproveitados primeiro</span></li><li><b>pede</b><span>Faltou algo? Vira pedido de componente ao UX, nunca improviso</span></li><li><b>confere</b><span>Revisão e conferência no navegador contra o guia e o protótipo</span></li><li><b>marca</b><span>Toda página com a identidade customizada no design system</span></li></ul></div>
+</div>
+<div class="paths">
+<div class="path"><div><h3>Os trilhos</h3><p class="small">O que toda entrega atravessa</p></div>
+<div class="pipe">
+<div class="sn" data-s="3" data-say="A <b>proposta do agente</b> entra nos trilhos." style="--c:var(--aos)"><div class="box"><b>Proposta do agente</b><span>Seções e componentes</span></div></div>
+<div class="sn" data-s="4" data-say="Portão automático: <b>só tokens</b>, nenhuma cor ou medida fixa." style="--c:var(--lime)"><div class="box"><b>Só tokens</b><span>Portão automático</span></div></div>
+<div class="sn" data-s="5" data-say="Portão automático: cada seção é um <b>componente registrado</b> no design system." style="--c:var(--lime)"><div class="box"><b>Componente registrado</b><span>Portão automático</span></div></div>
+<div class="sn" data-s="6" data-say="Portão automático: componente novo só passa <b>com documentação</b> e demonstração." style="--c:var(--lime)"><div class="box"><b>Com documentação</b><span>Portão automático</span></div></div>
+<div class="sn" data-s="7" data-say="<b>Revisão</b> contra o guia do design system e <b>conferência</b> no navegador contra o protótipo." style="--c:var(--ux)"><div class="box"><b>Revisão e conferência</b><span>Guia e protótipo</span></div></div>
+<div class="sn end" data-s="8" data-say="O que chega à Revisão está <b>dentro do design system</b>." style="--c:var(--cloud)"><div class="box"><b>Fiel ao design</b><span>Pronto para a Revisão</span></div></div>
+</div></div>
+<div class="path alt2"><div><h3>O que é barrado</h3><p class="small">Exemplo</p></div>
+<div class="pipe">
+<div class="sn" data-s="5" data-say="Uma <b>seção inventada</b>, que não existe no design system, é barrada no portão." style="--c:var(--coral)"><div class="box"><b>Seção inventada</b><span>Barrada: não existe no design system</span></div></div>
+<div class="sn end" data-s="6" data-say="Ela vira um <b>pedido de componente ao UX</b>, que desenha e decide." style="--c:var(--ux)"><div class="box"><b>Pedido de componente ao UX</b><span>O UX desenha e decide</span></div></div>
+</div></div>
+</div>
+<div class="two">
+<div class="log" aria-live="polite" style="min-height:90px"></div>
+<div class="ctrl"><button class="pri" data-act="play">▶ Reproduzir</button><button data-act="reset">↺ Recomeçar</button></div>
+</div>
+</div>
+</section>
+
 <!-- 4 peças -->
 <section class="slide" id="pecas" data-title="As peças do AOS">
 <div class="wrap">
@@ -413,6 +535,7 @@ padding:clamp(24px,5vh,64px) max(5vw,16px) 104px}
 .pipe .sn.ds .box span{color:var(--g3)}
 .pipe .sn.end .box{border:2px solid var(--lime)}
 .note{border-left:4px solid var(--lime);padding:4px 0 4px 14px;color:var(--soft)}
+@media(max-width:600px){.pipe{gap:8px}.pipe .sn,.pipe .sn+.sn{flex:1 1 100%;min-width:0}.pipe .sn+.sn::before{display:none}}
 </style>
 
 <!-- 9 gestão do design system -->
@@ -582,7 +705,7 @@ tbody tr{animation:in .5s var(--ease) both;animation-delay:calc(var(--i)*90ms)}
 .qs span{color:var(--soft);font-size:14px}
 @media(max-width:900px){.obs{grid-template-columns:1fr;gap:12px}.wire{height:28px;width:3px;justify-self:center;background:var(--lime)}}
 /* gastos */
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px}
 .kpi{background:var(--g3);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .kpi small{color:var(--soft);font-size:13px}
 .kpi b{font:700 22px/1.1 'Inter Tight',sans-serif}
@@ -597,6 +720,7 @@ tbody tr{animation:in .5s var(--ease) both;animation-delay:calc(var(--i)*90ms)}
 .dims{display:flex;gap:6px;flex-wrap:wrap}
 .dims span{font-size:13px;font-weight:600;padding:4px 12px;border-radius:99px;border:1px solid var(--line);color:var(--soft)}
 .dims span.cur{background:var(--lime);color:var(--g3);border-color:var(--lime)}
+@media(max-width:600px){.kpi b{font-size:19px}.brow{grid-template-columns:92px minmax(0,1fr);font-size:14px}}
 </style>
 
 <!-- observabilidade -->
@@ -639,7 +763,7 @@ tbody tr{animation:in .5s var(--ease) both;animation-delay:calc(var(--i)*90ms)}
 <div class="kpis">
 <div class="kpi rise" data-s="1" data-say="<b>Tokens</b>: o volume de trabalho, separado em entrada, cache, saída e pensamento."><small>Tokens</small><b>Volume de trabalho</b><span>Entrada, cache, saída e pensamento</span></div>
 <div class="kpi hl rise" data-s="2" data-say="<b>Custo estimado</b>: por turno, somado por pedido, por milhão de tokens e por turno."><small>Custo estimado</small><b>Por pedido e por turno</b><span>Também por milhão de tokens</span></div>
-<div class="kpi rise" data-s="3" data-say="<b>Reaproveitamento de cache</b>: quanto do prompt veio do cache, que custa menos."><small>Cache</small><b>Reaproveitamento</b><span>Quanto do prompt veio do cache</span></div>
+<div class="kpi rise" data-s="3" data-say="<b>Reaproveitamento de cache</b>: quanto do prompt veio do cache, que custa menos."><small>Cache</small><b>Reuso do prompt</b><span>Quanto do prompt veio do cache</span></div>
 <div class="kpi rise" data-s="3"><small>Janelas de contexto</small><b>Quantas e quão cheias</b><span>E quais estão perto do limite</span></div>
 <div class="kpi rise" data-s="3"><small>Turno mediano</small><b>Tempo e erros</b><span>Ferramentas usadas e turnos com erro</span></div>
 </div>
@@ -699,7 +823,7 @@ tbody tr{animation:in .5s var(--ease) both;animation-delay:calc(var(--i)*90ms)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--soft)}
 .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--c)}
 /* orquestração */
-.orch{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:30px;position:relative;padding-top:8px}
+.orch{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:30px;position:relative;padding-top:8px;min-width:900px}
 .role{background:var(--g2);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px;position:relative}
 .role+.role::before{content:"";position:absolute;left:-30px;top:44px;width:30px;height:3px;background:var(--line);transition:background .4s}
 .role.on+.role.on::before{background:var(--lime)}
@@ -712,7 +836,7 @@ tbody tr{animation:in .5s var(--ease) both;animation-delay:calc(var(--i)*90ms)}
 .env{font-size:13px;font-weight:600;padding:4px 10px;border-radius:8px;background:rgba(230,245,200,.14);color:var(--lime);align-self:flex-start}
 .play .role .env:not(.on){opacity:0}
 .princ{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}
-@media(max-width:900px){.orch{grid-template-columns:1fr 1fr;gap:12px}.role+.role::before{display:none}.strip{grid-template-columns:1fr}.strip em{text-align:left}}
+@media(max-width:900px){.orch{grid-template-columns:1fr;gap:10px;min-width:0}.role+.role::before{display:none}.strip{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}.strip .meter{grid-column:1/-1;grid-row:2}}
 </style>
 
 <!-- melhoria contínua -->
@@ -781,7 +905,7 @@ tbody tr{animation:in .5s var(--ease) both;animation-delay:calc(var(--i)*90ms)}
 <section class="slide play" id="contexto-orquestracao" data-title="Gestão do contexto" data-auto>
 <div class="wrap">
 <header><span class="kick">Gestão do contexto</span><h2>Cada agente recebe só o contexto de que precisa</h2><p class="lead">Em vez de um agente que carrega tudo, o AOS orquestra papéis com janelas próprias. O que passa de um para o outro vai por escrito, em envelopes e arquivos de passagem, e não depende de ninguém lembrar da conversa.</p></header>
-<div class="scroll"><div class="orch" style="min-width:900px">
+<div class="scroll"><div class="orch">
 <div class="role" data-s="1" data-say="O <b>card</b> abre um pedido com sessões novas: nada vaza de um pedido para outro."><h3>Card</h3><small>Sessões novas a cada pedido</small><div class="win"><i style="--v:6%"></i></div><span class="env" data-s="2">pedido + protótipo</span></div>
 <div class="role" data-s="2" data-say="O <b>planejador</b> lê o pedido e os guias do design system, e entrega o plano num envelope e num arquivo."><h3>Planejador</h3><small>Pedido, guias do DS</small><div class="win"><i style="--v:34%"></i></div><span class="env" data-s="3">plano + recado</span></div>
 <div class="role" data-s="3" data-say="O <b>construtor</b> recebe o plano, não a conversa do planejador. Nas correções, continua na mesma sessão e lembra do que construiu."><h3>Construtor</h3><small>Plano e arquivos do código</small><div class="win"><i style="--v:58%"></i></div><span class="env" data-s="4">arquivos alterados</span></div>
