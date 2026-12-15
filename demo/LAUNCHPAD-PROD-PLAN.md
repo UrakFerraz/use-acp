@@ -24,7 +24,8 @@ GitHub (fork privado)                    VPS n8n-prod
 ```
 
 - **Dev continua igual:** `/workspaces/launchpad` com `yarn dev` e SQLite é onde os agentes constroem e o QA roda. Produção é outro Strapi (Postgres) com o conteúdo real.
-- **Fonte de verdade:** código e schemas do Strapi → git (`production`); conteúdo → Strapi de produção. Comando `sync` copia o conteúdo de produção para o Strapi de dev, para o QA ver dados reais.
+- **Conteúdo inicial = o Strapi local** (pedido do usuário, 2026-12-15): todo o conteúdo que está hoje no Strapi da máquina local (`~/dev/launchpad/strapi`: entradas em todos os idiomas, rascunhos e publicados, uploads, usuários do admin) é importado no Strapi de produção, e produção tem de refletir o mesmo conteúdo do local. A fonte é o local, não a cópia da VPS de 2026-12-10, que pode estar atrás.
+- **Fonte de verdade depois da estreia:** código e schemas do Strapi → git (`production`); conteúdo → Strapi de produção. Dois comandos de sincronização, ambos com backup antes: `push-content` (local → produção, explícito, para quando o conteúdo for editado no local) e `sync` (produção → dev da VPS, para o QA ver dados reais).
 - **Deployer:** container pequeno com o socket do Docker e um conjunto **fechado** de comandos, só sobre o projeto `launchpad` (o compose fica embutido na imagem). Fala só na rede interna, com token. Mantém o `aos-app` sem acesso ao Docker.
 - **Deploy:** espera a imagem do `<sha>` no GHCR → `pg_dump` + tar dos uploads → `docker compose pull/up` com `LP_TAG=<sha>` → smoke (HTTP 200 em rotas-chave de cada idioma, `/admin`, healthcheck do Strapi) → se falhar, volta para a tag anterior. Histórico de deploys em JSON no volume.
 - **Cache do Next:** rota `/api/revalidate` (segredo) + webhook do Strapi em publish/update chamando `revalidateContent` (já existe em `next/lib/strapi/client.ts`); conteúdo publicado aparece sem deploy.
@@ -51,7 +52,7 @@ O plano vai para `demo/LAUNCHPAD-PROD-PLAN.md` na branch nova `feat/launchpad-pr
 |---|---|---|
 | 0 | **Preparação:** commitar as mudanças locais não commitadas do launchpad (Node 22 `.nvmrc`, `AGENTS.md`, `next.config.mjs`, `proxy.ts`, `dev.mts`; confirmo com você antes), criar `production`; DNS `lp`/`cms` A → 189.24.9.14 (conector Hostinger); deploy key com escrita | launchpad (git), DNS, GitHub |
 | 1 | **Launchpad pronto para produção:** `next/Dockerfile` (standalone, `NEXT_OUTPUT`), `strapi/Dockerfile`, `strapi/config/database.ts` por env (Postgres em prod, SQLite em dev), `/api/revalidate` + webhook, `IMAGE_HOSTNAME`, `.github/workflows/images.yml` → GHCR. Risco a resolver aqui: o build do Next com `cacheComponents` buscando o Strapi na hora do build (aponta para `cms.newnext.tech` ou deixa as rotas dinâmicas) | repositório launchpad |
-| 2 | **Stack de produção:** `deploy/launchpad/compose.yml` + `.env.example`, blocos no Caddyfile do n8n (editar no lugar, `/mcp` bloqueado), migração do conteúdo: `strapi export` do dev → `import` no Postgres, com os 249 uploads | `deploy/launchpad/`, `/opt/n8n-stack/services/Caddyfile` |
+| 2 | **Stack de produção:** `deploy/launchpad/compose.yml` + `.env.example`, blocos no Caddyfile do n8n (editar no lugar, `/mcp` bloqueado), migração do conteúdo: `strapi export` do **Strapi local** (sem criptografia, com uploads) → `strapi import` no Postgres de produção; o mesmo export atualiza o dev da VPS | `deploy/launchpad/`, `/opt/n8n-stack/services/Caddyfile` |
 | 3 | **Deployer:** `deploy/deployer/` (Dockerfile + servidor com comandos fixos: deploy, rollback, status, logs, backup, sync), rede interna `aos-lp` no `deploy/compose.yml`, backup noturno (7 cópias), `up.sh` sobe os dois projetos | `deploy/deployer/`, `deploy/compose.yml`, `deploy/up.sh` |
 | 4 | **Factory empurra e publica:** `pushBranch` em `git.ts`, ADW `lp_release` (fases de código: rebase, push, wait_build, deploy, smoke, content_prod, qa_prod, rollback), `content_editor_prod` no roster de design system (`LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN`), trava do workspace (`workspace-lock.ts`) durante o release | `demo/software-factory-acp/{git,adw-catalog}.ts`, `adws/lp-release.ts`, `configs/sssf.design-system.config.yaml` |
 | 5 | **ADWs de manutenção:** `lp_content`, `lp_change`, `lp_deps`; `ds_*` passam a empurrar `aos/<card>`; regras no chooser | `adws/lp-*.ts`, `adws/index.ts`, `demo/kanban-worker/chooser.ts` |
@@ -66,7 +67,7 @@ Isolamento: nada muda em `demo/hub/spawn.ts`, `demo/lib/workspace-path.ts` ou na
 
 - Por estágio: `pnpm test` (vitest `--maxWorkers=2`), `pnpm typecheck`, biome só nos arquivos tocados, `pnpm lint:ci`.
 - Estágio 1: Actions verde e as duas imagens no GHCR; a stack sobe localmente com Postgres e as páginas respondem.
-- Estágio 2: `lp.newnext.tech` mostra as mesmas páginas do dev (cada idioma, rotas Site), login no admin em `cms.newnext.tech`, `/mcp` devolve 404 de fora, contagens de entradas e uploads iguais às do dev.
+- Estágio 2: `lp.newnext.tech` mostra as mesmas páginas do dev (cada idioma, rotas Site), login no admin em `cms.newnext.tech`, `/mcp` devolve 404 de fora, contagens de entradas (por content type e idioma, rascunho e publicado) e de uploads iguais às do Strapi local, e a API de cada content type batendo com a do local.
 - Estágio 3: de dentro do `aos-app`, deploy de um commit trivial pelo deployer; um smoke forçado a falhar volta sozinho para a tag anterior; o backup é restaurável.
 - Estágios 4–6, ponta a ponta pela internet: um card de troca de texto publicado direto e visível sem deploy; um card de ajuste de layout vai a Review, "Aprovar e publicar" leva ao ar, "Reverter" volta; um `lp_deps` de patch; vigiar `docker stats` durante cada um.
 
@@ -76,3 +77,7 @@ Isolamento: nada muda em `demo/hub/spawn.ts`, `demo/lib/workspace-path.ts` ou na
 - Paro em cada checkpoint.
 - Segredos nunca passam pelo chat: vão de arquivo para arquivo, mascarados, nos `.env` com `chmod 600`.
 - Nunca usar `vps_docker_update`/`create`/`delete` nos projetos `aos` e `launchpad`.
+
+## Andamento
+
+- [x] **Estágio 0 (2026-12-15).** Launchpad: as 5 mudanças locais commitadas em `port/design-v2` (`132cdd9`) e a branch `production` criada no fork privado a partir dele; o clone da VPS seguiu o mesmo commit (as alterações não commitadas de lá eram idênticas) e está limpo. DNS: `lp` e `cms` A → 189.24.9.14, resolvendo. Deploy key: nova chave com escrita (`~/.ssh/launchpad_rw` no `aos-app`, "aos-app (aos.newnext.tech) read-write" no GitHub), já em uso no `~/.ssh/config`; o push foi testado com `--dry-run`. A chave antiga só de leitura continua cadastrada, sem uso.
