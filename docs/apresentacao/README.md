@@ -12,6 +12,7 @@ A base é o guia [*The AI-native SDLC playbook*](https://academy.claude.com/cour
 | [registro-da-ideia-figma.md](registro-da-ideia-figma.md) | O registro de uma segunda ideia: a auditoria do Figma com os modos do Agents OS, e as páginas e os componentes fiéis ao design do UX. Os campos `[a preencher]` são seus |
 | [fonte-slides-notebooklm.md](fonte-slides-notebooklm.md) | A fonte da apresentação no NotebookLM: 13 slides roteirizados, um glossário sem jargão e um ciclo de novidades que atravessa a apresentação |
 | [fonte-podcast-notebooklm.md](fonte-podcast-notebooklm.md) | A fonte do áudio no estilo podcast: o arco da conversa em 7 blocos (cerca de 15 min), as perguntas do anfitrião com as respostas e as analogias |
+| [aos-fluxos-de-trabalho.html](aos-fluxos-de-trabalho.html) | A apresentação interativa dos fluxos de trabalho do AOS entre negócios, UX e desenvolvimento, em 19 slides animados. Mostra o design system como base de páginas e componentes, o Kanban com a fábrica de software, os seis tipos de demanda, a observabilidade com estimativa de gastos e a gestão do contexto. Abra o arquivo no navegador, ou use a [versão publicada](https://claude.ai/artifact/P1MswSrMJ2UYn9zgWMzC8Z), que é privada até ser compartilhada. Ao contrário do resto deste material, ela fala de custos |
 | [PLANO-DE-AJUSTES.md](PLANO-DE-AJUSTES.md) | As regras de tom e de conteúdo aplicadas a este material |
 | Este README | Como gerar no NotebookLM, com os textos de personalização dos slides, do podcast e do **vídeo** |
 
