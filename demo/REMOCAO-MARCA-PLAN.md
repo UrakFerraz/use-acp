@@ -72,3 +72,12 @@ Decisões do usuário (2026-12-15/16):
   - 8 entraram por cherry-pick, sem o `-x`, para não guardar SHAs antigos. 3 foram adaptados: o do `robots.txt`, a regra `.playwright-mcp/` do `.gitignore` e o das imagens de produção, este sem o layout e as landings da marca.
   - Zero termos nos diffs e mensagens. Na árvore, o único acerto é um falso positivo: bytes do gzip do seed do próprio upstream; o conteúdo descomprimido não tem nenhum.
   - As duas imagens construíram do zero. A stack com Postgres e o seed do upstream respondeu 200 em todas as rotas (`/en`, `/fr`, blog, produtos, pricing). O noindex está no cabeçalho, no meta e no `robots.txt`, no Next e no Strapi. Um artigo publicado apareceu no blog em ~4 s.
+- [x] **Estágio 3 (2026-12-16).** Launchpad `site/main`: o design system voltou com nomes neutros, em um commit.
+  - **Nomes:** `components/site`, `site-sections`, `(site)`, `lib/site`, `styles/site`, `tailwind.site.config.ts` e `strapi/src/landings.ts` (`pluginOptions.site.landing`).
+  - **Tema:** Inter no lugar das fontes antigas. Os acentos agora são `rust`, `olive`, `teal` e `sand`, com cores novas. O logo é um placeholder, e as demos usam 24 imagens geradas, só formas e gradientes.
+  - **Textos:** todas as demos e `.md` foram reescritos com conteúdo genérico. O domínio de dados da campanha antiga saiu; o cabeçalho e o rodapé leem `lib/site/site-config.ts`.
+  - **Referência:** `/exemplo` (single type `exemplo`) é a página de referência do guia. `DESIGN/DESIGN.md` é novo e mínimo: mesmo contrato de front-matter, checklist com a mesma numeração. Os playbooks de `.factory/` foram ajustados.
+  - **Verificação:** zero termos na árvore, nos diffs e nas mensagens; `tsc` passa no Next e no Strapi; prettier ok; as duas imagens construíram.
+  - **Ensaio:** Postgres com o seed do upstream e a `/exemplo` publicada pelo admin, com as imagens enviadas à biblioteca. Responderam 200 e sem termos: `/exemplo`, `/design-system` e as páginas do catálogo, `/en` e o blog. O noindex continua ativo, e a 375 px não há rolagem lateral.
+  - **Limite conhecido do ensaio:** as fotos do Strapi não carregam dentro do container, porque o Next busca `localhost:11337`. Isso não acontece em produção, onde o endereço é o domínio do CMS.
+
