@@ -1,0 +1,62 @@
+# Remoção da marca anterior do launchpad e do use-acp (em estágios)
+
+## Contexto
+
+O launchpad ia para produção (`lp.newnext.tech`, [LAUNCHPAD-PROD-PLAN.md](LAUNCHPAD-PROD-PLAN.md), estágios 0 e 1 feitos). Antes de abrir o acesso, o usuário decidiu remover **tudo** o que se refere à marca para a qual o design system foi construído: código, marca, imagens, conteúdo, documentação, planos e snapshots. O deploy do launchpad fica parado até este plano terminar.
+
+Este documento não nomeia a marca. A lista de termos buscados fica num arquivo **fora dos repositórios**, assim como o inventário com as contagens. Ninguém os publica.
+
+Decisões do usuário (2026-12-15/16):
+- **Histórico reescrito.** O launchpad ganha um histórico novo a partir do upstream `strapi/launchpad`, com um repositório remoto novo. O use-acp passa por `git filter-repo`, com force-push no fork. Nada da marca fica recuperável pelo GitHub (tirando cópias em cache por SHA, que só o GitHub Support remove).
+- **Backup offline criptografado** antes de apagar qualquer coisa, numa pasta fora dos repositórios. Nada vai para GitHub, VPS ou AOS.
+- **A engenharia fica, com nomes neutros.** O motor de landings por seções, o catálogo, o carrossel, o runtime de motion, os gates e os ADWs `ds_*` continuam, com `components/site`, `site-sections` e o route group `(site)`. Saem cores, fontes, logos, fotos, textos e landings da marca. Entra um guia de design mínimo e neutro.
+- **Apagados também:**
+  - o conteúdo e os uploads do Strapi, que volta ao conteúdo demo do upstream (`yarn seed`);
+  - as linhas dos bancos e os logs do AOS que citam a marca;
+  - as imagens do GHCR e os caches do Actions;
+  - as imagens Docker locais e os snapshots do Playwright;
+  - as sessões do agy e do Codex que citam a marca.
+- **Fica:** as sessões e a memória do Claude. Só os fatos desatualizados da memória são corrigidos.
+- **Docs de negócio** (`docs/apresentacao`, `docs/ai-native-sdlc/negocios`): o exemplo do setor do cliente vira um setor genérico.
+
+## Regras
+
+- **Branches:** `chore/remover-marca` no use-acp, a partir de `feat/launchpad-producao`; `site/main` no launchpad, com histórico novo.
+- Um commit por estágio. Push só para os forks. Paro em cada checkpoint.
+- **Antes de apagar:** listo, conto e confiro o backup. Nada destrutivo antes do estágio 1 verificado.
+- **Buscas com o `grep` real:** `/usr/bin/grep -rIliE -f <termos>`. O `grep` do shell do Claude Code respeita `.gitignore` e pula as pastas de runtime.
+
+## Estágios
+
+| # | Estágio | Toca |
+|---|---|---|
+| 0 | **Inventário e pausa.** Lista de termos, inventário com contagens (árvore, histórico, branches, stashes, bancos, logs, VPS, GHCR, pastas dos motores), workers do Kanban pausados (local e VPS), este plano | este arquivo |
+| 1 | **Backup offline criptografado.** `git bundle --all` dos dois repositórios, os stashes, o Strapi local (export, `data.db`, uploads), o Strapi de dev da VPS, o export já enviado à VPS, as linhas dos bancos do AOS, as pastas de runtime e as sessões dos motores que citam a marca. Tudo num `.tar` com `gpg -c` (o usuário digita a senha), verificado | fora dos repositórios |
+| 2 | **Launchpad, histórico novo sem a marca.** `site/main` a partir do upstream, reaplicando só a infra: route group, a saída dos frontends Astro/Nuxt/TanStack, Playwright, `robots.txt`, Node 22 + proxy, as imagens de produção, a revalidação e o noindex | repositório launchpad |
+| 3 | **Launchpad, design system neutro.** A engenharia volta como código novo, com nomes neutros (`next/components/site`, `next/app/(site)/design-system`, `next/lib/site`, `strapi/src/components/site*`, `strapi/src/landings.ts`, `pluginOptions.site.landing`). Tema neutro, placeholders SVG locais, textos genéricos. Também: `DESIGN/DESIGN.md` mínimo, `.factory/playbooks` e `AGENTS.md` neutros, e uma página de exemplo neutra como rota de referência | repositório launchpad |
+| 4 | **Factory neutro.** Os ADWs `ds_*`, os gates, o guia de design, os prompts, a config e os testes passam ao layout novo, com os caminhos em constantes únicas | `demo/software-factory-acp/**` |
+| 5 | **Dados locais.** Strapi local do zero (seed do upstream e admin novo). Apago o runtime do factory, os stashes, os builds, o `.playwright-mcp`, os exports temporários, as imagens Docker e as sessões dos motores que citam a marca. O container de ensaio `aos-local` (daemon Docker nativo do WSL) sai com `docker compose -p aos-local … down -v`, rodado pelo usuário com `sudo` | local |
+| 6 | **use-acp, reescrita do histórico.** `git filter-repo` com `--replace-text`, `--replace-message` e `--invert-paths` (snapshots commitados e arquivos temporários). Os commits do upstream e as tags não mudam. Conferência com zero ocorrências em `git log --all -p` e testes na ponta das branches ativas. Force-push no fork, refs locais trocadas, a VPS (`/opt/aos`) segue o histórico novo | use-acp, VPS |
+| 7 | **Launchpad, repositório remoto novo.** O usuário apaga o repositório privado antigo e cria um vazio. Eu empurro `site/main` e `production`, cadastro a deploy key de novo, apago os pacotes do GHCR e deixo o Actions gerar imagens limpas. No local, `reflog expire` + `gc --prune=now`. Na VPS, reclone e Strapi de dev com o seed do upstream | GitHub, local, VPS |
+| 8 | **VPS e conferência final.** Apago o export enviado, as linhas dos bancos de produção e os logs. Busca final com zero ocorrências em todos os lugares do inventário. Docs e memória atualizadas; o `LAUNCHPAD-PROD-PLAN` retoma o estágio 2 | VPS, docs, memória |
+
+## Verificação
+
+- **Em cada estágio:** a busca com a lista de termos não acha nada no que o estágio tocou.
+- **Estágios 2 e 3:**
+  - `next build` em modo produção e `strapi build`;
+  - as duas imagens Docker;
+  - `/design-system` e a página de exemplo renderizando em três larguras;
+  - o noindex e a revalidação conferidos de novo.
+- **Estágio 4:** `pnpm test` (`--maxWorkers=2`), `pnpm typecheck`, `pnpm lint:ci` e um `ds_component` de ensaio.
+- **Estágio 6:** zero ocorrências em todo o histórico; os SHAs do upstream iguais; o `aos-app` saudável depois do `up.sh`.
+- **Estágio 8:** um relatório item a item, todos com zero.
+
+## Andamento
+
+- [x] **Estágio 0 (2026-12-16).** Lista de termos e inventário fora dos repositórios, em duas listas: a completa e a dos termos fortes, usada para decidir o que apagar fora dos repositórios (as palavras curtas dão falsos positivos em código de terceiros). Workers do Kanban pausados às 03:10 (local `av:0.2`, VPS `av.1`); nenhum card ou run estava ativo. Achados:
+  - os bancos do AOS têm 7 linhas da marca em produção e 0 no local; os runs locais ficaram em arquivos (`.factory`, `~/.cache/use-acp`);
+  - o Codex não tem nada da marca (só plugins de terceiros com palavras comuns);
+  - o agy tem 34 sessões;
+  - o `data.db` do Strapi local é binário (o `grep -I` não o lê);
+  - há um container de ensaio `aos-local` ainda rodando no daemon Docker nativo do WSL, fora do alcance do `docker` do Docker Desktop.
