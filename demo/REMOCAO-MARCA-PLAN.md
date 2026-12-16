@@ -60,3 +60,15 @@ Decisões do usuário (2026-12-15/16):
   - o agy tem 34 sessões;
   - o `data.db` do Strapi local é binário (o `grep -I` não o lê);
   - há um container de ensaio `aos-local` ainda rodando no daemon Docker nativo do WSL, fora do alcance do `docker` do Docker Desktop.
+- [x] **Estágio 1 (2026-12-16).** Backup em `~/arquivo-marca/backup-marca-20261216.tar.gpg` (435 MB, AES256, senha do usuário). Conteúdo:
+  - bundles verificados dos dois repositórios, incluindo os stashes;
+  - runtime do factory, Strapi local (banco, uploads e export) e snapshots do Playwright;
+  - sessões do agy e caches;
+  - Strapi de dev da VPS (cópia `sqlite3 .backup`), uploads, runtime e logs;
+  - as linhas do banco de produção do AOS, conferidas contra o banco (5, 1 e 1).
+
+  O tamanho do cifrado bate com o do tar. A cópia em claro (`staging/`) só é apagada depois que o usuário confirmar que a decifragem listou o conteúdo.
+- [x] **Estágio 2 (2026-12-16).** Launchpad `site/main` (worktree `~/dev/launchpad-site`, ainda só local): upstream `c54b5c2` + 11 commits de infra.
+  - 8 entraram por cherry-pick, sem o `-x`, para não guardar SHAs antigos. 3 foram adaptados: o do `robots.txt`, a regra `.playwright-mcp/` do `.gitignore` e o das imagens de produção, este sem o layout e as landings da marca.
+  - Zero termos nos diffs e mensagens. Na árvore, o único acerto é um falso positivo: bytes do gzip do seed do próprio upstream; o conteúdo descomprimido não tem nenhum.
+  - As duas imagens construíram do zero. A stack com Postgres e o seed do upstream respondeu 200 em todas as rotas (`/en`, `/fr`, blog, produtos, pricing). O noindex está no cabeçalho, no meta e no `robots.txt`, no Next e no Strapi. Um artigo publicado apareceu no blog em ~4 s.
