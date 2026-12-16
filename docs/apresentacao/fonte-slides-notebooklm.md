@@ -4,7 +4,7 @@ Este documento é a fonte de uma apresentação gerada no NotebookLM. Ele explic
 
 ## Instruções para a apresentação
 
-- **Público:** o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes. É um público sem conhecimento técnico, então use linguagem do dia a dia e explique qualquer termo técnico na primeira vez.
+- **Público:** o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes. É um público sem conhecimento técnico, então use linguagem do dia a dia e explique qualquer termo técnico na primeira vez.
 - **Idioma:** português do Brasil.
 - **Tamanho:** cerca de 12 slides, seguindo a ordem abaixo.
 - **Cada slide:** um título curto, de 3 a 4 tópicos, uma frase de apoio para quem apresenta e uma sugestão de imagem.
@@ -41,10 +41,10 @@ Ao longo da apresentação, acompanhamos um ciclo de novidades nos portais. Cada
 
 | Modo | Tarefa | Portal |
 |---|---|---|
-| **Conversa com um agente** | Alteração de páginas: incluir a classe de uso e os ambientes indicados nas páginas de iluminação | Iluminação |
+| **Conversa com um agente** | Alteração de páginas: incluir a temperatura de cor e os ambientes indicados nas páginas de iluminação | Iluminação |
 | **Time de agentes** | Criação de galeria: banheiros, cozinhas e áreas externas prontos | Eletrodomésticos e móveis |
-| **Fábrica de software** | Criação de features: os filtros por padrão, cor e espessura no catálogo de chapas | Tapetes |
-| **Quadro de tarefas** | Criação de landing page: o lançamento de uma linha de metais para cozinhas gourmet | Eletrodomésticos |
+| **Fábrica de software** | Criação de features: os filtros por padrão, cor e tamanho no catálogo de tapetes | Tapetes |
+| **Quadro de tarefas** | Criação de landing page: o lançamento de uma linha de eletrodomésticos para cozinhas gourmet | Eletrodomésticos |
 | **Conversas e grupos** | Criação de formulário e de páginas: o formulário de orçamento e a página de uma coleção nova de sofás | Todos os portais, e móveis |
 
 ---
@@ -57,7 +57,7 @@ Ao longo da apresentação, acompanhamos um ciclo de novidades nos portais. Cada
 
 *Para quem apresenta:* "Hoje vamos falar de **como o trabalho flui** do pedido até a página no ar, em todos os portais."
 
-*Imagem:* um caminho que vai de um balão de ideia até páginas de portais com revestimentos, pisos, metais e chapas.
+*Imagem:* um caminho que vai de um balão de ideia até páginas de portais com móveis, luminárias, eletrodomésticos e tapetes.
 
 ## Slide 2 — A oportunidade
 
@@ -112,7 +112,7 @@ Ao longo da apresentação, acompanhamos um ciclo de novidades nos portais. Cada
 - Ele trabalha **dentro do portal**, mostra o que fez e **pede permissão** antes de alterar
 - Vários agentes à escolha (Claude Code, Codex, OpenCode)
 
-*No exemplo:* um engenheiro pede ao agente para incluir a classe de uso e os ambientes indicados (sala, quarto, escritório) em todas as páginas de **iluminação**.
+*No exemplo:* um engenheiro pede ao agente para incluir a temperatura de cor e os ambientes indicados (sala, quarto, escritório) em todas as páginas de **iluminação**.
 
 *Imagem:* uma conversa de chat com o balão "Posso alterar estas páginas? [Permitir]".
 
@@ -132,7 +132,7 @@ Ao longo da apresentação, acompanhamos um ciclo de novidades nos portais. Cada
 - A receita completa: **planejar a partir do design do UX → construir → testar → revisar → documentar**
 - **Portões de qualidade** entre as etapas, e cada etapa registrada numa linha do tempo
 
-*No exemplo:* os **filtros por padrão, cor e espessura** no catálogo de **tapetes**. A fábrica confere que cada filtro mostra só as chapas certas antes de entregar.
+*No exemplo:* os **filtros por padrão, cor e tamanho** no catálogo de **tapetes**. A fábrica confere que cada filtro mostra só os tapetes certos antes de entregar.
 
 *Para quem apresenta:* "É a parte que dá **previsibilidade**: a mesma receita, os mesmos cuidados, todas as vezes."
 
@@ -145,7 +145,7 @@ Ao longo da apresentação, acompanhamos um ciclo de novidades nos portais. Cada
 - **Um agente escolhe a receita certa**, e a fábrica começa
 - No fim, o cartão vai para "Revisão", e **uma pessoa decide**
 
-*No exemplo:* o cartão "Landing page da linha de metais para cozinhas gourmet" anda sozinho até a revisão, seguindo o design do UX.
+*No exemplo:* o cartão "Landing page da linha de eletrodomésticos para cozinhas gourmet" anda sozinho até a revisão, seguindo o design do UX.
 
 *Imagem:* um quadro com quatro colunas e um cartão sendo arrastado.
 
@@ -166,7 +166,7 @@ Ao longo da apresentação, acompanhamos um ciclo de novidades nos portais. Cada
 - Os trabalhos que se repetem viram **subagentes**, ajudantes especializados
 - O engenheiro passa a **orquestrar** o trabalho
 
-*No exemplo:* um engenheiro conduz, em paralelo, a galeria, os filtros de MDF e a alteração das páginas de iluminação.
+*No exemplo:* um engenheiro conduz, em paralelo, a galeria, os filtros de tapetes e a alteração das páginas de iluminação.
 
 *Imagem:* um engenheiro diante de várias telas, cada uma com uma sessão.
 

@@ -5,7 +5,7 @@
 | Iniciativa | Auditoria e revisão dos protótipos, do style guide e das instruções do Figma com agentes de IA, para que as páginas e os componentes dos portais sigam fielmente o design do time de UX |
 | Plataforma | **Agents OS**, já construída |
 | Base | O artigo *Auditoria e Padronização de Design, do Código para o Figma*, de Huxley Dias (PUNKMETRICS) |
-| Alcance | Todos os portais: móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes |
+| Alcance | Todos os portais: móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes |
 | Autor | [a preencher] |
 | Área | [a preencher] |
 | Patrocinador sugerido | [a preencher] |
@@ -51,9 +51,9 @@ O artigo da PUNKMETRICS mostra o mesmo movimento a partir do código. Na auditor
 |---|---|---|
 | **Conversa com um agente** (Chat e Harness) | O agente audita um protótipo em conversa e pede permissão antes de alterar qualquer arquivo | A auditoria do protótipo da página da coleção de **sofás**: as cores fora do style guide e os estados que faltam |
 | **Time de agentes** (Agents Teams) | Um coordenador divide a auditoria entre especialistas, que trabalham ao mesmo tempo | A auditoria das páginas de **iluminação** que estão no ar: um agente cuida das cores e das fontes, outro dos componentes, outro dos estados e das instruções. O coordenador junta tudo na versão enxuta, que vai ao Figma |
-| **Fábrica de software** (Software Factory) | Uma receita "do Figma à página": planejar a partir do protótipo, construir, verificar, comparar com a imagem do Figma e revisar, com portões de qualidade entre as etapas | O componente de filtro por padrão, cor e espessura do catálogo de **tapetes**, construído uma vez na vitrine |
-| **Quadro de tarefas** (Kanban) | O cartão "Auditar protótipo" dispara a auditoria. No fim, o cartão vai para "Revisão", e o UX decide | A landing page da linha de **metais para cozinhas gourmet**: primeiro a auditoria, depois o cartão da construção fiel |
-| **Conversas e grupos com agentes** (Newio) | Um grupo em que o UX, o marketing e os agentes combinam os ajustes que a auditoria apontou | O formulário de orçamento de **todos os portais**, com os estados de erro e de envio, e a galeria de banheiros, cozinhas e áreas externas com **louças, metais e revestimentos** |
+| **Fábrica de software** (Software Factory) | Uma receita "do Figma à página": planejar a partir do protótipo, construir, verificar, comparar com a imagem do Figma e revisar, com portões de qualidade entre as etapas | O componente de filtro por padrão, cor e tamanho do catálogo de **tapetes**, construído uma vez na vitrine |
+| **Quadro de tarefas** (Kanban) | O cartão "Auditar protótipo" dispara a auditoria. No fim, o cartão vai para "Revisão", e o UX decide | A landing page da linha de **eletrodomésticos para cozinhas gourmet**: primeiro a auditoria, depois o cartão da construção fiel |
+| **Conversas e grupos com agentes** (Newio) | Um grupo em que o UX, o marketing e os agentes combinam os ajustes que a auditoria apontou | O formulário de orçamento de **todos os portais**, com os estados de erro e de envio, e a galeria de banheiros, cozinhas e áreas externas com **móveis, luminárias e eletrodomésticos** |
 
 A receita "do Figma à página" é **nova**. Ela parte das receitas que a fábrica já tem, como `plan_build_test_quality` ([as receitas](../04-software-factory/adws.md)), e acrescenta a auditoria no início e a comparação visual no fim.
 

@@ -22,7 +22,7 @@ As regras valem também para qualquer material novo para o time de negócios.
 | **"Todos os portais"** | No lugar de uma quantidade de sites |
 | **O ganho para quem desenvolve** | A comparação do playbook (*Parallel sessions and subagents*) no lugar das frases sobre o foco do time de negócios. A frase final é **"as decisões continuam sendo nossas"** |
 | **Sem calculadoras** | Nenhum exemplo de calculadora |
-| **Segmentos variados** | Os exemplos se distribuem entre os portais de móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes, sem se limitar a um |
+| **Segmentos variados** | Os exemplos se distribuem entre os portais de móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes, sem se limitar a um |
 | **Sem riscos e sem LGPD** | Nenhuma seção de riscos, limitações ou pontos de atenção, e nenhuma menção a dados pessoais |
 | **Sem números inventados, sem marca, português do Brasil** | Sempre |
 
@@ -37,9 +37,9 @@ As regras valem também para qualquer material novo para o time de negócios.
 | Tipo de tarefa | Portal | Exemplo |
 |---|---|---|
 | Criação de páginas | Móveis | A página de uma coleção nova de sofás |
-| Alteração de páginas | Iluminação | A classe de uso e os ambientes indicados nas páginas que já existem |
-| Criação de features | Tapetes | Os filtros por padrão, cor e espessura no catálogo |
-| Criação de landing pages | Eletrodomésticos | O lançamento de uma linha de metais para cozinhas gourmet |
+| Alteração de páginas | Iluminação | A temperatura de cor e os ambientes indicados nas páginas que já existem |
+| Criação de features | Tapetes | Os filtros por padrão, cor e tamanho no catálogo |
+| Criação de landing pages | Eletrodomésticos | O lançamento de uma linha de eletrodomésticos para cozinhas gourmet |
 | Criação de formulários | Todos os portais | O pedido de orçamento, com o tipo de produto, o ambiente e a quantidade |
 | Criação de galerias | Eletrodomésticos e móveis | Banheiros, cozinhas e áreas externas prontos |
 

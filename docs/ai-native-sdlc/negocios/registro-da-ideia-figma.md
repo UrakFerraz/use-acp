@@ -4,7 +4,7 @@
 |---|---|
 | Iniciativa | Auditoria e revisão dos protótipos, do style guide e das instruções do Figma com agentes de IA, para que as páginas e os componentes dos portais sigam fielmente o design do time de UX |
 | Base | O artigo *Auditoria e Padronização de Design, do Código para o Figma*, de Huxley Dias (PUNKMETRICS), e o guia de implementação do AI-native SDLC (`docs/ai-native-sdlc/`) |
-| Alcance | Todos os portais da empresa: móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes |
+| Alcance | Todos os portais da empresa: móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes |
 | Autor | [a preencher] |
 | Área | [a preencher] |
 | Patrocinador sugerido | [a preencher] |
@@ -69,17 +69,17 @@ Os exemplos são tarefas da rotina dos portais:
 |---|---|
 | Móveis | A auditoria do protótipo da página de uma coleção nova de sofás, antes da construção |
 | Iluminação | A auditoria das páginas que já estão no ar, que vira a versão enxuta e volta ao Figma |
-| Tapetes | O componente de filtro por padrão, cor e espessura, definido uma vez na vitrine e usado no catálogo |
-| Eletrodomésticos | A landing page da linha de metais para cozinhas gourmet, construída fiel ao protótipo e conferida pela imagem do Figma |
+| Tapetes | O componente de filtro por padrão, cor e tamanho, definido uma vez na vitrine e usado no catálogo |
+| Eletrodomésticos | A landing page da linha de eletrodomésticos para cozinhas gourmet, construída fiel ao protótipo e conferida pela imagem do Figma |
 | Todos os portais | O formulário de orçamento, com os estados de erro e de envio que a auditoria pediu ao UX |
-| Louças, metais e revestimentos | A galeria de banheiros, cozinhas e áreas externas prontos, conferida contra o layout do UX |
+| Móveis, luminárias e eletrodomésticos | A galeria de banheiros, cozinhas e áreas externas prontos, conferida contra o layout do UX |
 
 | Passo | O que o UX ou o negócio faz | O que o agente faz | Quem aprova |
 |---|---|---|---|
 | **Auditar o protótipo** | O time de UX entrega o protótipo, por exemplo o da página da coleção de sofás | Lê as telas, o style guide e as anotações, e entrega o relatório: cores fora do style guide, componentes parecidos, estados que faltam e instruções que pedem esclarecimento | O time de UX decide cada ponto |
 | **Organizar o style guide** | O time de UX revisa a proposta | Transforma o style guide em tokens e na regra do design system no manual dos agentes | O time de UX, dono da regra |
 | **Montar a vitrine** | Acompanha | Coloca os componentes aprovados na vitrine do portal, como o filtro do catálogo de tapetes | O time de UX e o líder técnico |
-| **Construir** | Acompanha o andamento | Escreve um plano e constrói depois de aprovado, usando só os tokens e os componentes da vitrine, por exemplo a landing page da linha de metais | O engenheiro, e o líder técnico nas mudanças maiores |
+| **Construir** | Acompanha o andamento | Escreve um plano e constrói depois de aprovado, usando só os tokens e os componentes da vitrine, por exemplo a landing page da linha de eletrodomésticos | O engenheiro, e o líder técnico nas mudanças maiores |
 | **Conferir** | Recebe a entrega já conferida | Compara a página com a imagem do Figma, no computador e no celular, e anexa a comparação. No formulário de orçamento, confere também os estados de erro e de envio | O time de UX confere a fidelidade, e um engenheiro aprova a mudança |
 | **Levar de volta ao Figma** (portais no ar) | O time de UX ajusta no Figma | Audita as páginas de iluminação, propõe a versão enxuta, escreve as referências de troca e leva o resultado ao Figma | O time de UX |
 

@@ -4,7 +4,7 @@ Este é o material para apresentar o projeto ao **time de negócios** e registra
 - como o **AI-native SDLC** amplia o processo convencional de desenvolvimento de software;
 - como cada modo do Agents OS entra nesse ciclo.
 
-A base é o guia [*The AI-native SDLC playbook*](https://academy.claude.com/courses/ai-native-sdlc-playbook/introduction), da Anthropic. Os exemplos vêm dos vários segmentos dos portais: móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes.
+A base é o guia [*The AI-native SDLC playbook*](https://academy.claude.com/courses/ai-native-sdlc-playbook/introduction), da Anthropic. Os exemplos vêm dos vários segmentos dos portais: móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes.
 
 | Arquivo | Para quê |
 |---|---|
@@ -21,9 +21,9 @@ As fontes usam o mesmo ciclo de novidades, com uma tarefa para cada modo do Agen
 | Modo | Tarefa |
 |---|---|
 | Conversa com um agente | A alteração das páginas de **iluminação** |
-| Time de agentes | A galeria de ambientes com **louças, metais e revestimentos** |
+| Time de agentes | A galeria de ambientes com **móveis, luminárias e eletrodomésticos** |
 | Fábrica de software | Os filtros do catálogo de **tapetes** |
-| Quadro de tarefas | A landing page da linha de **metais** |
+| Quadro de tarefas | A landing page da linha de **eletrodomésticos** |
 | Conversas e grupos | O formulário de orçamento e a página da coleção de **sofás** |
 
 Cada fonte funciona sozinha, porque o NotebookLM lê cada arquivo como uma fonte separada. O **vídeo** não tem uma fonte própria: ele usa as mesmas fontes, com o texto de personalização da seção [Texto para personalizar o vídeo](#texto-para-personalizar-o-vídeo).
@@ -46,7 +46,7 @@ Os nomes dos botões podem mudar entre versões do NotebookLM.
 ### Texto para personalizar os slides
 
 ```text
-Crie uma apresentação de cerca de 12 slides, em português do Brasil, para o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes. O público não conhece a linguagem técnica de desenvolvimento de software. Siga a ordem e o conteúdo de "fonte-slides-notebooklm.md". Use linguagem do dia a dia e um tom cordial, e explique cada termo técnico na primeira vez. Cada slide tem um título curto e de 3 a 4 tópicos. Use como fio condutor o ciclo de novidades: as páginas de iluminação, a galeria de ambientes, os filtros do catálogo de tapetes, a landing page da linha de metais, o formulário de orçamento e a página da coleção de sofás.
+Crie uma apresentação de cerca de 12 slides, em português do Brasil, para o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes. O público não conhece a linguagem técnica de desenvolvimento de software. Siga a ordem e o conteúdo de "fonte-slides-notebooklm.md". Use linguagem do dia a dia e um tom cordial, e explique cada termo técnico na primeira vez. Cada slide tem um título curto e de 3 a 4 tópicos. Use como fio condutor o ciclo de novidades: as páginas de iluminação, a galeria de ambientes, os filtros do catálogo de tapetes, a landing page da linha de eletrodomésticos, o formulário de orçamento e a página da coleção de sofás.
 
 Regras de tom: seja conservador nas comparações. Não use palavras negativas para descrever o trabalho das equipes nem o processo convencional, e não diminua o trabalho da equipe de desenvolvimento: ela conduz, orienta, revisa e decide. Diga "processo convencional", nunca "processo antigo" ou "tradicional". O design é sempre criado pelo time de UX.
 
@@ -62,17 +62,17 @@ Siga o guia "fonte-podcast-notebooklm.md": cerca de 15 minutos, em português do
 ### Texto para personalizar o vídeo
 
 ```text
-Crie um vídeo explicativo de cerca de 6 a 8 minutos, em português do Brasil, para o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes, sem conhecimento técnico. Um narrador cordial explica com analogias do dia a dia e explica cada termo técnico na primeira vez. Use "fonte-slides-notebooklm.md" como a ordem principal e "fonte-podcast-notebooklm.md" para as analogias e as respostas às dúvidas.
+Crie um vídeo explicativo de cerca de 6 a 8 minutos, em português do Brasil, para o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes, sem conhecimento técnico. Um narrador cordial explica com analogias do dia a dia e explica cada termo técnico na primeira vez. Use "fonte-slides-notebooklm.md" como a ordem principal e "fonte-podcast-notebooklm.md" para as analogias e as respostas às dúvidas.
 
 Siga 6 cenas, nesta ordem:
 1. A oportunidade: a IA já ajuda muito na construção dos portais, e o AI-native SDLC leva essa ajuda para todas as etapas. As seis etapas aparecem como a obra de uma loja: o pedido, o projeto, a obra, a vistoria, a entrega das chaves e a manutenção.
 2. Processo convencional e processo com agentes, etapa por etapa, em termos neutros: o time de UX cria o design, a equipe orienta os agentes, e as decisões continuam com as pessoas.
-3. O Agents OS como uma sala de controle de agentes de IA, com uma cena curta para cada modo: a conversa com um agente, que pede permissão para alterar as páginas de iluminação; o time de agentes montando a galeria de banheiros, cozinhas e áreas externas no layout do UX; a fábrica de software criando os filtros do catálogo de tapetes; o quadro de tarefas, em que o cartão da landing page da linha de metais anda até a revisão, decidida por uma pessoa; e o grupo de conversa em que o marketing, o UX e os agentes combinam o formulário de orçamento e a página da coleção de sofás.
+3. O Agents OS como uma sala de controle de agentes de IA, com uma cena curta para cada modo: a conversa com um agente, que pede permissão para alterar as páginas de iluminação; o time de agentes montando a galeria de banheiros, cozinhas e áreas externas no layout do UX; a fábrica de software criando os filtros do catálogo de tapetes; o quadro de tarefas, em que o cartão da landing page da linha de eletrodomésticos anda até a revisão, decidida por uma pessoa; e o grupo de conversa em que o marketing, o UX e os agentes combinam o formulário de orçamento e a página da coleção de sofás.
 4. O que muda para quem desenvolve: no processo convencional, um engenheiro trabalha numa tarefa por vez, e parte importante do dia vai para builds, testes e revisões. Com agentes, o mesmo engenheiro conduz várias sessões ao mesmo tempo, cada uma num espaço de trabalho separado, com ajudantes especializados, e passa a orquestrar o trabalho.
 5. Acompanhamento e transparência: cada tarefa fica registrada. Depois da publicação, os agentes acompanham os indicadores com os dados disponíveis para tirarem insights e, quando algo muda, perguntam ao responsável se prefere manter, ajustar ou reverter. O manual dos agentes vale em todos os portais.
 6. O fechamento: o pedido de um piloto com uma equipe e um portal, e a frase "as decisões continuam sendo nossas", com a imagem de um engenheiro orquestrando várias sessões.
 
-Visual: ícones e diagramas simples; o cartão andando pelas colunas do quadro; a fábrica como uma esteira com luzes verdes nos portões; o design do UX ao lado da página pronta; o catálogo de tapetes com filtros; a galeria de ambientes com louças, metais, pisos e revestimentos; um engenheiro com várias telas de sessão. Nada de código na tela.
+Visual: ícones e diagramas simples; o cartão andando pelas colunas do quadro; a fábrica como uma esteira com luzes verdes nos portões; o design do UX ao lado da página pronta; o catálogo de tapetes com filtros; a galeria de ambientes com móveis, luminárias, eletrodomésticos e tapetes; um engenheiro com várias telas de sessão. Nada de código na tela.
 
 Regras: tom cordial e conservador nas comparações, sem palavras negativas sobre as equipes ou o processo convencional, e valorizando a equipe de desenvolvimento. Diga "processo convencional". Não cite riscos, limitações, dados pessoais nem custos. Diga "dados disponíveis para os agentes tirarem insights", sem nomes de ferramentas, e "todos os portais", sem quantidade. Nada é revertido sem a decisão do responsável. Não invente números.
 ```
@@ -80,7 +80,7 @@ Regras: tom cordial e conservador nas comparações, sem palavras negativas sobr
 **Versão curta**, se o campo de personalização tiver limite de tamanho:
 
 ```text
-Vídeo explicativo de 6 a 8 minutos, em português do Brasil, para o time de negócios de uma empresa com portais de revestimentos, iluminação, eletrodomésticos, e tapetes, com tom cordial e sem jargão. Mostre como o AI-native SDLC amplia o processo convencional, seguindo "fonte-slides-notebooklm.md" e o ciclo de novidades pelos cinco modos do Agents OS. O design é do time de UX; um engenheiro conduz várias sessões com agentes ao mesmo tempo; depois da publicação, o agente pergunta ao responsável se deve manter, ajustar ou reverter. Não cite riscos, limitações, dados pessoais nem custos, não invente números, e termine com o pedido de um piloto e "as decisões continuam sendo nossas".
+Vídeo explicativo de 6 a 8 minutos, em português do Brasil, para o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos e tapetes, com tom cordial e sem jargão. Mostre como o AI-native SDLC amplia o processo convencional, seguindo "fonte-slides-notebooklm.md" e o ciclo de novidades pelos cinco modos do Agents OS. O design é do time de UX; um engenheiro conduz várias sessões com agentes ao mesmo tempo; depois da publicação, o agente pergunta ao responsável se deve manter, ajustar ou reverter. Não cite riscos, limitações, dados pessoais nem custos, não invente números, e termine com o pedido de um piloto e "as decisões continuam sendo nossas".
 ```
 
 ## De onde vêm os fatos

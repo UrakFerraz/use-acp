@@ -4,7 +4,7 @@
 |---|---|
 | Iniciativa | AI-native SDLC: criar e evoluir os nossos portais com agentes de inteligência artificial trabalhando junto com as nossas equipes |
 | Base | O guia *The AI-native SDLC playbook*, da Anthropic, e o guia de implementação do time de tecnologia (`docs/ai-native-sdlc/`) |
-| Alcance | Todos os portais da empresa: móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes |
+| Alcance | Todos os portais da empresa: móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes |
 | Autor | [a preencher] |
 | Área | [a preencher] |
 | Patrocinador sugerido | [a preencher] |
@@ -31,7 +31,7 @@ Todo portal passa pelas mesmas seis etapas:
 No processo convencional, cada etapa é conduzida por uma equipe, com reuniões, documentos, conferências e aprovações. O AI-native SDLC acrescenta agentes a cada etapa, para que o caminho inteiro acompanhe o ritmo que a IA já trouxe à construção.
 
 Um exemplo do nosso dia a dia: um ciclo de novidades nos portais envolve várias entregas:
-- a landing page de uma linha nova de metais para cozinhas gourmet;
+- a landing page de uma linha nova de eletrodomésticos para cozinhas gourmet;
 - a página de uma coleção de sofás;
 - o catálogo de tapetes com filtros;
 - a galeria de banheiros e áreas externas prontos;
@@ -50,15 +50,15 @@ Cada etapa deixa um **registro**: o pedido, o design e a especificação, o plan
 
 Os exemplos são tarefas da rotina dos portais:
 - **criação de páginas:** a página de uma coleção de sofás (móveis);
-- **alteração de páginas:** a classe de uso e os ambientes nas páginas de iluminação;
-- **criação de features:** os filtros por padrão, cor e espessura no catálogo de tapetes;
-- **criação de landing pages:** o lançamento de uma linha de metais para cozinhas gourmet (eletrodomésticos);
+- **alteração de páginas:** a temperatura de cor e os ambientes nas páginas de iluminação;
+- **criação de features:** os filtros por padrão, cor e tamanho no catálogo de tapetes;
+- **criação de landing pages:** o lançamento de uma linha de eletrodomésticos para cozinhas gourmet (eletrodomésticos);
 - **criação de formulários:** o pedido de orçamento, em todos os portais;
 - **criação de galerias:** a galeria de banheiros, cozinhas e áreas externas prontos.
 
 | Etapa | O que o negócio faz | O que o agente faz | Quem aprova |
 |---|---|---|---|
-| **Planejar** | Descreve o pedido com as próprias palavras, por exemplo a landing page da linha de metais | Faz as perguntas de um analista e escreve o registro do pedido. Também sugere pedidos a partir dos dados disponíveis para tirar insights, como as buscas por "tapete bege 2×3 m", que sugerem filtros por cor e espessura | O product owner |
+| **Planejar** | Descreve o pedido com as próprias palavras, por exemplo a landing page da linha de eletrodomésticos | Faz as perguntas de um analista e escreve o registro do pedido. Também sugere pedidos a partir dos dados disponíveis para tirar insights, como as buscas por "tapete bege 2×3 m", que sugerem filtros por cor e tamanho | O product owner |
 | **Desenhar** | O **time de UX cria o design**, e o product owner revisa | Escreve a especificação seguindo o design do UX e as regras da empresa, por exemplo o formulário de orçamento com os campos do design. Quando duas regras não combinam, mostra a situação e sugere um caminho | O product owner, com o time de UX e os donos de cada regra |
 | **Construir** | Acompanha o andamento | Escreve um plano e constrói depois de aprovado: os campos no painel de conteúdo, o catálogo de tapetes e os filtros | O engenheiro, e o líder técnico nas mudanças maiores |
 | **Testar** | Recebe a entrega já conferida | Confere o próprio trabalho. Por exemplo, cada filtro mostra só os produtos certos, e a galeria fica igual ao design do UX | A prova vai anexada à entrega |
@@ -69,7 +69,7 @@ Os exemplos são tarefas da rotina dos portais:
 - a voz da marca;
 - o padrão das páginas;
 - o design system do UX;
-- a forma de apresentar as especificações técnicas de cada segmento: revestimentos, iluminação, eletrodomésticos, e tapetes.
+- a forma de apresentar as especificações técnicas de cada segmento: móveis, iluminação, eletrodomésticos e tapetes.
 
 Cada regra tem um dono, é escrita uma vez e vale em todos os portais ao mesmo tempo.
 

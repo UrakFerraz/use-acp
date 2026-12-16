@@ -10,7 +10,7 @@ A base é o guia *The AI-native SDLC playbook*, da Anthropic: https://academy.cl
 
 - **Duração:** cerca de 15 minutos.
 - **Idioma:** português do Brasil, num tom leve e cordial, de conversa entre colegas.
-- **Público:** o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes.
+- **Público:** o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes.
 - **Os dois apresentadores:**
   - **o anfitrião** é alguém de negócios, curioso, que faz as perguntas que o público faria;
   - **a especialista** explica com analogias do dia a dia, sem jargão.
@@ -29,10 +29,10 @@ A base é o guia *The AI-native SDLC playbook*, da Anthropic: https://academy.cl
 ## O ciclo de novidades que atravessa a conversa
 
 A conversa acompanha um ciclo de novidades nos portais, com uma tarefa para cada modo do Agents OS:
-- **iluminação:** a classe de uso e os ambientes indicados nas páginas;
+- **iluminação:** a temperatura de cor e os ambientes indicados nas páginas;
 - **eletrodomésticos e móveis:** a galeria de banheiros, cozinhas e áreas externas;
-- **tapetes:** os filtros por padrão, cor e espessura no catálogo;
-- **eletrodomésticos:** a landing page da linha de metais para cozinhas gourmet;
+- **tapetes:** os filtros por padrão, cor e tamanho no catálogo;
+- **eletrodomésticos:** a landing page da linha de eletrodomésticos para cozinhas gourmet;
 - **todos os portais:** o formulário de orçamento;
 - **móveis:** a página de uma coleção nova de sofás.
 
@@ -70,7 +70,7 @@ O **Agents OS** funciona como uma **sala de controle de agentes de IA**, com cin
 
 - É como conversar com um especialista que trabalha dentro do portal e mostra o que fez.
 - **Antes de alterar qualquer coisa, ele pede permissão.**
-- **No exemplo:** um engenheiro pede para incluir a classe de uso e os ambientes indicados (sala, quarto, escritório) em todas as páginas de iluminação.
+- **No exemplo:** um engenheiro pede para incluir a temperatura de cor e os ambientes indicados (sala, quarto, escritório) em todas as páginas de iluminação.
 
 ### 2. Um time de agentes
 
@@ -81,13 +81,13 @@ O **Agents OS** funciona como uma **sala de controle de agentes de IA**, com cin
 
 - Uma linha de montagem com receitas de trabalho: planejar a partir do design do UX, construir, testar, revisar e documentar.
 - Entre as etapas há **portões de qualidade**, conferências automáticas.
-- **No exemplo:** os filtros por padrão, cor e espessura no catálogo de tapetes. A fábrica confere que cada filtro mostra só as chapas certas.
+- **No exemplo:** os filtros por padrão, cor e tamanho no catálogo de tapetes. A fábrica confere que cada filtro mostra só os tapetes certos.
 - **A ideia-chave:** previsibilidade. A mesma receita e os mesmos cuidados, todas as vezes.
 
 ### 4. O quadro de tarefas
 
 - Um quadro com as colunas "a fazer", "em andamento", "revisão" e "concluído".
-- O marketing escreve o cartão "Landing page da linha de metais para cozinhas gourmet" e o arrasta para "em andamento". Um agente escolhe a receita certa e a fábrica começa, seguindo o design do UX.
+- O marketing escreve o cartão "Landing page da linha de eletrodomésticos para cozinhas gourmet" e o arrasta para "em andamento". Um agente escolhe a receita certa e a fábrica começa, seguindo o design do UX.
 - Quando termina, o cartão vai para "revisão", e **uma pessoa** decide.
 
 ### 5. Conversas e grupos com agentes
@@ -100,7 +100,7 @@ O **Agents OS** funciona como uma **sala de controle de agentes de IA**, com cin
 
 - **No processo convencional:** um engenheiro trabalha numa tarefa por vez, e uma parte importante do dia ou da semana vai para builds, testes e revisões. Dá para alternar entre tarefas enquanto espera, mas trocar de contexto exige esforço, e por isso poucas pessoas escolhem fazer isso.
 - **Com agentes:** o engenheiro conduz várias sessões ao mesmo tempo, cada uma na sua tarefa, num espaço de trabalho separado. Os trabalhos que se repetem viram ajudantes especializados, os subagentes. O trabalho do engenheiro passa a ser **orquestrar** e, com o tempo, construir e acompanhar ciclos de trabalho.
-- **No exemplo:** o mesmo engenheiro conduz, em paralelo, a galeria, os filtros de MDF e a alteração das páginas de iluminação.
+- **No exemplo:** o mesmo engenheiro conduz, em paralelo, a galeria, os filtros de tapetes e a alteração das páginas de iluminação.
 
 ## Bloco 6 — Acompanhamento e transparência (cerca de 2 minutos)
 
@@ -129,7 +129,7 @@ O **Agents OS** funciona como uma **sala de controle de agentes de IA**, com cin
 | "Qual é o papel do time de UX?" | O UX cria o design. O agente escreve a especificação a partir dele, e a construção e a conferência usam o design como referência |
 | "O que acontece depois que a página vai ao ar?" | Os agentes acompanham os indicadores. Quando algo muda, explicam o que viram e perguntam ao responsável se prefere manter, ajustar ou reverter |
 | "Por que tantas formas de usar os agentes?" | Porque tarefas diferentes pedem jeitos diferentes. Uma alteração rápida é uma conversa. Um pedido bem definido é um cartão no quadro, que vai para a fábrica. Uma decisão em grupo é uma conversa no aplicativo de mensagens |
-| "Isso vale para todos os portais?" | Sim. O manual dos agentes é escrito uma vez e vale em todos os portais: revestimentos, iluminação, eletrodomésticos, e tapetes |
+| "Isso vale para todos os portais?" | Sim. O manual dos agentes é escrito uma vez e vale em todos os portais: móveis, iluminação, eletrodomésticos e tapetes |
 
 ## Analogias para usar
 

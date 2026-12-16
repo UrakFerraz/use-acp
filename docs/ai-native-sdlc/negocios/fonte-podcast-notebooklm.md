@@ -10,7 +10,7 @@ A base é o guia *The AI-native SDLC playbook*, da Anthropic: https://claude.com
 
 - **Duração:** cerca de 15 minutos.
 - **Idioma:** português do Brasil, num tom leve e cordial, de conversa entre colegas.
-- **Público:** o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes.
+- **Público:** o time de negócios de uma empresa com portais de móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes.
 - **Os dois apresentadores:**
   - **o anfitrião** é alguém de negócios, curioso, que faz as perguntas que o público faria;
   - **a especialista** explica com analogias do dia a dia, sem jargão.
@@ -30,9 +30,9 @@ A base é o guia *The AI-native SDLC playbook*, da Anthropic: https://claude.com
 
 A conversa acompanha seis tarefas da rotina dos portais, cada uma num segmento:
 - **móveis:** a página de uma coleção nova de sofás (criação de página);
-- **iluminação:** a classe de uso e os ambientes indicados (sala, quarto, escritório) nas páginas que já existem (alteração de páginas);
-- **tapetes:** os filtros por padrão, cor e espessura no catálogo (criação de feature);
-- **eletrodomésticos:** a landing page de lançamento de uma linha de metais para cozinhas gourmet (criação de landing page);
+- **iluminação:** a temperatura de cor e os ambientes indicados (sala, quarto, escritório) nas páginas que já existem (alteração de páginas);
+- **tapetes:** os filtros por padrão, cor e tamanho no catálogo (criação de feature);
+- **eletrodomésticos:** a landing page de lançamento de uma linha de eletrodomésticos para cozinhas gourmet (criação de landing page);
 - **todos os portais:** o formulário de pedido de orçamento, com o tipo de produto, o ambiente e a quantidade (criação de formulário);
 - **eletrodomésticos e móveis:** a galeria de banheiros, cozinhas e áreas externas prontos (criação de galeria).
 
@@ -71,37 +71,37 @@ A conversa acompanha seis tarefas da rotina dos portais, cada uma num segmento:
 
 ## Bloco 4 — As seis etapas com os nossos exemplos (cerca de 5 minutos)
 
-### Planejar: a landing page da linha de metais
+### Planejar: a landing page da linha de eletrodomésticos
 
-- O marketing conta ao agente que vai lançar uma linha de metais para cozinhas gourmet: torneiras, misturadores e cubas.
+- O marketing conta ao agente que vai lançar uma linha de eletrodomésticos para cozinhas gourmet: coifas, fornos e cooktops.
 - O agente faz as perguntas que um analista faria: quais produtos entram, qual é a chamada principal e como saber se a página cumpriu o objetivo.
 - O **registro de intenção** sai pronto, e o marketing confirma. O product owner aprova.
-- **Os dados ajudam a planejar:** com os dados disponíveis para tirarem insights, os agentes podem sugerir pedidos. Por exemplo, as buscas por "tapete bege 2×3 m" cresceram, e eles sugerem filtros por cor e espessura no catálogo de chapas. O product owner decide.
+- **Os dados ajudam a planejar:** com os dados disponíveis para tirarem insights, os agentes podem sugerir pedidos. Por exemplo, as buscas por "tapete bege 2×3 m" cresceram, e eles sugerem filtros por cor e tamanho no catálogo de tapetes. O product owner decide.
 
 ### Desenhar: o formulário de orçamento
 
 - O **time de UX desenha** o formulário, usado em todos os portais, com o tipo de produto, o ambiente e a quantidade.
-- O agente escreve a **especificação** a partir desse design, com os requisitos numerados: os campos na ordem do design; a quantidade em metros quadrados para revestimentos e pisos, e em unidades para louças, metais e chapas; e a mensagem de confirmação no tom da marca.
+- O agente escreve a **especificação** a partir desse design, com os requisitos numerados: os campos na ordem do design; a quantidade em unidades para móveis, luminárias e eletrodomésticos, e em metros quadrados para tapetes; e a mensagem de confirmação no tom da marca.
 - Quando duas regras não combinam, o agente mostra a situação e sugere um caminho. O padrão das páginas pede um prazo de retorno, e a marca prefere não prometer prazos. O agente sugere "nossa equipe retorna o quanto antes", e o time de marca aprova.
 
 ### Construir: o catálogo de tapetes e a coleção de sofás
 
-- Antes de construir, o agente escreve um **plano**: os campos novos no painel de conteúdo (padrão, cor e espessura), a lista do catálogo seguindo o design do UX e, por fim, os filtros.
+- Antes de construir, o agente escreve um **plano**: os campos novos no painel de conteúdo (padrão, cor e tamanho), a lista do catálogo seguindo o design do UX e, por fim, os filtros.
 - O engenheiro aprova o plano, e o líder técnico também, nas mudanças maiores.
 - A página da coleção nova de sofás segue o mesmo caminho, com o formato, o acabamento e os ambientes indicados.
 
 ### Testar: os filtros e a galeria
 
-- O agente confere o próprio trabalho antes de entregar. O filtro "madeirado" mostra só as chapas madeiradas, o filtro "18 mm" só as dessa espessura, e a combinação dos dois só as que atendem aos dois.
+- O agente confere o próprio trabalho antes de entregar. O filtro "estampado" mostra só os tapetes estampados, o filtro "2×3 m" só os desse tamanho, e a combinação dos dois só os que atendem aos dois.
 - Na galeria de banheiros, cozinhas e áreas externas, o agente abre a página, tira uma foto da tela e compara com o design do UX. Se algo estiver diferente, ajusta e confere de novo.
 - A prova da conferência vai junto com a entrega.
 
 ### Publicar: as páginas de iluminação
 
-- A revisão do agente confirma que a classe de uso e os ambientes indicados aparecem em todas as páginas, com os ícones do design.
+- A revisão do agente confirma que a temperatura de cor e os ambientes indicados aparecem em todas as páginas, com os ícones do design.
 - Um engenheiro da equipe aprova. A mudança passa pelo **portal de teste**, uma cópia do portal, e a pessoa responsável libera a publicação.
 
-### Acompanhar: de volta à landing page de metais
+### Acompanhar: de volta à landing page de eletrodomésticos
 
 - Os agentes acompanham as visitas, os cliques nos filtros e em "onde comprar", os envios do formulário de orçamento e o funcionamento das páginas.
 - Depois de uma atualização, os cliques em "encontrar uma revenda" ficam abaixo do normal. O agente escreve para a responsável: a atualização mudou o botão de lugar, e as opções são **manter** e acompanhar mais alguns dias, **ajustar** o botão para a posição do design original, ou **reverter**.
@@ -119,7 +119,7 @@ A conversa acompanha seis tarefas da rotina dos portais, cada uma num segmento:
   - a voz da marca;
   - o padrão das páginas;
   - o design system do UX;
-  - a forma de apresentar as especificações de cada segmento, como o formato dos revestimentos, a classe de uso dos iluminação, a vazão dos metais e a espessura das tapetes.
+  - a forma de apresentar as especificações de cada segmento, como as medidas dos móveis, a temperatura de cor da iluminação, o consumo dos eletrodomésticos e o tamanho dos tapetes.
 - **Cada regra tem um dono,** como o time de marca, de produto ou de UX. Quando a regra muda, o dono aprova, e os agentes de **todos os portais** passam a seguir a regra nova ao mesmo tempo.
 - **Os dados completam o manual:** os dados disponíveis para os agentes tirarem insights mostram o que funciona, e os agentes os usam para sugerir melhorias e conferir resultados.
 
@@ -144,7 +144,7 @@ A conversa acompanha seis tarefas da rotina dos portais, cada uma num segmento:
 | "Qual é o papel do time de UX?" | O UX cria o design. O agente escreve a especificação a partir dele, e a construção e a conferência usam o design como referência |
 | "E eu, do time de negócios, o que faço?" | Descreve o pedido com as próprias palavras, revisa a especificação, acompanha o andamento pelo registro e decide o que fazer quando um indicador merece atenção |
 | "O que acontece depois que a página vai ao ar?" | Os agentes acompanham os indicadores. Quando algo muda, explicam o que viram e perguntam ao responsável se prefere manter, ajustar ou reverter |
-| "Isso vale para todos os portais?" | Sim. O manual dos agentes é escrito uma vez e vale em todos os portais: revestimentos, iluminação, eletrodomésticos, e tapetes |
+| "Isso vale para todos os portais?" | Sim. O manual dos agentes é escrito uma vez e vale em todos os portais: móveis, iluminação, eletrodomésticos e tapetes |
 | "Como vamos saber que deu certo?" | Medindo o "antes" e comparando com o piloto, com os indicadores lidos em par. Os números saem do piloto, e não são prometidos agora |
 
 ## Analogias para usar

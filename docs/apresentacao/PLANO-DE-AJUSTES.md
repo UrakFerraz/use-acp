@@ -58,10 +58,10 @@ Ele também ganha um link no `negocios/README.md`.
 
 | Modo | Tarefa | Segmento |
 |---|---|---|
-| **Conversa com um agente** (Chat e Harness) | Alteração de páginas: incluir a classe de uso e os ambientes indicados nas páginas de iluminação. O agente pede permissão antes de alterar | Iluminação |
+| **Conversa com um agente** (Chat e Harness) | Alteração de páginas: incluir a temperatura de cor e os ambientes indicados nas páginas de iluminação. O agente pede permissão antes de alterar | Iluminação |
 | **Time de agentes** (Agents Teams) | Criação de galeria: a galeria de banheiros, cozinhas e áreas externas. O coordenador divide o trabalho: um agente organiza as fotos no layout do UX, outro escreve as legendas no tom da marca | Eletrodomésticos e móveis |
-| **Fábrica de software** (Software Factory) | Criação de features: os filtros por padrão, cor e espessura no catálogo de tapetes, numa receita completa (planejar a partir do design do UX, construir, testar, revisar, documentar) | Tapetes |
-| **Quadro de tarefas** (Kanban) | Criação de landing page: o cartão "Landing page da linha de metais para cozinhas gourmet" vai para "Em andamento", o agente escolhe a receita, e o cartão chega a "Revisão" para uma pessoa decidir | Eletrodomésticos |
+| **Fábrica de software** (Software Factory) | Criação de features: os filtros por padrão, cor e tamanho no catálogo de tapetes, numa receita completa (planejar a partir do design do UX, construir, testar, revisar, documentar) | Tapetes |
+| **Quadro de tarefas** (Kanban) | Criação de landing page: o cartão "Landing page da linha de eletrodomésticos para cozinhas gourmet" vai para "Em andamento", o agente escolhe a receita, e o cartão chega a "Revisão" para uma pessoa decidir | Eletrodomésticos |
 | **Conversas e grupos com agentes** (Newio) | Criação de formulário e de páginas: no grupo "Novidades", o marketing, o UX e os agentes combinam o formulário de orçamento (tipo de produto, ambiente, quantidade) e a página da coleção nova de sofás, e o agente lembra do que foi combinado | Todos os portais e móveis |
 
 ### Arquivos

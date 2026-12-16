@@ -4,7 +4,7 @@
 |---|---|
 | Iniciativa | AI-native SDLC: o ciclo de desenvolvimento dos portais com agentes de IA trabalhando junto com as nossas equipes |
 | Plataforma | **Agents OS**, já construída |
-| Alcance | Todos os portais: móveis, iluminação, eletrodomésticos para banheiros, cozinhas e áreas externas, e tapetes |
+| Alcance | Todos os portais: móveis, iluminação, eletrodomésticos para cozinhas e lavanderias, e tapetes |
 | Autor | [a preencher] |
 | Área | [a preencher] |
 | Patrocinador sugerido | [a preencher] |
@@ -52,10 +52,10 @@ As seis etapas passam a contar com agentes, e as decisões continuam com as pess
 
 | Modo | Em linguagem simples | Exemplo nos portais |
 |---|---|---|
-| **Conversa com um agente** (Chat e Harness) | Como conversar com um especialista que trabalha dentro do portal e pede permissão antes de alterar. Há vários agentes à escolha (Claude Code, Codex, OpenCode) | Alteração de páginas: a classe de uso e os ambientes indicados nas páginas de **iluminação** |
-| **Time de agentes** (Agents Teams) | Um coordenador divide o pedido em tarefas e as distribui entre agentes especialistas, várias ao mesmo tempo | Criação de galeria: banheiros, cozinhas e áreas externas prontos, com **louças, metais e revestimentos**. Um agente organiza as fotos no layout do UX e outro escreve as legendas |
-| **Fábrica de software** (Software Factory) | Uma linha de montagem com receitas de trabalho (planejar a partir do design do UX, construir, testar, revisar, documentar) e portões de qualidade entre as etapas | Criação de features: os filtros por padrão, cor e espessura no catálogo de **tapetes** |
-| **Quadro de tarefas** (Kanban) | O pedido vira um cartão. Ao ir para "Em andamento", um agente escolhe a receita e a fábrica começa. No fim, o cartão vai para "Revisão", e uma pessoa decide | Criação de landing page: o lançamento de uma linha de **metais para cozinhas gourmet** |
+| **Conversa com um agente** (Chat e Harness) | Como conversar com um especialista que trabalha dentro do portal e pede permissão antes de alterar. Há vários agentes à escolha (Claude Code, Codex, OpenCode) | Alteração de páginas: a temperatura de cor e os ambientes indicados nas páginas de **iluminação** |
+| **Time de agentes** (Agents Teams) | Um coordenador divide o pedido em tarefas e as distribui entre agentes especialistas, várias ao mesmo tempo | Criação de galeria: banheiros, cozinhas e áreas externas prontos, com **móveis, luminárias e eletrodomésticos**. Um agente organiza as fotos no layout do UX e outro escreve as legendas |
+| **Fábrica de software** (Software Factory) | Uma linha de montagem com receitas de trabalho (planejar a partir do design do UX, construir, testar, revisar, documentar) e portões de qualidade entre as etapas | Criação de features: os filtros por padrão, cor e tamanho no catálogo de **tapetes** |
+| **Quadro de tarefas** (Kanban) | O pedido vira um cartão. Ao ir para "Em andamento", um agente escolhe a receita e a fábrica começa. No fim, o cartão vai para "Revisão", e uma pessoa decide | Criação de landing page: o lançamento de uma linha de **eletrodomésticos para cozinhas gourmet** |
 | **Conversas e grupos com agentes** (Newio) | Um aplicativo de mensagens em que pessoas e agentes são participantes. Os agentes lembram do que foi combinado e pedem permissão ao dono antes de agir | Criação de formulário e de páginas: o formulário de orçamento de **todos os portais** e a página de uma coleção nova de **sofás** |
 
 A plataforma também **registra** cada tarefa: quem pediu, o que foi feito, o que cada agente usou e quem aprovou.
