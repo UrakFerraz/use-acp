@@ -95,4 +95,13 @@ Decisões do usuário (2026-12-15/16):
   - **Docker:** `launchpad-next:local`, `launchpad-strapi:local`, `lp-next-deps`, as imagens de ensaio e todo o cache de build (12,5 GB).
   - **Busca final dos termos fortes:** zero no launchpad (fora o `.git`), `~/.gemini`, `~/.cache`, `~/.config` e `/tmp`. No use-acp sobram só as docs e os planos rastreados, que ficam para o estágio 6.
   - **Pendente com o usuário:** derrubar o `aos-local` com sudo; a cópia em claro (`staging/`) segue até a confirmação do gpg.
+- [x] **Estágio 6 (2026-12-16), histórico do use-acp reescrito.**
+  - **Preparação:** as docs de negócio e os planos antigos foram neutralizados à mão. O exemplo de negócio passou a portais de móveis, iluminação, eletrodomésticos e tapetes.
+  - **Reescrita:** `git filter-repo` num clone espelho, com o mesmo mapeamento de substituições (guardado fora dos repositórios) aplicado a blobs e mensagens, e `--invert-paths` para `.playwright-mcp/` e `demo/.ds-run*.tmp.ts`.
+  - **Upstream preservado:** o upstream e as tags ficaram fora (`--refs` com as refs do upstream negadas). Isso foi necessário porque o git 2.43 tira as assinaturas GPG dos merges do GitHub, o que mudaria os SHAs do upstream. `main`, as 13 tags, `upstream/*` e o PR aberto no upstream não mudaram. Nenhum commit das branches perdeu assinatura; 111 de 368 mudaram.
+  - **Verificação:** zero termos em todos os 7.526 objetos e nas mensagens. Testes do factory nas 11 pontas que mexem nele: todas passam (uma falha intermitente em `feat/factory-self-healing` passou ao repetir, antes e depois da reescrita).
+  - **Push:** force-push com lease para o fork público (14 branches) e, por decisão do usuário, para o privado `use-acp-extended` (11 branches).
+  - **Local:** 2.291 refs trocadas, e os 18 checkpoints `time-machine` criados durante a reescrita foram recriados sobre os pais novos. O checkout e o `status` ficaram iguais. Depois, reflog expirado e `gc --prune=now`: nenhum commit antigo sobrou.
+  - **VPS `/opt/aos`:** as duas branches foram para os equivalentes reescritos dos mesmos commits, sem código novo; reflog e `gc` feitos. O rebuild (`up.sh`) fica para depois do estágio 7: reiniciar o `aos-app` relançaria o worker do Kanban, e a imagem atual ainda tem os nomes antigos.
+  - **Fora do alcance:** o GitHub pode servir por um tempo, por SHA, commits antigos do fork público; a remoção do cache é pedida ao GitHub Support.
 
