@@ -86,4 +86,13 @@ Decisões do usuário (2026-12-15/16):
   - **Testes:** os slugs de exemplo passaram a `exemplo`, `novidades`, `principal` e `campanha-verao`. A página de referência dos testes é `/exemplo`, como no guia novo.
   - **Verificação:** zero termos no factory; 514 de 514 testes; zero erros de tipo no factory (os 2 erros de `demo/tsconfig.json` estão em arquivos de observabilidade intocados e já existiam); biome limpo nos arquivos alterados.
   - **Ficam para a preparação do estágio 6:** as docs (`docs/apresentacao`, `docs/ai-native-sdlc/negocios`) e os planos antigos em `demo/*-PLAN.md`, que ainda citam os termos.
+- [x] **Estágio 5 (2026-12-16), dados locais.** Antes de apagar, `sha256sum -c` da cópia em claro deu tudo OK. Foram apagados:
+  - **Launchpad:** os 3 stashes, o `.TXT` solto, `.factory/runtime` e `sessions`, `strapi/.tmp`, os uploads, `next/.next`, `.playwright-mcp`, `strapi/dist`, `.strapi`, o `tsbuildinfo` e os logs de export e import. Um documento de posicionamento da marca, que o git ignorava, foi antes copiado para `staging/extras/` e entrou no manifesto; ele não está no arquivo cifrado.
+  - **Checkout:** `~/dev/launchpad` agora está na `site/main` (a worktree auxiliar saiu).
+  - **Strapi local:** `yarn seed` com o export do upstream. Zero termos no `data.db`, 115 uploads do demo. O admin e o token FACTORY ainda precisam ser recriados pelo usuário.
+  - **use-acp:** `.playwright-mcp` (172 arquivos), `demo/.ds-run.tmp.ts` e as 26 pastas de `.factory/acp-sessions` que citavam os termos; as outras 33 ficaram.
+  - **Fora dos repositórios:** as 34 sessões do agy, os 12 caches (`~/.cache/claude-cli-nodejs`, `~/.cache/use-acp`), os 2 arquivos de `/tmp/node-jiti` e os rascunhos desta sessão com exports e logs.
+  - **Docker:** `launchpad-next:local`, `launchpad-strapi:local`, `lp-next-deps`, as imagens de ensaio e todo o cache de build (12,5 GB).
+  - **Busca final dos termos fortes:** zero no launchpad (fora o `.git`), `~/.gemini`, `~/.cache`, `~/.config` e `/tmp`. No use-acp sobram só as docs e os planos rastreados, que ficam para o estágio 6.
+  - **Pendente com o usuário:** derrubar o `aos-local` com sudo; a cópia em claro (`staging/`) segue até a confirmação do gpg.
 
