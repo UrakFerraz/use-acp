@@ -24,12 +24,12 @@ import {
   missingDescribed,
   missingDocumented,
   PLAYWRIGHT_OUTPUT,
-  SITE_DIR,
-  SITE_ROUTES,
   qaConsistent,
   registeredSections,
   reuseConsidered,
   SECTION_REGISTRY,
+  SITE_DIR,
+  SITE_ROUTES,
   sectionComponentPath,
   sectionsResolvable,
   sectionsWired,
@@ -138,9 +138,7 @@ describe("componentTarget", () => {
   });
 
   it("refuses a section whose uid the registry already maps", async () => {
-    const report = await run(
-      plan({ component: "quote", strapi_uids: ["site-sections.quote"] }),
-    );
+    const report = await run(plan({ component: "quote", strapi_uids: ["site-sections.quote"] }));
     expect(report.violations).toEqual([expect.stringContaining("already registered")]);
   });
 
@@ -613,11 +611,7 @@ describe("landingAnatomy", () => {
 
   it("passes a page that opens and closes as the guide says, with enough sections", async () => {
     const report = await landingAnatomy(rules).run(
-      page(
-        "site-sections.hero",
-        "site-sections.manifesto",
-        "site-sections.cta-band",
-      ),
+      page("site-sections.hero", "site-sections.manifesto", "site-sections.cta-band"),
       ctx(),
     );
     expect(report.violations).toEqual([]);
@@ -651,9 +645,7 @@ describe("landingAnatomy", () => {
 
   it("a guide without an anatomy, and an unclear plan, pass", async () => {
     const none = DesignGuideRules.parse({});
-    expect((await landingAnatomy(none).run(page("site-sections.quote"), ctx())).passed).toBe(
-      true,
-    );
+    expect((await landingAnatomy(none).run(page("site-sections.quote"), ctx())).passed).toBe(true);
     expect((await landingAnatomy(rules).run({ verdict: "unclear" }, ctx())).passed).toBe(true);
   });
 });
@@ -786,7 +778,10 @@ describe("landingTarget", () => {
     expect(renamed.violations).toEqual([
       expect.stringContaining("a conversion keeps the route's slug"),
     ]);
-    const nothing = await landingTarget.run({ ...build, slug: "principal", replaces: "principal" }, ctx());
+    const nothing = await landingTarget.run(
+      { ...build, slug: "principal", replaces: "principal" },
+      ctx(),
+    );
     expect(nothing.violations).toEqual([expect.stringContaining("there is nothing to replace")]);
   });
 });
@@ -848,7 +843,7 @@ describe("missingDescribed", () => {
   it("passes a plan with nothing missing, or every item described", async () => {
     expect((await missingDescribed.run({ missing_components: [] }, ctx())).passed).toBe(true);
     const item = {
-      name: "colecao-b-room-photos",
+      name: "room-photos",
       purpose: "two more room photos",
       placement: "ambients-carousel slides[].image",
       evidence: "the guide's imagery rule",
@@ -859,9 +854,7 @@ describe("missingDescribed", () => {
   it("refuses an item that is only a name", async () => {
     const report = await missingDescribed.run(
       {
-        missing_components: [
-          { name: "colecao-b-room-photos", purpose: "", placement: "", evidence: " " },
-        ],
+        missing_components: [{ name: "room-photos", purpose: "", placement: "", evidence: " " }],
       },
       ctx(),
     );

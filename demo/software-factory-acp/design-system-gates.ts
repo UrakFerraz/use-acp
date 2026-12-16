@@ -6,7 +6,7 @@ import { type Gate, GateReport } from "./gates.ts";
 
 /**
  * Gates for the design-system ADWs (ds_component, ds_landing). They check the layout the target
- * repo's `.factory/playbooks/` describe (launchpad's Site design system):
+ * repo's `.factory/playbooks/` describe (launchpad's site design system):
  *
  *   next/components/site/            components, each documented one with <slug>.md and
  *                                          <slug>.demo.tsx beside it

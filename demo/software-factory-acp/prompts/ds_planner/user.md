@@ -133,8 +133,8 @@ Respond with ONLY valid JSON matching `LandingPlanOutput`:
   ],
   "missing_components": [
     {
-      "name": "<kebab-case name: colecao-b-room-photos>",
-      "purpose": "<what is missing: two more Coleção B room photos, 1920 and portrait crops>",
+      "name": "<kebab-case name: room-photos>",
+      "purpose": "<what is missing: two more room photos of the collection, 1920 and portrait crops>",
       "placement": "<the section and Strapi field it fills: site-sections.ambients-carousel, slides[].image>",
       "evidence": "<what asked for it: the request, the guide's imagery rule, an attachment>",
       "closest_existing": "<what the page shows meanwhile, or nothing>"

@@ -20,7 +20,7 @@ import type { SssfConfig } from "./config.ts";
  *   closes_with: cta-band     # ... and ends with
  *   min_sections: 5
  * carousel: swiper-carousel   # the catalog slug every carousel uses
- * reference_routes: [/novidades]   # pages QA holds a new page up against
+ * reference_routes: [/exemplo]   # pages QA holds a new page up against
  * component_checklist: [4, 5, 6]     # the QA checklist items that apply to one component
  * ---
  * # <Project> design guide

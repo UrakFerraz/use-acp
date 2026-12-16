@@ -34,7 +34,7 @@ describe("parseGuideRules", () => {
     expect(parseGuideRules(TEST_DESIGN_GUIDE.text)).toEqual({
       landing: { opens_with: "hero", closes_with: "cta-band", min_sections: 3 },
       carousel: "swiper-carousel",
-      reference_routes: ["/novidades"],
+      reference_routes: ["/exemplo"],
     });
   });
 
@@ -49,7 +49,7 @@ describe("parseGuideRules", () => {
     expect(() =>
       parseGuideRules("---\nlanding:\n  min_sections: none\n---\n# G\n", "DESIGN/DESIGN.md"),
     ).toThrow(/DESIGN\/DESIGN\.md: .*landing\.min_sections/);
-    expect(() => parseGuideRules("---\nreference_routes: [novidades]\n---\n")).toThrow(
+    expect(() => parseGuideRules("---\nreference_routes: [exemplo]\n---\n")).toThrow(
       DesignGuideError,
     );
   });

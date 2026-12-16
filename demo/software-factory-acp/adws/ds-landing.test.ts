@@ -10,8 +10,8 @@ import {
   landingDir,
   landingSchemaPath,
   PLAYWRIGHT_OUTPUT,
-  SITE_ROUTES,
   SECTION_REGISTRY,
+  SITE_ROUTES,
 } from "../design-system-gates.ts";
 import type { DevServers } from "../dev-servers.ts";
 import { BlockedError } from "../errors.ts";
@@ -33,11 +33,7 @@ const CONFIG = loadConfig("design-system");
 const SPEC = adwById("ds_landing");
 const SLUG = "campanha-verao";
 /** Registered in the test workspace; the page opens and closes as its design guide says */
-const SECTIONS = [
-  "site-sections.hero",
-  "site-sections.manifesto",
-  "site-sections.cta-band",
-];
+const SECTIONS = ["site-sections.hero", "site-sections.manifesto", "site-sections.cta-band"];
 const MISSING_FILE = `${landingDir(SLUG)}/MISSING-COMPONENTS.md`;
 
 let dir: string;
@@ -56,7 +52,7 @@ async function freshWorkspace(): Promise<void> {
     SECTION_REGISTRY,
     `export const SECTIONS = {\n${SECTIONS.map((uid) => `  '${uid}': {},`).join("\n")}\n};\n`,
   );
-  put(SITE_ROUTES, "export const SITE_PATHS = ['novidades'] as const;\n");
+  put(SITE_ROUTES, "export const SITE_PATHS = ['exemplo'] as const;\n");
   put(TEST_DESIGN_GUIDE.path, TEST_DESIGN_GUIDE.text);
   await git.run(["add", "--", SECTION_REGISTRY, SITE_ROUTES, TEST_DESIGN_GUIDE.path]);
   await git.run(["commit", "-q", "-m", "launchpad"]);
@@ -150,7 +146,7 @@ function builder(opts: { zone?: string[] } = {}) {
       `${landingDir(SLUG)}/page.tsx`,
       `export const instant = false;\nexport default function Page() { return <LandingPage singleType="${SLUG}" />; } // ${++edits}\n`,
     );
-    put(SITE_ROUTES, `export const SITE_PATHS = ['novidades', '${SLUG}'] as const;\n`);
+    put(SITE_ROUTES, `export const SITE_PATHS = ['exemplo', '${SLUG}'] as const;\n`);
     return envelopeText({
       status: "success",
       summary: "the campanha-verao single type and route",
@@ -574,7 +570,7 @@ describe("ds_landing paths", () => {
     });
     expect(result?.accepted).toBe(true);
     expect(members.ds_qa.asked[0]).toContain(
-      "http://site.test/novidades (the design guide's reference page",
+      "http://site.test/exemplo (the design guide's reference page",
     );
     expect(members.ds_qa.asked[1]).toContain("lacks item(s) 2");
   });
@@ -650,13 +646,13 @@ describe("ds_landing paths", () => {
   describe("verdict", () => {
     /** `${NAME}` as it reads in catalog.ts's source */
     const ref = (name: string) => ["$", "{", name, "}"].join("");
-    /** launchpad's catalog: the registered sections, and /novidades's page-only ones */
+    /** launchpad's catalog: the registered sections, and /exemplo's page-only ones */
     function catalog(): void {
       put(
         CATALOG,
         [
           "const C = 'components/site';",
-          "const NOVIDADES = 'app/(site)/novidades/_sections';",
+          "const EXEMPLO = 'app/(site)/exemplo/_sections';",
           "export const CATALOG: CatalogEntry[] = [",
           "  {",
           "    slug: 'cta-band',",
@@ -666,18 +662,18 @@ describe("ds_landing paths", () => {
           "    summary: 'Closing band.',",
           "  },",
           "  {",
-          "    slug: 'novidades-hero',",
+          "    slug: 'exemplo-hero',",
           "    category: 'sections',",
-          `    file: \`${ref("NOVIDADES")}/hero.tsx\`,`,
+          `    file: \`${ref("EXEMPLO")}/hero.tsx\`,`,
           "    pageOnly: true,",
-          "    summary: 'Full-height opening (/novidades only).',",
+          "    summary: 'Full-height opening (/exemplo only).',",
           "  },",
           "  {",
-          "    slug: 'novidades-comparison',",
+          "    slug: 'exemplo-comparison',",
           "    category: 'sections',",
-          `    file: \`${ref("NOVIDADES")}/comparison.tsx\`,`,
+          `    file: \`${ref("EXEMPLO")}/comparison.tsx\`,`,
           "    pageOnly: true,",
-          "    summary: 'Specification table (/novidades only).',",
+          "    summary: 'Specification table (/exemplo only).',",
           "  },",
           "];",
           "",
@@ -688,7 +684,7 @@ describe("ds_landing paths", () => {
 
     it("an unclear request stops before anything is built, with the planner's question", async () => {
       const question =
-        "Which page should use the design system's sections: a new landing, or /novidades?";
+        "Which page should use the design system's sections: a new landing, or /exemplo?";
       const { names, error, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
         plans: [{ verdict: "unclear", question, slug: "", title: "", sections: [] }],
       });
@@ -729,8 +725,8 @@ describe("ds_landing paths", () => {
       const opening = {
         uid: "site-sections.opening",
         source: "adopt",
-        adopt_from: "novidades-hero",
-        spec: "the /novidades hero, with its photo, title and links as fields",
+        adopt_from: "exemplo-hero",
+        spec: "the /exemplo hero, with its photo, title and links as fields",
       };
       const sections = [opening, ...SECTIONS.slice(1).map((uid) => ({ uid }))];
       const { result, members } = await runScenario(SCENARIOS["all green"] as Scenario, {
@@ -743,9 +739,7 @@ describe("ds_landing paths", () => {
       });
       expect(result?.accepted).toBe(true);
       const qa = members.ds_qa.asked[0] ?? "";
-      expect(qa).toContain(
-        "http://site.test/novidades (this run adopted sections from this page",
-      );
+      expect(qa).toContain("http://site.test/exemplo (this run adopted sections from this page");
       expect(qa).toContain(
         "http://site.test/design-system/opening (the adopted section's catalog page",
       );
@@ -756,7 +750,7 @@ describe("ds_landing paths", () => {
       const opening = {
         uid: "site-sections.opening",
         source: "adopt",
-        adopt_from: "novidades-hero",
+        adopt_from: "exemplo-hero",
         spec: "the hero",
       };
       const sections = [opening, ...SECTIONS.slice(1).map((uid) => ({ uid }))];
@@ -768,7 +762,7 @@ describe("ds_landing paths", () => {
           builder({ zone: sections.map((x) => x.uid) }),
         ],
       });
-      expect(members.ds_builder.asked[1]).toContain("still lists novidades-hero as pageOnly");
+      expect(members.ds_builder.asked[1]).toContain("still lists exemplo-hero as pageOnly");
     });
 
     it("a section built without its doc goes back to the builder in the same phase", async () => {
@@ -833,11 +827,11 @@ describe("ds_landing paths", () => {
     });
 
     it("a slug that is already a route goes back to the planner, pointing at replaces", async () => {
-      put("next/app/(site)/novidades/page.tsx", "export default function Page() {}\n");
+      put("next/app/(site)/exemplo/page.tsx", "export default function Page() {}\n");
       const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
-        plans: [{ slug: "novidades" }, {}],
+        plans: [{ slug: "exemplo" }, {}],
       });
-      expect(members.ds_planner.asked[1]).toContain('set replaces: "novidades"');
+      expect(members.ds_planner.asked[1]).toContain('set replaces: "exemplo"');
     });
   });
 

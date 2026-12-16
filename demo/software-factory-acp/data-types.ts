@@ -219,7 +219,7 @@ export const LandingPlanOutput = output(
     /** for `unclear`: the one question whose answer would make the request plannable */
     question: z.string().default(""),
     /**
-     * An existing static Site route this landing takes over (`novidades`): the slug is
+     * An existing static site route this landing takes over (`novidades`): the slug is
      * then the same, and the page becomes the Strapi one
      */
     replaces: z.string().default(""),

@@ -484,35 +484,35 @@ describe("ds_component paths", () => {
   it("QA compares a section with the guide's reference page, and a primitive with nothing", async () => {
     const section = await runScenario(SCENARIOS["all green"] as Scenario);
     expect(section.members.ds_qa.asked[0]).toContain(
-      "- http://site.test/novidades (the design guide's reference page",
+      "- http://site.test/exemplo (the design guide's reference page",
     );
     const primitive = await runScenario(SCENARIOS["all green"] as Scenario, {
       plannerReplies: (run) => [planner(run, { kind: "primitive", strapi_uids: [] })],
       builderReplies: [builder({ wired: false })],
     });
-    expect(primitive.members.ds_qa.asked[0]).not.toContain("/novidades");
+    expect(primitive.members.ds_qa.asked[0]).not.toContain("/exemplo");
   });
 
   it("QA also opens the page a component was adopted from, once, as it was before", async () => {
     put(
       CATALOG,
-      "export const CATALOG = [\n  {\n    slug: 'novidades-band',\n    file: 'app/(site)/novidades/_sections/band.tsx',\n    pageOnly: true,\n  },\n  {\n    slug: 'principal-gallery',\n    file: 'app/(site)/principal/_sections/gallery.tsx',\n    pageOnly: true,\n  },\n];\n",
+      "export const CATALOG = [\n  {\n    slug: 'exemplo-band',\n    file: 'app/(site)/exemplo/_sections/band.tsx',\n    pageOnly: true,\n  },\n  {\n    slug: 'principal-gallery',\n    file: 'app/(site)/principal/_sections/gallery.tsx',\n    pageOnly: true,\n  },\n];\n",
     );
     const registered =
       "export const CATALOG = [\n  {\n    slug: 'quote-band',\n    file: 'components/site/sections/quote-band.tsx',\n    strapi: 'site-sections.quote-band',\n  },\n];\n";
     const { members } = await runScenario(SCENARIOS["all green"] as Scenario, {
-      plannerReplies: (run) => [planner(run, { mode: "adopt", adopt_from: "novidades-band" })],
+      plannerReplies: (run) => [planner(run, { mode: "adopt", adopt_from: "exemplo-band" })],
       builderReplies: [builder({ catalog: registered })],
     });
     const ask = members.ds_qa.asked[0] ?? "";
-    expect(ask).toContain("- http://site.test/novidades (this run adopted the component");
+    expect(ask).toContain("- http://site.test/exemplo (this run adopted the component");
     expect(ask).toContain("it is also the design guide's reference page");
-    expect(ask.match(/http:\/\/site\.test\/novidades /g)).toHaveLength(1);
+    expect(ask.match(/http:\/\/site\.test\/exemplo /g)).toHaveLength(1);
     expect(ask).not.toContain("/principal");
   });
 
   describe("with a guide that has a checklist", () => {
-    const GUIDE = `---\nlanding:\n  opens_with: hero\ncarousel: swiper-carousel\nreference_routes: [/novidades]\ncomponent_checklist: [2, 3]\n---\n# Guide\n\n## Design QA checklist\n\n1. A page opens with a hero.\n2. Square corners.\n3. Tokens only.\n`;
+    const GUIDE = `---\nlanding:\n  opens_with: hero\ncarousel: swiper-carousel\nreference_routes: [/exemplo]\ncomponent_checklist: [2, 3]\n---\n# Guide\n\n## Design QA checklist\n\n1. A page opens with a hero.\n2. Square corners.\n3. Tokens only.\n`;
     const qaReport =
       (design_checks: unknown[], passed = true) =>
       () =>

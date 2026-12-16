@@ -80,4 +80,10 @@ Decisões do usuário (2026-12-15/16):
   - **Verificação:** zero termos na árvore, nos diffs e nas mensagens; `tsc` passa no Next e no Strapi; prettier ok; as duas imagens construíram.
   - **Ensaio:** Postgres com o seed do upstream e a `/exemplo` publicada pelo admin, com as imagens enviadas à biblioteca. Responderam 200 e sem termos: `/exemplo`, `/design-system` e as páginas do catálogo, `/en` e o blog. O noindex continua ativo, e a 375 px não há rolagem lateral.
   - **Limite conhecido do ensaio:** as fotos do Strapi não carregam dentro do container, porque o Next busca `localhost:11337`. Isso não acontece em produção, onde o endereço é o domínio do CMS.
+- [x] **Estágio 4 (2026-12-16).** O factory (`demo/software-factory-acp`) segue o layout novo do launchpad.
+  - **Constantes:** `SITE_DIR`, `SITE_ROUTES` (`next/lib/site/routes.ts`, lista `SITE_PATHS`), `site-sections.*`, `site.image`/`site.link`, `app/(site)/…`, `@/components/site/sections/landing-page`.
+  - **Também mudaram:** os prompts `ds_*`, a config do roster e os comentários.
+  - **Testes:** os slugs de exemplo passaram a `exemplo`, `novidades`, `principal` e `campanha-verao`. A página de referência dos testes é `/exemplo`, como no guia novo.
+  - **Verificação:** zero termos no factory; 514 de 514 testes; zero erros de tipo no factory (os 2 erros de `demo/tsconfig.json` estão em arquivos de observabilidade intocados e já existiam); biome limpo nos arquivos alterados.
+  - **Ficam para a preparação do estágio 6:** as docs (`docs/apresentacao`, `docs/ai-native-sdlc/negocios`) e os planos antigos em `demo/*-PLAN.md`, que ainda citam os termos.
 

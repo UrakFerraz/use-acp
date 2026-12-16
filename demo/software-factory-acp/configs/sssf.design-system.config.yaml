@@ -1,6 +1,6 @@
 # sssf.design-system.config.yaml — the roster for the design-system ADWs (ds_component, ds_landing).
 #
-# Written for launchpad's Site design system: the project rules live in the workspace's
+# Written for launchpad's site design system: the project rules live in the workspace's
 # .factory/playbooks/, the prompts here stay generic. Each role runs where the plan put it:
 #   ds_planner      Claude Opus, medium  the page designed from the design guide, from the brief
 #   ds_builder      Claude Opus, high    the sections the page needs, then its schema and route

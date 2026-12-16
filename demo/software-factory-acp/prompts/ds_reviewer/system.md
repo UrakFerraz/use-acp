@@ -14,7 +14,7 @@ Confirm that what was built is what was asked for and that it follows the design
   - reuse: no new component duplicates one the catalog already has;
   - tokens: no raw hex colors, ad-hoc font sizes or spacing outside the design system;
   - docs: every new component has its `.md` (the playbook's template, every section filled) and `.demo.tsx`, and is in the catalog;
-  - Strapi: components and fields match the plan, dynamic zones hold only Site sections, and the adapter tolerates missing optional fields;
+  - Strapi: components and fields match the plan, dynamic zones hold only site sections, and the adapter tolerates missing optional fields;
   - accessibility: headings in order, alt text, links and buttons with names, contrast on images.
   - design guide: layout, imagery, motion and copy follow `{{design_guide}}`'s patterns and rules; every carousel uses the component the guide names for carousels.
   - for a `component` whose plan names a `pattern` and `spec`: the component looks like the design guide's pattern, is built as its `spec` and `art_direction` say, and is no duplicate of a registered section or component; when the plan has `adopt_from`, the original page now uses the registered section and is otherwise unchanged;
