@@ -111,4 +111,33 @@ Decisões do usuário (2026-12-15/16):
   - **Local:** as 4 branches da marca foram apagadas (`main` ficou, igual ao upstream), o remoto atualizado com prune e reflog e `gc` feitos. Zero termos em todas as refs, as do upstream incluídas.
   - **VPS:** `/workspaces/launchpad` reclonado na `site/main`, com os `.env` preservados, `yarn install`, `yarn setup` e `yarn seed` do upstream (zero termos no banco, 115 uploads). Os três arquivos de um preview de modal, trabalho de um run e sem termos, foram levados para o clone novo, não rastreados. O dev server novo responde: `/en`, `/design-system` e o catálogo em 200, o Strapi saudável; `/exemplo` dá 404 até ter conteúdo publicado. O clone antigo ficou em `/workspaces/launchpad.old` e sai no estágio 8.
   - **Atenção:** os tokens do Strapi nos `.env` da VPS (`STRAPI_API_TOKEN`, `LAUNCHPAD_STRAPI_TOKEN`) eram do banco antigo e precisam ser recriados no admin novo, assim como o usuário admin e o token FACTORY.
+- [x] **Estágio 8 (2026-12-16), VPS e conferência final.**
+  - **VPS:**
+    - Apagadas as 7 linhas do banco de produção do AOS: 5 em `factory_events`, 1 em `factory_envelopes` e 1 em `factory_prompts`. São as mesmas do backup.
+    - Removidas as linhas que citavam a marca em `claude.log` (195) e `launchpad.log` (6), mantendo o arquivo aberto pelo `tee-log`.
+    - Apagados o export em `deploy/launchpad/imports/`, o clone antigo `/workspaces/launchpad.old` e o cache do jiti em `/tmp`.
+    - `deploy/up.sh` reconstruiu o `aos-app` em `8a7b27a`, que subiu saudável. O cache de build (10,7 GB) foi apagado.
+    - O `aos-web` não precisou ser recriado: a configuração dele não mudou, e o container não tem termos.
+    - O worker do Kanban voltou a rodar; a fila tinha um único card, concluído.
+  - **Local, além do que o estágio 5 cobriu:**
+    - 34 bancos de conversa do agy (`~/.gemini/antigravity-cli/conversations`), uma pasta paralela à `brain/` que tinha passado.
+    - O índice de busca e os resumos dessas conversas em `conversation_summaries.db`, compactado depois com `vacuum`.
+    - Os restos de um `git fsck --lost-found` no `.git` do launchpad.
+    - Tudo foi guardado antes no backup, em `extras/`.
+    - O scratchpad desta sessão (as ferramentas da reescrita) foi apagado.
+  - **Docs:**
+    - `docs/10-producao-hostinger` agora descreve o clone novo e a deploy key nova.
+    - `LAUNCHPAD-PROD-PLAN` registra a retomada no histórico novo.
+    - A memória foi corrigida.
+  - **Busca final, zero ocorrências em:**
+    - todos os objetos git, soltos incluídos, do use-acp (7.644), do launchpad local (4.333), do `/opt/aos` (4.243) e do launchpad da VPS (3.296);
+    - as refs remotas do fork, do `use-acp-extended` e do repositório novo do launchpad;
+    - os bancos de produção e local do AOS, em todas as tabelas;
+    - na VPS: `/opt/aos`, `/workspaces`, `/var/log/aos`, o home do `aos-app` (fora as sessões do Claude) e `/tmp`;
+    - localmente: `~/.gemini`, `~/.config`, os dois repositórios, as imagens Docker e o cache de build.
+  - **Pendente com o usuário:**
+    - derrubar o container órfão `aos-local`, que exige sudo;
+    - conferir a senha do backup e cifrar `extras/`;
+    - decidir sobre os achados fora do escopo do plano: outros projetos em `~/dev`, auditorias em `~/.geo-prospects`, caches de navegadores de automação e um anexo do demo do Newio.
+  - **Mantido por decisão do usuário:** as sessões do Claude, locais e as 3 do `aos-app`.
 

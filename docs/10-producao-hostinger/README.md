@@ -171,10 +171,9 @@ O `data.db` copiado com o Strapi rodando pode pegar uma escrita no meio; para um
 
 ## O launchpad na VPS
 
-- Clone em `/workspaces/launchpad` (branch `port/design-v2` do fork privado `UrakFerraz/next-strapi-launchpad`), com uma **deploy key só de leitura** (`~/.ssh/launchpad_deploy` no container; no GitHub, "aos-app (aos.newnext.tech) read-only"). A VPS pode buscar, não enviar.
-- O Strapi chegou com todo o conteúdo local: o mesmo `data.db` (verificado pelo checksum e pelas contagens das 156 tabelas, depois de o Strapi abri-lo), os 249 uploads com os mesmos bytes e a API de cada content type batendo com o banco, em todos os idiomas.
-- Os `.env` do `next/` e do `strapi/` são cópias dos locais; os endereços são `localhost`, que dentro do container valem igual.
-- As mudanças que não estavam commitadas no launchpad local (Node 22 no `.nvmrc`, `AGENTS.md`, `next/next.config.mjs`, `next/proxy.ts`, `scripts/dev.mts`) foram aplicadas na VPS como alterações não commitadas, iguais às locais. O factory commita só o que os agentes tocam, então elas não entram nos commits dele.
+- Clone em `/workspaces/launchpad` (branch `site/main` do repositório privado `UrakFerraz/next-strapi-launchpad`, recriado em 2026-12-16), com uma **deploy key com escrita** (`~/.ssh/launchpad_site` no container, apontada no `~/.ssh/config`; no GitHub, "aos-app (aos.newnext.tech) read-write"). As chaves antigas `launchpad_deploy` e `launchpad_rw` eram do repositório apagado e não servem mais.
+- O Strapi de dev começa com o conteúdo demo do upstream (`yarn seed`). O usuário admin e os tokens (`STRAPI_API_TOKEN`, `LAUNCHPAD_STRAPI_TOKEN` e o `LAUNCHPAD_STRAPI_ADMIN_TOKEN` do MCP) precisam ser criados no admin; os valores que estão nos `.env` eram do banco anterior.
+- Os `.env` do `next/` e do `strapi/` usam endereços `localhost`, que dentro do container valem igual.
 - O painel do launchpad roda `yarn dev` ([`deploy/launchpad-dev.sh`](../../deploy/launchpad-dev.sh)): Strapi em :1337 (com o MCP em `/mcp`, que o roster de design system usa com `LAUNCHPAD_STRAPI_ADMIN_TOKEN`) e Next em :3000. Nada disso é exposto para fora do container.
 
 ## Decisões e limites que valem saber
