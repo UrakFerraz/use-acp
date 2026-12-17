@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# deploy/up.sh: brings Agents OS up to date on the server (/opt/aos): pulls the branch, builds the
-# images and starts what changed. The panes come back by themselves; to watch them:
+# deploy/up.sh: brings Agents OS up to date on the server (/opt/aos): pulls the branch, starts the
+# launchpad (deploy/launchpad), builds the images and starts what changed. The panes come back by
+# themselves; to watch them:
 #   docker exec -it aos-app tmux attach -t av
 #
 #   deploy/up.sh             pull, build, start
@@ -26,7 +27,7 @@ if [ "$(stat -c %a "$ENV_FILE")" != 600 ]; then
   echo "[up] $ENV_FILE holds the keys: chmod 600 $ENV_FILE" >&2
   exit 1
 fi
-for name in AUTH_USER AUTH_PASSWORD_HASH SESSION_SECRET OBSERVABILITY_DB_PASSWORD; do
+for name in AUTH_USER AUTH_PASSWORD_HASH SESSION_SECRET OBSERVABILITY_DB_PASSWORD DEPLOYER_TOKEN; do
   if ! grep -Eq "^$name=.+" "$ENV_FILE"; then
     echo "[up] $name is empty in $ENV_FILE" >&2
     exit 1
@@ -41,6 +42,16 @@ cd "$ROOT"
 if [ $pull = 1 ]; then
   echo "[up] git pull"
   git pull --ff-only
+fi
+# The launchpad first: the deployer joins its network. Its tag is the deployer's to change; this
+# only starts what deploy/launchpad/.env names.
+LP_DIR="$ROOT/deploy/launchpad"
+if [ -f "$LP_DIR/.env" ]; then
+  echo "[up] launchpad ($(grep -E '^LP_TAG=' "$LP_DIR/.env" | cut -c8-19))"
+  docker compose -f "$LP_DIR/compose.yml" up -d
+else
+  echo "[up] $LP_DIR/.env is missing: run deploy/launchpad/init-env.sh <tag> first" >&2
+  exit 1
 fi
 echo "[up] building $(git rev-parse --short HEAD)"
 compose build

@@ -172,9 +172,24 @@ O `data.db` copiado com o Strapi rodando pode pegar uma escrita no meio; para um
 ## O launchpad na VPS
 
 - Clone em `/workspaces/launchpad` (branch `site/main` do repositório privado `UrakFerraz/next-strapi-launchpad`, recriado em 2026-12-16), com uma **deploy key com escrita** (`~/.ssh/launchpad_site` no container, apontada no `~/.ssh/config`; no GitHub, "aos-app (aos.newnext.tech) read-write"). As chaves antigas `launchpad_deploy` e `launchpad_rw` eram do repositório apagado e não servem mais.
-- O Strapi de dev começa com o conteúdo demo do upstream (`yarn seed`). O usuário admin e os tokens (`STRAPI_API_TOKEN`, `LAUNCHPAD_STRAPI_TOKEN` e o `LAUNCHPAD_STRAPI_ADMIN_TOKEN` do MCP) precisam ser criados no admin; os valores que estão nos `.env` eram do banco anterior.
+- O Strapi de dev começa com o conteúdo demo do upstream (`yarn seed`); `lp.sh sync` o troca pelo conteúdo da produção. O usuário admin e os tokens (`STRAPI_API_TOKEN`, `LAUNCHPAD_STRAPI_TOKEN` e o `LAUNCHPAD_STRAPI_ADMIN_TOKEN` do MCP) precisam ser criados no admin; os valores que estão nos `.env` eram do banco anterior.
 - Os `.env` do `next/` e do `strapi/` usam endereços `localhost`, que dentro do container valem igual.
 - O painel do launchpad roda `yarn dev` ([`deploy/launchpad-dev.sh`](../../deploy/launchpad-dev.sh)): Strapi em :1337 (com o MCP em `/mcp`, que o roster de design system usa com `LAUNCHPAD_STRAPI_ADMIN_TOKEN`) e Next em :3000. Nada disso é exposto para fora do container.
+
+## O launchpad em produção (lp.newnext.tech, cms.newnext.tech)
+
+- Projeto compose `launchpad` ([`deploy/launchpad/compose.yml`](../../deploy/launchpad/compose.yml)): `lp-next`, `lp-strapi` e `lp-db`, com as imagens `ghcr.io/urakferraz/launchpad-{next,strapi}:<sha>` que o GitHub Actions gera a cada push na branch `production`. O `up.sh` sobe esse projeto antes do `aos`.
+- Deploys, rollbacks e backups passam pelo `aos-deployer` ([`deploy/deployer/`](../../deploy/deployer/server.mjs)), o único container com o socket do Docker. De dentro do `aos-app`:
+
+```bash
+lp.sh status                      # a tag em cada container
+lp.sh deploy <sha de 40>          # espera a imagem, backup, sobe, smoke; volta sozinho se falhar
+lp.sh rollback [sha]              # volta para a última tag saudável (ou a dada)
+lp.sh backup | logs next 100 | history
+lp.sh sync                        # conteúdo da produção → Strapi de dev em /workspaces/launchpad
+```
+
+- Os backups ficam em `/opt/aos/deploy/launchpad/backups/` (noturno às 03:30, 7 cópias). Para restaurar um dump: `docker exec -i lp-db pg_restore -U strapi -d strapi --clean --if-exists --no-owner < backups/<nome>-db.dump`, com o `lp-strapi` parado.
 
 ## Decisões e limites que valem saber
 

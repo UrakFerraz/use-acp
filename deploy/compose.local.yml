@@ -18,6 +18,10 @@ services:
       - "127.0.0.1:8088:8080"
   observability-db:
     container_name: aos-local-observability-db
+  # The launchpad in production is the server's only: no deployer in a local trial
+  deployer:
+    profiles: [server-only]
 
 networks:
   proxy: !reset {}
+  launchpad: !reset {}

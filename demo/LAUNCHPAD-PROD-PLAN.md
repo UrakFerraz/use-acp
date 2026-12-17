@@ -96,4 +96,18 @@ Isolamento: nada muda em `demo/hub/spawn.ts`, `demo/lib/workspace-path.ts` ou na
     - `X-Robots-Tag: noindex…` em toda resposta dos dois domínios, `robots.txt` com `Disallow: /` nos dois e meta `robots` com `noindex` no HTML.
   - **Achado:** uma rota inexistente (como `/exemplo`, sem conteúdo publicado) mostra a página "não encontrada", mas com status 200: o `notFound()` dispara depois de o Next começar a transmitir a página. Não afeta a indexação (tudo é `noindex`), mas um 404 de verdade fica para um estágio de código.
   - **Falta com o usuário:** criar o usuário admin em `https://cms.newnext.tech/admin` (o banco é novo; usuários e tokens não fazem parte do export).
+- [x] **Estágio 3 (2026-12-17), deployer.**
+  - **O que é:** `aos-deployer` ([`deploy/deployer/`](../deploy/deployer/server.mjs)), um container `docker:28-cli` + Node que é o único com o socket do Docker. Servidor HTTP com comandos fixos (`status`, `history`, `deploy`, `rollback`, `backup`, `logs`, `export`), Bearer `DEPLOYER_TOKEN` (64 caracteres, em `deploy/.env`), um job por vez. Fala com o `aos-app` na rede interna `aos-lp` (sem saída) e com `lp-next`/`lp-strapi` na rede `launchpad_default`, para o smoke. O `aos-app` continua sem o socket; usa [`deploy/lp.sh`](../deploy/lp.sh), que também faz o `sync` (export da produção → import no Strapi de dev em `/workspaces/launchpad`).
+  - **Deploy:** só aceita um sha de 40 caracteres; espera as duas imagens no GHCR (até 25 min), faz backup (`pg_dump` + uploads, os dois lidos de volta: `pg_restore -l` e `tar -t`), sobe com `LP_TAG=<sha>`, roda o smoke (`/_health` 204, `/admin`, `/en`, `/fr`, `/en/blog`, `/en/products`, `/design-system` em 200, com tentativas por até 3 min) e, se falhar, volta para a tag anterior e roda o smoke de novo. O `LP_TAG` do `.env` acompanha, para um `compose up` manual subir a mesma coisa. Histórico em JSON no volume `deployer-state`; a primeira subida registra a tag em uso como `baseline`, para o primeiro deploy também ter volta.
+  - **Backups** em `deploy/launchpad/backups/`: `deploy-*` (10 mantidos), `manual-*` (10) e `nightly-*` às 03:30 de Brasília (7). Os do `import.sh`, sem prefixo, nunca são apagados por ele.
+  - **`up.sh`** sobe o projeto `launchpad` antes (o deployer entra na rede dele) e exige `DEPLOYER_TOKEN`. O `compose.local.yml` deixa o deployer fora do ensaio local.
+  - **Memória:** o plano previa 64 MB; o Node sozinho usa ~52 MB de RSS, e o `docker compose`/`pull` roda dentro do mesmo limite. Ficou `mem_limit: 192m` (o uso medido de 128 MB é quase todo cache de arquivo).
+  - **Verificação (na VPS, de dentro do `aos-app`):**
+    - Commit trivial no launchpad (`26620c9`, README): `lp.sh deploy` esperou o Actions, baixou as imagens, fez backup (150 tabelas, 116 arquivos), subiu e passou no smoke; `lp-next` e `lp-strapi` em `26620c9`.
+    - `lp.sh deploy 8e706e5 --drill`: o smoke passa e é dado como falho de propósito; o deployer voltou sozinho para `26620c9`, com smoke verde, e o `lp.sh` saiu com 1.
+    - `lp.sh rollback` (para `8e706e5`, o baseline) e um novo deploy de `26620c9`: os dois verdes.
+    - Restauração: o dump do último backup, restaurado num banco temporário (`pg_restore` sem erros), tem as mesmas contagens do banco em uso (11 artigos, 43 arquivos); o banco temporário foi apagado.
+    - `lp.sh sync`: export da produção (23,9 MB) importado no Strapi de dev (1189 itens); o token `FACTORY` do dev continuou lá.
+    - `lp.sh backup`, `logs` e `history` respondendo; sem token, 401. `aos-app` e `aos-deployer` saudáveis; `lp.newnext.tech/en` 200; `aos.newnext.tech` 302.
+  - **Na VPS** os arquivos deste estágio são cópias não rastreadas (`/opt/aos` segue em `feat/producao-assinaturas`), como os do estágio 2.
 

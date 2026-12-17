@@ -6,6 +6,7 @@
 #                     (ssh -t n8n-prod docker exec -it aos-app tmux attach -t av)
 #   web               the gateway (deploy/Caddyfile) and the built pages
 #   observability-db  Postgres for the backend; reachable only from app
+#   deployer          the launchpad's deploys, rollbacks and backups (deploy/deployer), for app
 #
 # Keys and the sign-in come from deploy/.env (deploy/.env.example lists them).
 name: aos
@@ -45,6 +46,10 @@ services:
       - workspaces:/workspaces
       - app-home:/home/node
       - logs:/var/log/aos
+    networks:
+      - default
+      # To the deployer (deploy/lp.sh), the one way the app reaches Docker
+      - aos-lp
     depends_on:
       observability-db:
         condition: service_healthy
@@ -99,14 +104,47 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # The launchpad's deploys, rollbacks, backups and exports (deploy/deployer/server.mjs). It holds
+  # the Docker socket so that app never does; app reaches it on aos-lp with DEPLOYER_TOKEN. It
+  # mounts the launchpad folder at the same path as on the host, so that the compose file's
+  # relative paths (./imports) point at the same place for the Docker daemon.
+  deployer:
+    build:
+      context: deployer
+    image: aos-deployer:latest
+    container_name: aos-deployer
+    environment:
+      DEPLOYER_TOKEN: ${DEPLOYER_TOKEN:?set DEPLOYER_TOKEN in deploy/.env}
+      LP_DIR: ${LP_HOST_DIR:-/opt/aos/deploy/launchpad}
+      TZ: America/Sao_Paulo
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${LP_HOST_DIR:-/opt/aos/deploy/launchpad}:${LP_HOST_DIR:-/opt/aos/deploy/launchpad}
+      - deployer-state:/state
+    networks:
+      - aos-lp
+      # The launchpad project's network, for the smoke tests (lp-next, lp-strapi)
+      - launchpad
+    mem_limit: 192m
+    restart: unless-stopped
+    logging: *logging
+
 networks:
   # The n8n stack's network, where its Caddy finds aos-web
   proxy:
     external: true
     name: shared_network
+  # app ↔ deployer only, no way out
+  aos-lp:
+    internal: true
+  # Created by the launchpad project (deploy/launchpad/compose.yml); up.sh starts that first
+  launchpad:
+    external: true
+    name: launchpad_default
 
 volumes:
   workspaces:
   app-home:
   logs:
   pg-data:
+  deployer-state:
