@@ -13,6 +13,8 @@ export interface AdwInput {
   agent?: string;
   /** adw_document's --base: the ref the change is measured against */
   base?: string;
+  /** --branch: the aos/* branch a launchpad run works on and pushes (the Kanban card's) */
+  branch?: string;
 }
 
 /**

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import type { AdwId } from "../adw-catalog.ts";
 import { capture } from "../changes.ts";
 import { deployerFromEnv } from "../deployer-client.ts";
@@ -13,6 +15,9 @@ import { document } from "./document.ts";
 import { dsComponent } from "./ds-component.ts";
 import { dsLanding } from "./ds-landing.ts";
 import { helloWorld } from "./hello-world.ts";
+import { lpChange } from "./lp-change.ts";
+import { lpContent } from "./lp-content.ts";
+import { lpDeps } from "./lp-deps.ts";
 import { lpRelease, type ReleaseEnv } from "./lp-release.ts";
 import { plan } from "./plan.ts";
 import { planBuild } from "./plan-build.ts";
@@ -44,6 +49,9 @@ export const ADW_FUNCTIONS: Record<AdwId, AdwFn> = {
   ds_landing: dsLanding,
   hello_world: helloWorld,
   lp_release: lpRelease,
+  lp_content: lpContent,
+  lp_change: lpChange,
+  lp_deps: lpDeps,
 };
 
 /** The real environment an ADW runs in: the workspace's own suite and git history. */
@@ -102,5 +110,25 @@ export function releaseEnv(env: Record<string, string | undefined> = process.env
     smokeWaitMs: 2 * 60_000,
     env,
     sleep,
+    uploadMedia: async (path) => {
+      const base = (env.LAUNCHPAD_PROD_STRAPI_URL || "http://lp-strapi:1337").replace(/\/$/, "");
+      const form = new FormData();
+      form.append("files", new Blob([readFileSync(path)]), basename(path));
+      const res = await fetch(`${base}/upload`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${env.LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN ?? ""}` },
+        body: form,
+        signal: AbortSignal.timeout(120_000),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        throw new Error(
+          `uploading ${basename(path)} to production's media library: ${res.status} ${text.slice(0, 300)}${res.status === 403 ? " (the FACTORY token needs the Media Library permissions)" : ""}`,
+        );
+      }
+      const [file] = JSON.parse(text) as Array<{ id: number; name: string; url: string }>;
+      if (!file) throw new Error(`uploading ${basename(path)}: Strapi returned no file`);
+      return { id: file.id, name: file.name, url: file.url };
+    },
   };
 }

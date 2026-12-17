@@ -56,6 +56,9 @@ export const KANBAN_ADW_IDS = [
   "ds_landing",
   "hello_world",
   "lp_release",
+  "lp_content",
+  "lp_change",
+  "lp_deps",
 ] as const;
 export type KanbanAdwId = (typeof KANBAN_ADW_IDS)[number];
 

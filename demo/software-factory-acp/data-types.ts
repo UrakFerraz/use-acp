@@ -164,6 +164,51 @@ export const ComponentPlanOutput = output(
   }),
 );
 
+/** lp_change's plan: one fix, layout adjustment or feature in launchpad. */
+export const ChangePlanOutput = output(
+  "ChangePlanOutput",
+  PlanOutput.schema.extend({
+    /** build: the change is understood · unclear: the request does not say what to change */
+    verdict: z.enum(["build", "unclear"]).default("build"),
+    question: z.string().default(""),
+    kind: z.enum(["fix", "layout", "feature"]).default("fix"),
+    /** kebab-case name of the change: the spec's file name */
+    slug: z
+      .string()
+      .regex(/^([a-z0-9]+(?:-[a-z0-9]+)*)?$/, "slug is kebab-case")
+      .default(""),
+    /** what the builder changes and how, without needing to ask */
+    spec: z.string().default(""),
+    /** the files the builder will create or change */
+    files: z.array(z.string()).default([]),
+    /** the dev-server pages that show the change, which QA opens */
+    qa_urls: z.array(z.string()).default([]),
+  }),
+);
+
+/** lp_content's report: what changed in production's Strapi, and where it shows. */
+export const ContentEditOutput = output(
+  "ContentEditOutput",
+  EnvelopeBase.extend({
+    /** each entry changed: its type, documentId, locale and what changed */
+    changed: z
+      .array(
+        z.object({
+          type: z.string(),
+          document_id: z.string().default(""),
+          locale: z.string().default(""),
+          what: z.string().default(""),
+          status: z.enum(["draft", "published"]).default("published"),
+        }),
+      )
+      .default([]),
+    /** public URLs (https://lp...) where the change shows */
+    pages: z.array(z.string()).default([]),
+    /** media files uploaded or used */
+    media: z.array(z.string()).default([]),
+  }),
+);
+
 /** A component a landing page needs but the design system doesn't have yet. */
 export const MissingComponent = z.object({
   name: z.string().min(1),
@@ -301,6 +346,8 @@ export type Document = z.infer<typeof DocumentOutput.schema>;
 export type Changes = z.infer<typeof ChangesOutput.schema>;
 export type Verify = z.infer<typeof VerifyOutput.schema>;
 export type ComponentPlan = z.infer<typeof ComponentPlanOutput.schema>;
+export type ChangePlan = z.infer<typeof ChangePlanOutput.schema>;
+export type ContentEdit = z.infer<typeof ContentEditOutput.schema>;
 export type LandingPlan = z.infer<typeof LandingPlanOutput.schema>;
 export type Missing = z.infer<typeof MissingComponent>;
 export type LandingSectionPlan = z.infer<typeof LandingSection>;

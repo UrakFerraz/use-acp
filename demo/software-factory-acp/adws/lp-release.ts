@@ -59,6 +59,8 @@ export interface ReleaseEnv {
   smokeWaitMs: number;
   /** For checking content_editor_prod's MCP settings (its admin token) */
   env: EnvLookup;
+  /** Uploads one file to production's media library (lp_content's attachments) */
+  uploadMedia(path: string): Promise<{ id: number; name: string; url: string }>;
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
 }
 
@@ -255,8 +257,15 @@ function push(env: AdwEnv, rel: ReleaseEnv, release: Release): Promise<void> {
 
 /** Waits until GitHub Actions has pushed both images of the head to GHCR. */
 function waitBuild(env: AdwEnv, rel: ReleaseEnv, release: Release): Promise<void> {
+  return waitImages(env, rel, release.head as string);
+}
+
+/**
+ * The `wait_build` phase: until GitHub Actions has pushed both images of HEAD to GHCR, which is
+ * also the proof that Next and Strapi build. Fails after `rel.imageWaitMs`.
+ */
+export function waitImages(env: AdwEnv, rel: ReleaseEnv, head: string): Promise<void> {
   const { run } = env;
-  const head = release.head as string;
   return run.phase(
     {
       name: "wait_build",
@@ -273,7 +282,7 @@ function waitBuild(env: AdwEnv, rel: ReleaseEnv, release: Release): Promise<void
         if (images.ready) break;
         if (Date.now() - started > rel.imageWaitMs) {
           throw new Error(
-            `GitHub Actions has not pushed ${head.slice(0, 7)}'s images after ${Math.round(rel.imageWaitMs / 60_000)} min (next ${images.next ? "ready" : "missing"}, strapi ${images.strapi ? "ready" : "missing"}): look at the repository's Actions run`,
+            `GitHub Actions has not pushed ${head.slice(0, 7)}'s images after ${Math.round(rel.imageWaitMs / 60_000)} min (next ${images.next ? "ready" : "missing"}, strapi ${images.strapi ? "ready" : "missing"}): the build failed or is still queued; look at the repository's Actions run`,
           );
         }
         await rel.sleep(rel.imagePollMs, run.signal);
@@ -427,7 +436,13 @@ async function contentProd(env: AdwEnv, rel: ReleaseEnv, release: Release): Prom
         ph.call({
           output: ContentOutput,
           prompt: `Publish the landing page ${slug} in production, as its spec says.`,
-          vars: { slug, spec_path: copy, site_url: rel.siteUrl },
+          vars: {
+            workflow: "release",
+            slug,
+            spec_path: copy,
+            site_url: rel.siteUrl,
+            uploaded: "(none)",
+          },
           gates: [publishedFor(slug)],
         }),
     );

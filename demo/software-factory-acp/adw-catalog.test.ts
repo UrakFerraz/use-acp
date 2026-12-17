@@ -11,7 +11,7 @@ import {
 } from "./adw-catalog.ts";
 
 describe("ADWS", () => {
-  it("has upstream's twelve ADWs, then the design-system ones, the launchpad release and the recovery test, with unique ids and scripts", () => {
+  it("has upstream's twelve ADWs, then the design-system ones, the launchpad's release and maintenance ADWs, and the recovery test, with unique ids and scripts", () => {
     expect(ADWS.map((a) => a.id)).toEqual([
       "prompt",
       "scout",
@@ -28,6 +28,9 @@ describe("ADWS", () => {
       "ds_component",
       "ds_landing",
       "lp_release",
+      "lp_content",
+      "lp_change",
+      "lp_deps",
       "hello_world",
     ]);
     expect(new Set(ADWS.map((a) => a.script)).size).toBe(ADWS.length);
@@ -109,6 +112,17 @@ describe("parseAdwCommand", () => {
     expect(parseAdwCommand("/prompt --agent reviewer is this safe?")).toMatchObject({
       agent: "reviewer",
       prompt: "is this safe?",
+    });
+  });
+
+  it("takes the launchpad branch a run works on", () => {
+    expect(
+      parseAdwCommand("/lp_change --branch aos/card-7 --config design-system fix the hero"),
+    ).toEqual({
+      adwId: "lp_change",
+      branch: "aos/card-7",
+      config: "design-system",
+      prompt: "fix the hero",
     });
   });
 

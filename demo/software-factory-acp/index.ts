@@ -523,6 +523,7 @@ class FactoryAgent implements Agent {
         prompt: withAttachments(request, attachments),
         agent: parsed.agent,
         base: parsed.base,
+        branch: parsed.branch,
       });
       run.finish(result.accepted, result.reason);
       reason = result.accepted ? undefined : result.reason;

@@ -45,6 +45,7 @@ import { asEnvelope, type QualityResult } from "../quality.ts";
 import { RecoveryExhaustedError, recover } from "../recovery.ts";
 import { CancelledError, type PhaseHandle } from "../runner.ts";
 import { commit, record, request } from "./helpers.ts";
+import { openBranch, pushWork, reviewNote } from "./lp-branch.ts";
 import type { AdwEnv, AdwFn } from "./types.ts";
 
 const WORKFLOW = { workflow: "component" };
@@ -416,6 +417,7 @@ export const dsComponent: AdwFn = async (env, input) => {
   const { run } = env;
   const site = siteOf(env);
   await request(env, input, { attachments: run.attachments.length });
+  const work = await openBranch(env, input);
   const alreadyDirty = await preflight(env, site, { strapi: false });
   const brief = await writeBrief(env, input, WORKFLOW.workflow);
   // preflight has checked it; a roster without a guide sets no rules
@@ -569,5 +571,6 @@ export const dsComponent: AdwFn = async (env, input) => {
   }
 
   await commitWithMessage(env, input, `${plan.mode} ${plan.component}: ${build.summary}`);
-  return { accepted: true };
+  if (!work) return { accepted: true };
+  return { accepted: true, note: reviewNote(work, await pushWork(env, work)) };
 };

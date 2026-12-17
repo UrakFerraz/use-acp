@@ -46,6 +46,7 @@ import {
   tagged,
 } from "./ds-component.ts";
 import { request } from "./helpers.ts";
+import { openBranch, pushWork, reviewNote } from "./lp-branch.ts";
 import type { AdwEnv, AdwFn, AdwResult } from "./types.ts";
 
 const LANDING = { workflow: "landing" };
@@ -236,6 +237,7 @@ export const dsLanding: AdwFn = async (env, input) => {
   const { run } = env;
   const site = siteOf(env);
   await request(env, input, { attachments: run.attachments.length });
+  const work = await openBranch(env, input);
   const alreadyDirty = await preflight(env, site, { strapi: true });
   const brief = await writeBrief(env, input, LANDING.workflow);
   // preflight has checked it; a roster without a guide sets no rules
@@ -419,5 +421,7 @@ export const dsLanding: AdwFn = async (env, input) => {
     input,
     `landing /${plan.slug} (draft ${content.document_id}): ${current.summary}`,
   );
-  return finish({ accepted: true });
+  if (!work) return finish({ accepted: true });
+  const pushed = reviewNote(work, await pushWork(env, work));
+  return { accepted: true, note: note ? `${note}\n\n${pushed}` : pushed };
 };

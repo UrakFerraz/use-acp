@@ -359,7 +359,11 @@ describe("ds_landing conforms to its catalog plan", () => {
       );
       for (const name of names) reached.add(name);
     }
-    expect([...reached].sort()).toEqual([...plannedNames].sort());
+    // branch and push run only in a launchpad clone: "in launchpad" covers them
+    const launchpadOnly = ["branch", "push"];
+    expect([...reached].sort()).toEqual(
+      plannedNames.filter((n) => !launchpadOnly.includes(n)).sort(),
+    );
   }, 30_000);
 
   it("phase owners and kinds match the plan", async () => {

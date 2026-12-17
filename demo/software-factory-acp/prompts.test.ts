@@ -55,6 +55,7 @@ describe("loadAgentPrompts", () => {
         spec_path: "/tmp/sessions/ab12cd34/context_handoff/release/summer.md",
         site_url: "https://lp.example.test",
         branch: "aos/card-1",
+        uploaded: "- #42 banner.png (/uploads/banner.png)",
       });
       expect(system).toMatch(/^# /);
       expect(user).toContain("rename getUser");

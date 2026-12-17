@@ -22,7 +22,10 @@ export type AdwId =
   | "ds_component"
   | "ds_landing"
   | "hello_world"
-  | "lp_release";
+  | "lp_release"
+  | "lp_content"
+  | "lp_change"
+  | "lp_deps";
 
 /** An agent name from the config's roster (planner, builder, scout, reviewer, documenter, ...) */
 export type AgentName = string;
@@ -281,6 +284,8 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
     roster: DESIGN_SYSTEM_ROSTER,
     plannedPhases: [
       request,
+      // Only in launchpad: the card's aos/* branch, pushed for review at the end
+      code("branch", GIT_OWNER, { optional: true }),
       code("preflight", QUALITY_OWNER),
       code("brief", QUALITY_OWNER),
       agent("plan", "ds_planner"),
@@ -298,6 +303,7 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       agent("repair_1", "ds_builder", { optional: true }),
       agent("commit_message", "committer"),
       code("commit", GIT_OWNER),
+      code("push", GIT_OWNER, { optional: true }),
     ],
   },
   {
@@ -317,6 +323,8 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
     roster: DESIGN_SYSTEM_ROSTER,
     plannedPhases: [
       request,
+      // Only in launchpad: the card's aos/* branch, pushed for review at the end
+      code("branch", GIT_OWNER, { optional: true }),
       code("preflight", QUALITY_OWNER),
       code("brief", QUALITY_OWNER),
       agent("plan", "ds_planner"),
@@ -341,6 +349,7 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       agent("repair_1", "ds_builder", { optional: true }),
       agent("commit_message", "committer"),
       code("commit", GIT_OWNER),
+      code("push", GIT_OWNER, { optional: true }),
     ],
   },
   {
@@ -364,6 +373,77 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       agent("content_prod", "content_editor_prod", { optional: true }),
       agent("qa_prod", "prod_qa"),
       code("rollback", DEPLOY_OWNER, { optional: true }),
+    ],
+  },
+  {
+    id: "lp_content",
+    script: "adw_lp_content",
+    name: "Launchpad content",
+    description:
+      "Change a text, banner, image or button on the live launchpad site and publish it at once, through production's Strapi (no code, no deploy, no approval): the request's images uploaded to the media library, the edit published, the pages checked from the internet and in a browser.",
+    requiredAgents: ["content_editor_prod", "prod_qa"],
+    roster: DESIGN_SYSTEM_ROSTER,
+    plannedPhases: [
+      request,
+      code("preflight", QUALITY_OWNER),
+      code("upload_media", QUALITY_OWNER, { optional: true }),
+      agent("content", "content_editor_prod"),
+      code("revalidate", QUALITY_OWNER),
+      agent("qa_prod", "prod_qa"),
+    ],
+  },
+  {
+    id: "lp_change",
+    script: "adw_lp_change",
+    name: "Launchpad change",
+    description:
+      "A bug fix, layout adjustment or feature in launchpad's code, for review: the card's aos/* branch, the cause found and planned, built, checked, reviewed and checked in a browser on the dev servers, one commit, pushed. Approved on the card, lp_release puts it in production.",
+    requiredAgents: ["ds_planner", "ds_builder", "ds_reviewer", "ds_qa", "committer"],
+    roster: DESIGN_SYSTEM_ROSTER,
+    plannedPhases: [
+      request,
+      code("branch", GIT_OWNER),
+      code("preflight", QUALITY_OWNER),
+      code("brief", QUALITY_OWNER),
+      agent("plan", "ds_planner"),
+      code("verdict", QUALITY_OWNER),
+      code("spec", QUALITY_OWNER),
+      agent("build", "ds_builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),
+      ...reviewLoop(DS_MAX_REVIEWS, "ds_reviewer", "ds_builder"),
+      code("reverify", QUALITY_OWNER, { optional: true }),
+      agent("qa_1", "ds_qa"),
+      agent("fix_qa", "ds_builder", { optional: true }),
+      code("verify_qa", QUALITY_OWNER, { optional: true, certainAfter: "fix_qa" }),
+      agent("qa_2", "ds_qa", { optional: true, certainAfter: "fix_qa" }),
+      agent("repair_1", "ds_builder", { optional: true }),
+      agent("commit_message", "committer"),
+      code("commit", GIT_OWNER),
+      code("push", GIT_OWNER),
+    ],
+  },
+  {
+    id: "lp_deps",
+    script: "adw_lp_deps",
+    name: "Launchpad dependencies",
+    description:
+      "Update launchpad's plugins or dependencies in the scope the request gives, or only report on them: the card's aos/* branch, the update and its fixes, checks, review, one commit, pushed, and GitHub Actions building both images from it. Approved on the card, lp_release puts it in production.",
+    requiredAgents: ["ds_builder", "ds_reviewer", "committer"],
+    roster: DESIGN_SYSTEM_ROSTER,
+    plannedPhases: [
+      request,
+      code("branch", GIT_OWNER),
+      code("preflight", QUALITY_OWNER),
+      agent("build", "ds_builder"),
+      ...testFixLoop(MAX_FIX_LOOPS, "verify", false, "ds_builder"),
+      ...reviewLoop(DS_MAX_REVIEWS, "ds_reviewer", "ds_builder"),
+      code("reverify", QUALITY_OWNER, { optional: true }),
+      agent("repair_1", "ds_builder", { optional: true }),
+      // A report-only request ends before these
+      agent("commit_message", "committer", { optional: true }),
+      code("commit", GIT_OWNER, { optional: true, certainAfter: "commit_message" }),
+      code("push", GIT_OWNER, { optional: true, certainAfter: "commit_message" }),
+      code("wait_build", DEPLOY_OWNER, { optional: true }),
     ],
   },
   {
@@ -497,7 +577,7 @@ export function factoryCommands(): AvailableCommand[] {
   return ADWS.map((adw) => ({
     name: adw.id,
     description: adw.description,
-    input: { hint: "the request [--agent name] [--base ref] [--config id]" },
+    input: { hint: "the request [--agent name] [--base ref] [--config id] [--branch aos/name]" },
   }));
 }
 
@@ -511,10 +591,12 @@ export interface ParsedAdwCommand {
   config?: string;
   /** --fault: faults to inject on purpose (faults.ts), only for an ADW that accepts them */
   fault?: string;
+  /** --branch: the aos/* branch a launchpad run works on (the Kanban card's) */
+  branch?: string;
   prompt: string;
 }
 
-const FLAG_RE = /^--(agent|base|config|fault)(?:=|\s+)(\S+)\s*/;
+const FLAG_RE = /^--(agent|base|config|fault|branch)(?:=|\s+)(\S+)\s*/;
 
 /**
  * Parses `/adwid [--agent name] [--base ref] [--config id] [--fault spec] rest of the message...`, flags in any
@@ -537,6 +619,7 @@ export function parseAdwCommand(text: string): ParsedAdwCommand {
     else if (name === "base") parsed.base = value;
     else if (name === "config") parsed.config = value;
     else if (name === "fault") parsed.fault = value;
+    else if (name === "branch") parsed.branch = value;
     remainder = remainder.slice(whole.length);
   }
   parsed.prompt = remainder.trim();

@@ -164,6 +164,7 @@ export function makeRun(opts: {
   observability?: FactoryObservability;
   acpSessionId?: string;
   faults?: FaultPlan;
+  attachments?: string[];
 }) {
   const recorder = recordingTracer();
   const cfg = opts.config ?? TEST_CONFIG;
@@ -188,6 +189,7 @@ export function makeRun(opts: {
     engineer: "tester",
     signal: opts.signal,
     faults: opts.faults,
+    attachments: opts.attachments,
     onActivity: opts.onActivity,
   });
   run.start();

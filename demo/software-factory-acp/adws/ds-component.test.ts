@@ -12,7 +12,7 @@ import {
 } from "../design-system-gates.ts";
 import type { DevServers } from "../dev-servers.ts";
 import { BlockedError } from "../errors.ts";
-import type { NodeGit } from "../git.ts";
+import { NodeGit } from "../git.ts";
 import type { MemberLike } from "../member-pool.ts";
 import type { MemoryReader } from "../memory-guard.ts";
 import type { QualityResult } from "../quality.ts";
@@ -282,7 +282,11 @@ describe("ds_component conforms to its catalog plan", () => {
       );
       for (const name of names) reached.add(name);
     }
-    expect([...reached].sort()).toEqual([...plannedNames].sort());
+    // branch and push run only in a launchpad clone: "in launchpad" covers them
+    const launchpadOnly = ["branch", "push"];
+    expect([...reached].sort()).toEqual(
+      plannedNames.filter((n) => !launchpadOnly.includes(n)).sort(),
+    );
   }, 30_000);
 
   it("phase owners and kinds match the plan", async () => {
@@ -292,6 +296,32 @@ describe("ds_component conforms to its catalog plan", () => {
       expect(phase.kind, String(phase.name)).toBe(plan?.kind);
       if (plan?.kind !== "engineer") expect(phase.owner, String(phase.name)).toBe(plan?.owner);
     }
+  });
+});
+
+describe("ds_component in launchpad", () => {
+  /** A bare remote named like the launchpad's repository, with production at HEAD */
+  async function launchpadRemote(): Promise<string> {
+    const remote = join(dir, ".factory", "remote", "UrakFerraz", "next-strapi-launchpad.git");
+    mkdirSync(remote, { recursive: true });
+    await new NodeGit(remote).run(["init", "-q", "--bare"]);
+    await git.run(["remote", "add", "origin", remote]);
+    await git.run(["push", "-q", "origin", "HEAD:refs/heads/production"]);
+    return remote;
+  }
+
+  it("works on aos/<run> cut from production, and pushes it once the work is committed", async () => {
+    const remote = await launchpadRemote();
+    const { names, result, error } = await runScenario(SCENARIOS["all green"] as Scenario);
+    expect(error).toBeUndefined();
+    expect(names[1]).toBe("branch");
+    expect(names.at(-1)).toBe("push");
+    const pushed = (
+      await new NodeGit(remote).run(["rev-parse", "refs/heads/aos/abc12345"])
+    ).stdout.trim();
+    expect(pushed).toBe((await git.run(["rev-parse", "HEAD"])).stdout.trim());
+    expect((await git.run(["branch", "--show-current"])).stdout.trim()).toBe("aos/abc12345");
+    expect(result?.note).toContain("aos/abc12345");
   });
 });
 

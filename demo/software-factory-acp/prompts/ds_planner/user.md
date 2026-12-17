@@ -147,3 +147,40 @@ Respond with ONLY valid JSON matching `LandingPlanOutput`:
 ```
 
 `artifacts` is the plan you actually wrote. Gates open it.
+
+### If `workflow` is `change`
+
+A fix, a layout adjustment or a feature in a site that already works: follow `.factory/playbooks/design-system.md`, and the project's design guide, `{{design_guide}}`, for anything visible. The change is small and precise; it is not a redesign.
+
+First decide the `verdict`:
+
+- `build`: the request says what is wrong or what to add, and where (a page, a section, a component, a behaviour).
+- `unclear`: it doesn't. Set `question` to the one thing the requester must say, write your reasoning to `<context_handoff_dir>/plan.md`, and leave `slug`, `files` and `qa_urls` empty.
+
+For a `build`:
+
+- Find the cause before planning a fix: read the code, name the file and line it comes from in `spec`. A fix treats the cause, never the symptom on one page.
+- `kind`: `fix` (something is broken), `layout` (it works, but looks or sits wrong), `feature` (something new).
+- `spec` says exactly what changes in which files, so the builder needs to ask nothing. Reuse what the design system has; a change that copies an existing component is a finding.
+- `files` lists every file the builder will create or change. Never the Strapi data, `.env` files, the noindex headers, `robots.txt` or `next/lib/indexing.ts`: production must stay out of search engines.
+- `qa_urls` are the dev-server pages that show the change (`http://localhost:3000/...`), the locale prefix included where the route has one (`/en/...`): QA opens each one at three widths.
+- `slug` is a kebab-case name for the change (`hero-overflow-mobile`): the spec's file name.
+
+Respond with ONLY valid JSON matching `ChangePlanOutput`:
+
+```json
+{
+  "status": "success",
+  "summary": "<one sentence describing the change>",
+  "verdict": "build",
+  "question": "",
+  "kind": "fix",
+  "slug": "<kebab-case>",
+  "spec": "<the cause, and what changes in which files>",
+  "files": ["next/components/site/sections/<name>.tsx"],
+  "qa_urls": ["http://localhost:3000/en"],
+  "artifacts": ["<context_handoff_dir>/plan.md"],
+  "commit_message": "<one-line git subject for committing THIS PLAN DOCUMENT>",
+  "notes_for_next_agent": "<what the builder must know>"
+}
+```
