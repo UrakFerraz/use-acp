@@ -184,3 +184,35 @@ Isolamento: nada muda em `demo/hub/spawn.ts`, `demo/lib/workspace-path.ts` ou na
     - "next/AGENTS.md as Next 16.5.3 writes it" (`aos/card-99391db7`, `c2b70e7`): o arquivo que o `next dev` 16.5.3 reescreve, idêntico ao que ele gravou na VPS. Publicado, `2cf1cc1` no ar (run `3e651fb5`).
     - O workspace da VPS passou para a `production` (`2cf1cc1`). Antes, o `next/AGENTS.md` modificado faria o `git checkout` do próximo card falhar.
     - `aos/next-16-5` foi apagada (no GitHub, local e na VPS). A atualização do Next já estava em `production` e o `AGENTS.md` foi para o card acima.
+- [x] **Depois do plano (2026-12-17), o primeiro card de bug: páginas inexistentes respondiam 200.**
+  - **O bug, em produção:** toda página que não existia respondia 200.
+    - Página: erro no servidor (`TypeError` em `seo` e `localizations`).
+    - Blog: um "Blog not found" solto.
+    - Produto: redirect no navegador para `/products`, sem o idioma.
+    - As três rotas têm `loading.tsx`. Com `cacheComponents`, a resposta começa com 200 antes de a página rodar, e um `notFound()` ali não muda mais o status.
+  - **Card "Missing pages answer 200 instead of 404"** (`lp_change`), run `a6d174d6`:
+    - plano, build, checagens, revisão e QA passaram;
+    - o gate de console reprovou cinco vezes o 404 que o Chrome registra para as páginas que deviam dar 404, e o run parou sem commit.
+  - **Correção no factory** (`ba7382a`):
+    - o plano do `lp_change` declara `expect_404`;
+    - o QA aceita no console o 404 só dessas páginas;
+    - o gate novo `pages_answer` confere o status de cada página aberta: 404 nas declaradas, 2xx ou 3xx nas outras;
+    - o commit leva o trailer `Expect-404: /<caminho>`;
+    - o `lp_release` lê esses trailers, aceita o mesmo 404 no QA de produção e confere o status com `pages_answer_404`. Sem isso, o QA de produção faria rollback.
+    - Testes: 5 novos. Os 31 do `lp_change` e do `lp_release` passam.
+  - **Caminho econômico, a pedido do usuário (créditos acabando):**
+    - o run não foi refeito;
+    - conferi com `curl` no dev server: as seis páginas inexistentes respondem 404 e as existentes 200;
+    - commit à mão do trabalho do run, `6b644f3` em `aos/card-85b50d90`, com os seis trailers `Expect-404`;
+    - card posto em Review direto no banco, com uma linha na atividade explicando.
+  - **A mudança** (`next/proxy.ts`):
+    - antes de a página começar a responder, pergunta ao Strapi se a página, o artigo ou o produto existe;
+    - responde 404 com a página de não encontrada localizada;
+    - se o Strapi estiver lento ou fora, deixa a página seguir, então uma página real nunca vira 404. O custo é uma consulta a mais ao Strapi por visita;
+    - as três rotas passaram a chamar `notFound()`;
+    - inclui um spec Playwright do 404.
+    - A lista de rotas reservadas inclui `modal-preview`, uma rota sem commit de outra pessoa no workspace: inofensivo em produção.
+  - **Publicado** pelo "Aprovar e publicar" do usuário (run `c1141d11`), `6b644f3` no ar. Conferido com `curl`:
+    - `/en`, `/fr`, `/en/pricing`, `/en/blog` e `/en/products` respondem 200;
+    - as seis inexistentes respondem 404, e também um endereço fora do card (`/en/outra-que-nao-existe`);
+    - o `noindex` continua nas páginas 404.
