@@ -11,7 +11,7 @@ export interface AuthSession {
 
 export type SignInResult =
   | { ok: true }
-  | { ok: false; reason: "invalid" | "network" | "unavailable" }
+  | { ok: false; reason: "invalid" | "network" | "unavailable" | "off" }
   | { ok: false; reason: "blocked"; retryAfterSeconds: number };
 
 export const LOGIN_PATH = "/login";
@@ -31,6 +31,22 @@ export async function fetchAuthSession(): Promise<AuthSession> {
   }
 }
 
+/**
+ * Whether this server says it has no login (a developer's machine): only an answer that says so.
+ * A failed or odd answer is not "off", so a backend that is down for a moment never takes a person
+ * off the login page in production, where the gateway would send them straight back.
+ */
+export async function loginIsOff(): Promise<boolean> {
+  try {
+    const res = await fetch("/api/auth/session", { credentials: "same-origin" });
+    if (res.status !== 200) return false;
+    const body = (await res.json()) as { enabled?: unknown } | null;
+    return body?.enabled === false;
+  } catch {
+    return false;
+  }
+}
+
 export async function signIn(user: string, password: string): Promise<SignInResult> {
   let res: Response;
   try {
@@ -45,6 +61,8 @@ export async function signIn(user: string, password: string): Promise<SignInResu
   }
   if (res.ok) return { ok: true };
   if (res.status === 401) return { ok: false, reason: "invalid" };
+  // The backend answers 404 when it has no login at all
+  if (res.status === 404) return { ok: false, reason: "off" };
   if (res.status === 429) {
     const body = (await res.json().catch(() => ({}))) as { retryAfterSeconds?: unknown };
     const header = Number(res.headers.get("retry-after"));
@@ -66,6 +84,8 @@ export function signInMessage(result: Exclude<SignInResult, { ok: true }>): stri
     }
     case "network":
       return "Could not reach the server. Check your connection and try again.";
+    case "off":
+      return "This server has no login: open the app directly.";
     default:
       return "The server could not sign you in right now. Try again in a moment.";
   }

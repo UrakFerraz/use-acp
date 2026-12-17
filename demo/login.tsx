@@ -10,7 +10,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { fetchAuthSession, nextAfterLogin, signIn, signInMessage } from "@/lib/auth";
+import {
+  APP_HOME,
+  fetchAuthSession,
+  loginIsOff,
+  nextAfterLogin,
+  signIn,
+  signInMessage,
+} from "@/lib/auth";
 import "./global.css";
 
 function LoginPage() {
@@ -18,13 +25,18 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [off, setOff] = useState(false);
   const passwordRef = useRef<HTMLInputElement>(null);
   const next = nextAfterLogin(window.location.search, window.location.hash);
 
-  // Signed in already (a second tab, the back button): straight on to the app
+  // Signed in already (a second tab, the back button), or a server with no login (a developer's
+  // machine): straight on to the app
   useEffect(() => {
     void fetchAuthSession().then((session) => {
       if (session.user) window.location.replace(next);
+    });
+    void loginIsOff().then((isOff) => {
+      if (isOff) window.location.replace(next);
     });
   }, [next]);
 
@@ -40,6 +52,7 @@ function LoginPage() {
     }
     setBusy(false);
     setError(signInMessage(result));
+    setOff(result.reason === "off");
     setPassword("");
     passwordRef.current?.focus();
   };
@@ -62,7 +75,14 @@ function LoginPage() {
             {error && (
               <Alert variant="destructive" role="alert">
                 <CircleAlert />
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>
+                  {error}{" "}
+                  {off && (
+                    <a className="font-medium underline underline-offset-4" href={APP_HOME}>
+                      Open the app
+                    </a>
+                  )}
+                </AlertDescription>
               </Alert>
             )}
             <div className="space-y-2">

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fetchAuthSession,
   isSessionEnded,
+  loginIsOff,
   loginUrlFor,
   nextAfterLogin,
   signIn,
@@ -69,6 +70,14 @@ describe("signIn", () => {
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(502, {})));
     expect(await signIn("urak", "pw")).toEqual({ ok: false, reason: "unavailable" });
+
+    // a server with no login (a developer's machine)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(json(404, { error: "not_found", message: "Login is off" })),
+    );
+    expect(await signIn("urak", "pw")).toEqual({ ok: false, reason: "off" });
+    expect(signInMessage({ ok: false, reason: "off" })).toContain("open the app");
   });
 
   it("words each failure for a person", () => {
@@ -109,5 +118,26 @@ describe("isSessionEnded", () => {
     expect(await isSessionEnded("/api/kanban/cards", json(401, { error: "other" }))).toBe(false);
     expect(await isSessionEnded("/api/kanban/cards", json(200, {}))).toBe(false);
     expect(await isSessionEnded("https://elsewhere.example/x", ended())).toBe(false);
+  });
+});
+
+describe("loginIsOff", () => {
+  it("is true only when the server answers that it has no login", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(json(200, { enabled: false, user: null })),
+    );
+    expect(await loginIsOff()).toBe(true);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(200, { enabled: true, user: null })));
+    expect(await loginIsOff()).toBe(false);
+  });
+
+  it("is false when the answer fails, so production never leaves the login page by mistake", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(500, { enabled: false })));
+    expect(await loginIsOff()).toBe(false);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(200, null)));
+    expect(await loginIsOff()).toBe(false);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new TypeError("offline")));
+    expect(await loginIsOff()).toBe(false);
   });
 });
