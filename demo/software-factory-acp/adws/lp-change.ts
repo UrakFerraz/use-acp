@@ -161,5 +161,9 @@ export const lpChange: AdwFn = async (env, input) => {
 
   await commitWithMessage(env, input, `${plan.kind} ${plan.slug}: ${build.summary}`);
   const head = await pushWork(env, work as NonNullable<typeof work>);
-  return { accepted: true, note: reviewNote(work as NonNullable<typeof work>, head) };
+  return {
+    accepted: true,
+    note: reviewNote(work as NonNullable<typeof work>, head),
+    outputs: { branch: (work as NonNullable<typeof work>).branch },
+  };
 };

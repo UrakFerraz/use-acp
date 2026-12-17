@@ -1,6 +1,6 @@
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import type { KanbanAdwId, KanbanCard } from "../../backend/src/kanban/contract.ts";
-import { factoryMeta } from "../lib/factory-meta.ts";
+import { type FactoryOutputs, factoryMeta, factoryOutputs } from "../lib/factory-meta.ts";
 import { AcpMember } from "../teams-acp/acp-member.ts";
 import { factoryRequest } from "./request.ts";
 
@@ -13,6 +13,8 @@ export type FactoryTurnEnd =
       adwRunId: string | null;
       /** The factory's closing chat line (✅ / ❌ / ⏹ / ⚠ ...), if it sent one */
       summary: string | null;
+      /** What the run left for the card: the branch it pushed, the release it made */
+      outputs?: FactoryOutputs;
     }
   /** The factory refused the prompt (workspace busy, bad config, missing folder) or was unreachable */
   | { kind: "error"; message: string; adwRunId: string | null };
@@ -54,6 +56,7 @@ export class AcpFactoryRunner implements FactoryRunner {
   start(card: KanbanCard, adw: KanbanAdwId, hooks: FactoryStartHooks): FactoryRunHandle {
     let adwRunId: string | null = null;
     let summary: string | null = null;
+    let outputs: FactoryOutputs | undefined;
     const member: AcpMember = new AcpMember(
       `kanban:${card.id}`,
       this.wsUrl,
@@ -72,6 +75,8 @@ export class AcpFactoryRunner implements FactoryRunner {
           if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
             const line = update.content.text.trim();
             if (SUMMARY.test(line)) summary = line;
+            outputs =
+              factoryOutputs(update as { _meta?: Record<string, unknown> | null }) ?? outputs;
           }
         },
       },
@@ -80,7 +85,13 @@ export class AcpFactoryRunner implements FactoryRunner {
     const done = (async (): Promise<FactoryTurnEnd> => {
       try {
         const reply = await member.ask(factoryRequest(card, adw));
-        return { kind: "finished", stopReason: reply.stopReason, adwRunId, summary };
+        return {
+          kind: "finished",
+          stopReason: reply.stopReason,
+          adwRunId,
+          summary,
+          ...(outputs ? { outputs } : {}),
+        };
       } catch (error) {
         return { kind: "error", message: explain(errorMessage(error), this.wsUrl), adwRunId };
       } finally {

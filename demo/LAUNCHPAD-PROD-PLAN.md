@@ -144,3 +144,28 @@ Isolamento: nada muda em `demo/hub/spawn.ts`, `demo/lib/workspace-path.ts` ou na
     - `lp_change` (`3e2add56`, nome acessível, `hrefLang` e `aria-current` no seletor de idioma): verde, 21 fases em 16m15s, US$ 2,89. O QA no navegador achou dois bugs antigos e o run corrigiu os dois: o `prism.css` com uma cor que o tema não tem mais (500 nas páginas) e o erro de `key` no menu mobile. Push de `aos/seletor-idioma` (`33072b5`).
     - Tentativas anteriores, antes das correções: o primeiro `lp_change` (`3821791d`) foi cancelado por causa do 404 do globo, e o primeiro `lp_content` (`ee5f02fd`) parou sem publicar ao ver o risco de apagar relações.
   - **Para o estágio 6:** três branches esperando "Aprovar e publicar", com as imagens do Actions: `aos/next-16-5`, `aos/fonte-inter` e `aos/seletor-idioma`.
+- [x] **Estágio 6 (2026-12-17), aprovação e reversão pelo Kanban, verificadas ao vivo.**
+  - **Card:** ganhou `branch`, `run_adw` e o estado do release (`release_sha`, `release_from`, `release_base`, `release_url`, `released_at`, `reverted_at`; migrações `021` e `022`). O run que faz push de uma `aos/card-<id>` informa a branch, e o card vai para Review mostrando "Para aprovar".
+  - **"Aprovar e publicar"** (`POST /kanban/cards/:id/release`): só em Review, com branch e sem run ativo. Põe o card em In Progress com `run_adw = lp_release`. O worker roda `lp_release` sem o chooser, e o card vai para Done com o sha, o link de produção e o selo "No ar".
+  - **"Reverter"** (`POST /kanban/cards/:id/revert`, ADW novo [`lp_revert`](software-factory-acp/adws/lp-revert.ts)): só com o release no ar. Confere se aquele release é o mais recente (senão recusa e pede um card novo), pede ao deployer o rollback para a tag que rodava antes, volta `production` para onde estava antes do release e faz o smoke test. Se uma tentativa parou no meio, a seguinte continua de onde ela parou. A branch do card fica, para aprovar de novo.
+  - **Como o factory informa o resultado:** o `AdwResult.outputs` (branch, released, reverted) vai no `_meta` `use-acp/factory-outputs` da mensagem que fecha o run. O worker repassa isso ao backend junto com o estado `succeeded`.
+  - **UI:** os botões "Approve and publish" e "Revert" (com confirmação) e o bloco "Production" no painel do card; os selos "Live" e "To approve" no card. Passou no typecheck e no lint, mas não foi vista no navegador, porque o AOS de produção exige login.
+  - **Ao vivo na VPS, com um card de verdade ("Update Next.js to 16.5.3", `lp_deps`):**
+    - Run `246d15ac`: verde. Push de `aos/card-1e72068a` e card em Review.
+    - "Aprovar e publicar" (`20ef3ed3`): `production` = `0de0233`, as duas imagens no ar e o card em Done.
+    - "Reverter", primeira tentativa (`c8553a09`):
+      - o rollback do deployer funcionou e pôs `f8700ab` no ar;
+      - o push de `production` foi recusado, porque a primeira versão voltava `production` para `f8700ab`, a tag que rodava;
+      - isso descartaria `7ab15c0` (o workflow das imagens `aos/**`), que estava em `production` mas nunca foi deployado sozinho;
+      - correção: o release registra o `base`, onde `production` estava antes do release, e o revert volta para ele (`022_kanban_release_base.sql`);
+      - o erro do push agora traz o stdout do `git push --porcelain`, onde fica o motivo.
+    - Retry (`65b53815`): continuou de onde parou (o rollback já estava feito) e voltou `production` para `7ab15c0`. `/en` respondeu 200.
+    - "Aprovar e publicar" de novo (`7dfe28bc`): `0de0233` no ar de novo. `/en` e `/fr` respondem 200, com `noindex` no site e no CMS.
+  - **Testes:**
+    - 7 de regras e 1 de rota para o ciclo completo do card;
+    - 7 do `lp_revert`, com um remoto git de verdade: caminho feliz preservando o commit não deployado, retomada, release mais novo por cima, histórico sem o deploy, `production` que mudou, base errada e rollback com falha;
+    - o worker roda o release sem o chooser e repassa o resultado;
+    - o `factoryOutputs`.
+  - **Ainda esperando aprovação:**
+    - `aos/fonte-inter` e `aos/seletor-idioma` foram criadas antes dos cards e não estão ligadas a nenhum. Para publicá-las, é preciso um card por branch;
+    - `aos/next-16-5` foi substituída por `aos/card-1e72068a`.

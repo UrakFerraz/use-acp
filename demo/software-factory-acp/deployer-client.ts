@@ -23,9 +23,20 @@ export interface ImagesReady {
   strapi: boolean;
 }
 
+/** One line of the deployer's history (newest last) */
+export interface DeployerHistoryEntry {
+  at: string;
+  action: string;
+  tag?: string;
+  /** the tag running before a deploy or rollback */
+  from?: string;
+  result: string;
+}
+
 export interface Deployer {
   readonly url: string;
   status(): Promise<DeployerStatus>;
+  history(): Promise<DeployerHistoryEntry[]>;
   images(tag: string): Promise<ImagesReady>;
   /** Starts a deploy; resolves with the finished job (the deployer smoke tests and rolls back) */
   deploy(tag: string, onLine?: (line: string) => void, signal?: AbortSignal): Promise<DeployerJob>;
@@ -120,6 +131,7 @@ export function httpDeployer(
   return {
     url,
     status: () => api<DeployerStatus>("GET", "/status"),
+    history: () => api<DeployerHistoryEntry[]>("GET", "/history"),
     images: (tag) => api<ImagesReady>("GET", `/images/${tag}`),
     deploy: (tag, onLine, signal) => start("/deploy", { tag }, onLine, signal),
     rollback: (tag, onLine, signal) => start("/rollback", { tag }, onLine, signal),

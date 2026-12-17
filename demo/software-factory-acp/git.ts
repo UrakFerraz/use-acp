@@ -185,7 +185,7 @@ export async function pushBranch(git: Git, params: PushParams): Promise<void> {
   const result = await git.run(args);
   if (result.code !== 0) {
     throw new Error(
-      `git push ${remote} ${branch} failed: ${(result.stderr.trim() || result.stdout.trim()).slice(-800)}`,
+      `git push ${remote} ${branch} failed: ${[result.stdout.trim(), result.stderr.trim()].filter(Boolean).join(" | ").slice(-800)}`,
     );
   }
 }

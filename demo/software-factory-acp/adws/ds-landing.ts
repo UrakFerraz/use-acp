@@ -423,5 +423,9 @@ export const dsLanding: AdwFn = async (env, input) => {
   );
   if (!work) return finish({ accepted: true });
   const pushed = reviewNote(work, await pushWork(env, work));
-  return { accepted: true, note: note ? `${note}\n\n${pushed}` : pushed };
+  return {
+    accepted: true,
+    note: note ? `${note}\n\n${pushed}` : pushed,
+    outputs: { branch: work.branch },
+  };
 };

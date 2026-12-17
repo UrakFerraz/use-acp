@@ -35,6 +35,7 @@ import {
   type SetSessionConfigOptionRequest,
   type SetSessionConfigOptionResponse,
 } from "@agentclientprotocol/sdk";
+import { FACTORY_OUTPUTS_KEY } from "../lib/factory-meta.ts";
 import {
   appendEventTo,
   type BaseSessionRecord,
@@ -59,6 +60,7 @@ import {
   parseAdwCommand,
 } from "./adw-catalog.ts";
 import { ADW_FUNCTIONS, adwEnv } from "./adws/index.ts";
+import type { AdwOutputs } from "./adws/types.ts";
 import { imageBlocks, saveAttachments, withAttachments } from "./attachments.ts";
 import { ConfigError, listConfigs, loadConfig, type SssfConfig, validateConfig } from "./config.ts";
 import { FaultPlan, parseFaults } from "./faults.ts";
@@ -518,6 +520,7 @@ class FactoryAgent implements Agent {
 
     let reason: string | undefined;
     let note: string | undefined;
+    let outputs: AdwOutputs | undefined;
     try {
       const result = await ADW_FUNCTIONS[adwSpec.id](adwEnv(run), {
         prompt: withAttachments(request, attachments),
@@ -528,6 +531,7 @@ class FactoryAgent implements Agent {
       run.finish(result.accepted, result.reason);
       reason = result.accepted ? undefined : result.reason;
       note = result.note;
+      outputs = result.accepted ? result.outputs : undefined;
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
       run.finish(false, reason);
@@ -561,6 +565,7 @@ class FactoryAgent implements Agent {
         blocked: failed?.outcome === "blocked",
         reason,
       }),
+      outputs ? { [FACTORY_OUTPUTS_KEY]: outputs } : undefined,
     );
     if (note) await this.#say(session, note);
     return { stopReason: abort.signal.aborted ? "cancelled" : "end_turn" };
@@ -587,10 +592,11 @@ class FactoryAgent implements Agent {
     return factoryConfigOptions(record.adwId, record.configId, listConfigs(record.workspace));
   }
 
-  #say(session: Session, text: string) {
+  #say(session: Session, text: string, meta?: Record<string, unknown>) {
     return this.#notify(session, {
       sessionUpdate: "agent_message_chunk",
       content: { type: "text", text: `\n${text}\n` },
+      ...(meta ? { _meta: meta } : {}),
     });
   }
 

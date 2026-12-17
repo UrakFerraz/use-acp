@@ -80,6 +80,7 @@ function fakeDeployer(opts: { deploy?: DeployerJob["state"]; imagesAfter?: numbe
   const deployer: Deployer = {
     url: "http://deployer.test",
     status: async () => ({ running: { next: PREVIOUS, strapi: PREVIOUS }, envTag: PREVIOUS }),
+    history: async () => [],
     images: async (tag) => {
       calls.push(`images ${tag.slice(0, 7)}`);
       const ready = ++polls > (opts.imagesAfter ?? 0);
@@ -224,6 +225,7 @@ describe("lp_release", () => {
     // production moved since the branch was cut: the release rebases onto it
     await commitFile(git, "CHANGELOG.md", "hotfix\n", "hotfix on production");
     await sh(git, ["push", "-q", "origin", "production"]);
+    const hotfix = await remoteSha("production");
     const { deployer, calls } = fakeDeployer({ imagesAfter: 2 });
     const { names, result, error } = await release({ rel: releaseEnv(deployer) });
 
@@ -242,6 +244,9 @@ describe("lp_release", () => {
     const head = await remoteSha("production");
     expect(head).not.toBe(base);
     expect(await remoteSha(BRANCH)).toBe(head);
+    expect(result?.outputs).toEqual({
+      released: { sha: head, from: PREVIOUS, base: hotfix, url: "https://lp.test" },
+    });
     // The rebased head holds both the hotfix and the branch's change
     const files = await sh(new NodeGit(remote), ["ls-tree", "-r", "--name-only", head]);
     expect(files).toContain("CHANGELOG.md");

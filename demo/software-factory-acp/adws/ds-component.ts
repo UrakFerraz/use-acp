@@ -572,5 +572,9 @@ export const dsComponent: AdwFn = async (env, input) => {
 
   await commitWithMessage(env, input, `${plan.mode} ${plan.component}: ${build.summary}`);
   if (!work) return { accepted: true };
-  return { accepted: true, note: reviewNote(work, await pushWork(env, work)) };
+  return {
+    accepted: true,
+    note: reviewNote(work, await pushWork(env, work)),
+    outputs: { branch: work.branch },
+  };
 };

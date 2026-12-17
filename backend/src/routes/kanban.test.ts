@@ -179,6 +179,59 @@ describe.skipIf(!DATABASE_URL)("Kanban API (needs OBSERVABILITY_DATABASE_URL)", 
     expect(unknown.status).toBe(400);
   });
 
+  test("a launchpad card: its branch to approve, published, reverted, published again", async () => {
+    const SHA = "a".repeat(40);
+    const FROM = "b".repeat(40);
+    const card = await create({ folder: "/repo/lp" });
+    const refused = await call<{ error: string }>("POST", `/cards/${card.id}/release`);
+    expect(refused).toMatchObject({ status: 409, body: { error: "no_branch" } });
+
+    await move(card.id, "in_progress");
+    await claim();
+    await report(card.id, { run_state: "running", chosen_adw: "lp_change" });
+    const bad = await report(card.id, { run_state: "succeeded", branch: "main" });
+    expect(bad.status).toBe(400);
+    const pushed = await report(card.id, { run_state: "succeeded", branch: "aos/card-1" });
+    expect(pushed.body.card).toMatchObject({ column_id: "review", branch: "aos/card-1" });
+
+    const approved = await call<{ card: KanbanCard }>("POST", `/cards/${card.id}/release`);
+    expect(approved.body.card).toMatchObject({
+      column_id: "in_progress",
+      run_state: "pending",
+      run_adw: "lp_release",
+    });
+    expect((await claim()).body.card?.id).toBe(card.id);
+    await report(card.id, { run_state: "running", chosen_adw: "lp_release" });
+    const live = await report(card.id, {
+      run_state: "succeeded",
+      released: { sha: SHA, from: FROM, base: FROM, url: "https://lp.example" },
+    });
+    expect(live.body.card).toMatchObject({
+      column_id: "done",
+      release_sha: SHA,
+      release_from: FROM,
+      release_base: FROM,
+      release_url: "https://lp.example",
+      reverted_at: null,
+      run_adw: null,
+    });
+    expect(live.body.card.released_at).toBeTruthy();
+    expect((await call("POST", `/cards/${card.id}/release`)).status).toBe(409);
+
+    const revert = await call<{ card: KanbanCard }>("POST", `/cards/${card.id}/revert`);
+    expect(revert.body.card).toMatchObject({ run_adw: "lp_revert", column_id: "in_progress" });
+    await claim();
+    await report(card.id, { run_state: "running", chosen_adw: "lp_revert" });
+    const undone = await report(card.id, {
+      run_state: "succeeded",
+      reverted: { from: SHA, to: FROM },
+    });
+    expect(undone.body.card).toMatchObject({ column_id: "review", release_sha: SHA });
+    expect(undone.body.card.reverted_at).toBeTruthy();
+    expect((await call("POST", `/cards/${card.id}/revert`)).status).toBe(409);
+    expect((await call("POST", `/cards/${card.id}/release`)).status).toBe(200);
+  });
+
   test("moving a running card out asks the worker to cancel", async () => {
     const card = await create();
     await move(card.id, "in_progress");

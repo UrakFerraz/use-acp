@@ -50,6 +50,7 @@ const RULES = `- A question about the code, or "find where X lives", changes not
 - The launchpad site, a bug fix, layout adjustment or feature in its code: lp_change. A new design-system component there is ds_component, a new landing page ds_landing.
 - The launchpad site, updating plugins, packages or dependencies, or a report on them: lp_deps.
 - lp_release puts an already approved branch in production: only the card's "Aprovar e publicar" starts it. Never pick it for a task.
+- lp_revert undoes a release: only the card's "Reverter" starts it. Never pick it for a task.
 When unsure between two, take the one with more checks.`;
 
 /** The question the chooser answers, built from the factory's own catalog */

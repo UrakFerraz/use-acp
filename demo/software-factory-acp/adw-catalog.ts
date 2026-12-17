@@ -23,6 +23,7 @@ export type AdwId =
   | "ds_landing"
   | "hello_world"
   | "lp_release"
+  | "lp_revert"
   | "lp_content"
   | "lp_change"
   | "lp_deps";
@@ -373,6 +374,22 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       agent("content_prod", "content_editor_prod", { optional: true }),
       agent("qa_prod", "prod_qa"),
       code("rollback", DEPLOY_OWNER, { optional: true }),
+    ],
+  },
+  {
+    id: "lp_revert",
+    script: "adw_lp_revert",
+    name: "Launchpad revert",
+    description:
+      "Undo the newest launchpad release (its sha, named in the request): check production runs it and nothing came after, start the version that ran before through the deployer, move production's branch back, smoke test from the internet. Only for the card's \"Reverter\".",
+    requiredAgents: [],
+    roster: DESIGN_SYSTEM_ROSTER,
+    plannedPhases: [
+      request,
+      code("preflight", DEPLOY_OWNER),
+      code("rollback", DEPLOY_OWNER),
+      code("reset", GIT_OWNER),
+      code("smoke", QUALITY_OWNER),
     ],
   },
   {

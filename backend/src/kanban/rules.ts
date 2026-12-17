@@ -1,5 +1,6 @@
 import {
   ACTIVE_RUN_STATES,
+  isLive,
   type KanbanAdwId,
   type KanbanCard,
   type KanbanColumn,
@@ -38,6 +39,14 @@ export type CardPatch = Partial<
     | "retry_at"
     | "started_at"
     | "finished_at"
+    | "branch"
+    | "run_adw"
+    | "release_sha"
+    | "release_from"
+    | "release_base"
+    | "release_url"
+    | "released_at"
+    | "reverted_at"
   >
 > & {
   column_id?: KanbanColumn;
@@ -98,7 +107,10 @@ export function moveTransition(card: KanbanCard, to: KanbanColumn, now: string):
       throw conflict("still_cancelling", "This card's last run is still being cancelled");
     }
     if (isActive(card.run_state)) return { patch: {}, activity: [moved] };
-    return { patch: freshRun(now), activity: [moved, ["run", "run requested"]] };
+    return {
+      patch: { ...freshRun(now), run_adw: null },
+      activity: [moved, ["run", "run requested"]],
+    };
   }
 
   if (card.run_state === "pending" || card.run_state === "queued") {
@@ -131,6 +143,7 @@ export function retryTransition(
   }
   const patch: CardPatch & { adw_override?: KanbanAdwId } = freshRun(now);
   const activity: Array<[string, string]> = [["run", "retry requested"]];
+  if (adwOverride) patch.run_adw = null;
   if (adwOverride && adwOverride !== card.adw_override) {
     patch.adw_override = adwOverride;
     activity.push(["adw", `ADW set to ${adwOverride} for the retry`]);
@@ -144,6 +157,54 @@ export function retryTransition(
     ]);
   }
   return { patch, activity };
+}
+
+const short = (sha: string | null) => (sha ?? "").slice(0, 7);
+
+/** Queues a run of a fixed ADW for the card, moving it to In Progress */
+function actionRun(card: KanbanCard, now: string, adw: KanbanAdwId): CardPatch {
+  return {
+    ...freshRun(now),
+    run_adw: adw,
+    ...(card.column_id === "in_progress"
+      ? {}
+      : { column_id: "in_progress" as const, position: "end" as const }),
+  };
+}
+
+/**
+ * "Aprovar e publicar": a card whose run pushed a launchpad branch, in Review, queues lp_release
+ * for that branch. Again after a revert, to put the same work back.
+ */
+export function releaseTransition(card: KanbanCard, now: string): Transition {
+  if (isActive(card.run_state)) throw conflict("run_active", "The card already has a run");
+  if (!card.branch) {
+    throw conflict("no_branch", "No launchpad branch to publish: no run of this card pushed one");
+  }
+  if (card.column_id !== "review") {
+    throw conflict("not_in_review", "Only a card in Review can be approved and published");
+  }
+  if (isLive(card)) throw conflict("already_live", "This card's work is already in production");
+  return {
+    patch: actionRun(card, now, "lp_release"),
+    activity: [
+      ["move", `moved from ${COLUMN_NAMES[card.column_id]} to ${COLUMN_NAMES.in_progress}`],
+      ["release", `approved: publishing ${card.branch}`],
+    ],
+  };
+}
+
+/** "Reverter": a card whose release is live queues lp_revert for it */
+export function revertTransition(card: KanbanCard, now: string): Transition {
+  if (isActive(card.run_state)) throw conflict("run_active", "The card already has a run");
+  if (!isLive(card)) throw conflict("not_live", "This card has no release in production to undo");
+  return {
+    patch: actionRun(card, now, "lp_revert"),
+    activity: [
+      ["move", `moved from ${COLUMN_NAMES[card.column_id]} to ${COLUMN_NAMES.in_progress}`],
+      ["release", `revert requested: ${short(card.release_sha)}`],
+    ],
+  };
 }
 
 /** Edits a card refuses: its folder while a run holds it, its ADW override outside Backlog */
@@ -228,15 +289,49 @@ export function workerTransition(card: KanbanCard, body: WorkerStateBody, now: s
         activity.push(["run", `folder busy, queued${body.error ? `: ${body.error}` : ""}`]);
       }
       break;
-    case "succeeded":
-      Object.assign(patch, { run_state: "succeeded", finished_at: now, error: null });
+    case "succeeded": {
+      Object.assign(patch, {
+        run_state: "succeeded",
+        finished_at: now,
+        error: null,
+        run_adw: null,
+      });
       activity.push(["run", "run succeeded"]);
+      // a release goes to Done; a revert, or a branch to approve, to Review
+      let to: KanbanColumn = "review";
+      if (body.branch && body.branch !== card.branch) {
+        patch.branch = body.branch;
+        activity.push(["release", `branch ${body.branch} pushed, to approve`]);
+      }
+      if (body.released) {
+        Object.assign(patch, {
+          release_sha: body.released.sha,
+          release_from: body.released.from,
+          release_base: body.released.base,
+          release_url: body.released.url,
+          released_at: now,
+          reverted_at: null,
+        });
+        activity.push([
+          "release",
+          `in production: ${short(body.released.sha)} at ${body.released.url}`,
+        ]);
+        to = "done";
+      }
+      if (body.reverted) {
+        patch.reverted_at = now;
+        activity.push([
+          "release",
+          `release ${short(body.reverted.from)} undone: production back at ${short(body.reverted.to)}`,
+        ]);
+      }
       if (card.column_id === "in_progress") {
-        patch.column_id = "review";
+        patch.column_id = to;
         patch.position = "end";
-        activity.push(["move", `moved from ${COLUMN_NAMES.in_progress} to ${COLUMN_NAMES.review}`]);
+        activity.push(["move", `moved from ${COLUMN_NAMES.in_progress} to ${COLUMN_NAMES[to]}`]);
       }
       break;
+    }
     case "failed":
       Object.assign(patch, { run_state: "failed", finished_at: now, error: body.error ?? null });
       activity.push(["run", `run failed${body.error ? `: ${body.error}` : ""}`]);

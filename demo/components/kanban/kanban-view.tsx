@@ -97,6 +97,26 @@ export function KanbanView({
     }
   };
 
+  const release = async (card: KanbanCard) => {
+    try {
+      await board.release(card.id);
+      toast.success("Publishing", { description: `${card.branch} goes to production` });
+    } catch (error) {
+      toast.error("Couldn't publish", { description: message(error) });
+    }
+  };
+
+  const revert = async (card: KanbanCard) => {
+    try {
+      await board.revert(card.id);
+      toast.success("Reverting", {
+        description: `${card.release_sha?.slice(0, 7)} comes out of production`,
+      });
+    } catch (error) {
+      toast.error("Couldn't revert", { description: message(error) });
+    }
+  };
+
   // Back to the end of In Progress: the move asks for a fresh run, as a drag there would
   const rerun = async (card: KanbanCard) => {
     const column = groupByColumn(board.cards).in_progress.filter((c) => c.id !== card.id);
@@ -176,6 +196,8 @@ export function KanbanView({
         onRetry={retry}
         onDelete={remove}
         onRerun={rerun}
+        onRelease={release}
+        onRevert={revert}
       />
     </div>
   );

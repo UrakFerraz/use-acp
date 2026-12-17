@@ -31,6 +31,10 @@ export interface KanbanClient {
   move(id: string, body: MoveCardBody): Promise<KanbanCard>;
   /** Retries a failed or cancelled card, optionally with the ADW to run this time */
   retry(id: string, adwOverride?: KanbanAdwId): Promise<KanbanCard>;
+  /** "Aprovar e publicar": puts the card's launchpad branch in production (lp_release) */
+  release(id: string): Promise<KanbanCard>;
+  /** "Reverter": undoes the card's release (lp_revert) */
+  revert(id: string): Promise<KanbanCard>;
   activity(id: string, signal?: AbortSignal): Promise<KanbanActivityResponse["activity"]>;
 }
 
@@ -77,6 +81,8 @@ export function createKanbanClient(options: KanbanClientOptions = {}): KanbanCli
     },
     move: async (id, body) =>
       (await call<KanbanCardResponse>("POST", `${card(id)}/move`, body)).card,
+    release: async (id) => (await call<KanbanCardResponse>("POST", `${card(id)}/release`, {})).card,
+    revert: async (id) => (await call<KanbanCardResponse>("POST", `${card(id)}/revert`, {})).card,
     retry: async (id, adwOverride) =>
       (
         await call<KanbanCardResponse>(

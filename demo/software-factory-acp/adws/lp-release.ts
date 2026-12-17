@@ -36,8 +36,8 @@ import type { AdwEnv, AdwFn } from "./types.ts";
 
 /** The branches lp_release may push */
 export const RELEASE_BRANCH = /^aos\/[A-Za-z0-9._/-]+$/;
-const PRODUCTION = "production";
-const PRODUCTION_BRANCH = /^production$/;
+export const PRODUCTION = "production";
+export const PRODUCTION_BRANCH = /^production$/;
 /** The launchpad's own repository: a release never pushes anywhere else */
 export const LAUNCHPAD_REPO = /[/:]UrakFerraz\/next-strapi-launchpad(\.git)?$/;
 /** A landing's spec, as ds_landing copies it into the repo (planning.ts specPath) */
@@ -297,7 +297,7 @@ export function waitImages(env: AdwEnv, rel: ReleaseEnv, head: string): Promise<
   );
 }
 
-function jobPhase(
+export function jobPhase(
   env: AdwEnv,
   ph: PhaseHandle,
   start: (onLine: (line: string) => void) => Promise<DeployerJob>,
@@ -351,7 +351,7 @@ export function publicProblem(
 }
 
 /** The site and the CMS from the internet, through Caddy: up, and still out of search engines. */
-function smoke(env: AdwEnv, rel: ReleaseEnv): Promise<void> {
+export function smoke(env: AdwEnv, rel: ReleaseEnv): Promise<void> {
   const { run } = env;
   return run.phase(
     {
@@ -562,5 +562,13 @@ export const lpRelease: AdwFn = async (env, input) => {
   return {
     accepted: true,
     note: `In production: ${(release.head as string).slice(0, 7)} at ${rel.siteUrl}${pages.length ? ` (${pages.join(", ")})` : ""}.`,
+    outputs: {
+      released: {
+        sha: release.head as string,
+        from: release.previousTag,
+        base: release.base,
+        url: rel.siteUrl,
+      },
+    },
   };
 };

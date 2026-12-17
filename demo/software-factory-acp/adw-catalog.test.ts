@@ -28,6 +28,7 @@ describe("ADWS", () => {
       "ds_component",
       "ds_landing",
       "lp_release",
+      "lp_revert",
       "lp_content",
       "lp_change",
       "lp_deps",

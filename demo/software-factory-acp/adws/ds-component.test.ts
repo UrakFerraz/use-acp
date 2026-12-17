@@ -322,6 +322,7 @@ describe("ds_component in launchpad", () => {
     expect(pushed).toBe((await git.run(["rev-parse", "HEAD"])).stdout.trim());
     expect((await git.run(["branch", "--show-current"])).stdout.trim()).toBe("aos/abc12345");
     expect(result?.note).toContain("aos/abc12345");
+    expect(result?.outputs).toEqual({ branch: "aos/abc12345" });
   });
 });
 

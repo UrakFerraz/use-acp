@@ -35,6 +35,14 @@ function card(overrides: Partial<KanbanCard> = {}): KanbanCard {
     retry_at: null,
     started_at: null,
     finished_at: null,
+    branch: null,
+    run_adw: null,
+    release_sha: null,
+    release_from: null,
+    release_base: null,
+    release_url: null,
+    released_at: null,
+    reverted_at: null,
     created_at: ISO,
     updated_at: ISO,
     ...overrides,
@@ -133,6 +141,25 @@ describe("factoryRequest", () => {
     expect(factoryRequest(card({ title: "README.md", description: "" }), "document")).toBe(
       "/document --config claude Task: README.md",
     );
+  });
+  it("gives a launchpad ADW the card's branch, and lp_release and lp_revert what to act on", () => {
+    const c = card({ id: "1f2e3d4c-5b6a-7980-aabb-ccddeeff0011" });
+    expect(factoryRequest(c, "lp_change")).toBe(
+      "/lp_change --config claude --branch aos/card-1f2e3d4c Add dark mode\n\nA toggle in the header",
+    );
+    expect(factoryRequest({ ...c, branch: "aos/card-old" }, "ds_component")).toContain(
+      "--branch aos/card-old ",
+    );
+    expect(factoryRequest(c, "plan_build")).not.toContain("--branch");
+    expect(factoryRequest({ ...c, branch: "aos/card-1f2e3d4c" }, "lp_release")).toBe(
+      "/lp_release --config claude Release aos/card-1f2e3d4c\n\nAdd dark mode\n\nA toggle in the header",
+    );
+    expect(
+      factoryRequest(
+        { ...c, release_sha: "a".repeat(40), release_base: "b".repeat(40) },
+        "lp_revert",
+      ),
+    ).toContain(`Revert ${"a".repeat(40)} back to ${"b".repeat(40)}\n\n`);
   });
   it("recognises the factory's busy folder", () => {
     expect(isWorkspaceBusy("Invalid request: workspace busy: run ab12 is active")).toBe(true);
@@ -258,6 +285,41 @@ describe("KanbanWorker", () => {
       { run_state: "running", chosen_adw: "plan_build_test", choice_reason: "set on the card" },
       { run_state: "running", acp_session_id: "s1", adw_run_id: "ab12cd34" },
       { run_state: "succeeded" },
+    ]);
+  });
+
+  it("runs the card's release without the chooser, and reports what went live", async () => {
+    const released = {
+      sha: "a".repeat(40),
+      from: "b".repeat(40),
+      base: "c".repeat(40),
+      url: "https://lp.example",
+    };
+    const backend = fakeApi({
+      claimable: [card({ adw_override: null, run_adw: "lp_release", branch: "aos/card-c1" })],
+      runs: { ab12cd34: runRecord("success") },
+    });
+    const factory = fakeRunner();
+    const worker = new KanbanWorker({ api: backend.api, runner: factory.runner, sleep: noSleep });
+
+    await worker.tick();
+    await flush();
+    const run = factory.runs.get("c1");
+    expect(run?.adw).toBe("lp_release");
+    run?.hooks.onStarted({ acpSessionId: "s1", adwRunId: "ab12cd34" });
+    run?.finish({
+      kind: "finished",
+      stopReason: "end_turn",
+      adwRunId: "ab12cd34",
+      summary: "✅",
+      outputs: { released },
+    });
+    await worker.idle();
+
+    expect(backend.reports.map(([, r]) => r)).toEqual([
+      { run_state: "running", chosen_adw: "lp_release", choice_reason: "approved on the card" },
+      { run_state: "running", acp_session_id: "s1", adw_run_id: "ab12cd34" },
+      { run_state: "succeeded", released },
     ]);
   });
 

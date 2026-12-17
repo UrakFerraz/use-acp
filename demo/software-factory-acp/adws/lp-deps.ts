@@ -81,5 +81,9 @@ export const lpDeps: AdwFn = async (env, input) => {
   const built = env.release?.deployer
     ? " GitHub Actions built both images from it."
     : " GitHub Actions is building both images from it.";
-  return { accepted: true, note: `${reviewNote(branch, head)}${built}` };
+  return {
+    accepted: true,
+    note: `${reviewNote(branch, head)}${built}`,
+    outputs: { branch: branch.branch },
+  };
 };

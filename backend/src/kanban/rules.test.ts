@@ -6,7 +6,9 @@ import {
   expireTransition,
   KanbanError,
   moveTransition,
+  releaseTransition,
   retryTransition,
+  revertTransition,
   workerTransition,
 } from "./rules.ts";
 
@@ -37,6 +39,14 @@ function card(overrides: Partial<KanbanCard> = {}): KanbanCard {
     retry_at: null,
     started_at: null,
     finished_at: null,
+    branch: null,
+    run_adw: null,
+    release_sha: null,
+    release_from: null,
+    release_base: null,
+    release_url: null,
+    released_at: null,
+    reverted_at: null,
     created_at: NOW,
     updated_at: NOW,
     ...overrides,
@@ -331,5 +341,141 @@ describe("expireTransition", () => {
     expect(expireTransition(held("failed"), worker, NOW)).toBeNull();
     expect(expireTransition(held("pending"), worker, NOW)).toBeNull();
     expect(expireTransition({ ...held("running"), claimed_by: "w2" }, worker, NOW)).toBeNull();
+  });
+});
+
+describe("launchpad release", () => {
+  const SHA = "a".repeat(40);
+  const FROM = "b".repeat(40);
+  const BASE = "c".repeat(40);
+  const reviewed = (overrides: Partial<KanbanCard> = {}) =>
+    card({
+      column_id: "review",
+      run_state: "succeeded",
+      chosen_adw: "lp_change",
+      branch: "aos/card-c1",
+      ...overrides,
+    });
+  const running = (overrides: Partial<KanbanCard> = {}) =>
+    card({ column_id: "in_progress", run_state: "running", claimed_by: "w1", ...overrides });
+
+  test("a run that pushed a branch records it, and the card waits in Review", () => {
+    const { patch, activity } = workerTransition(
+      running({ chosen_adw: "lp_change" }),
+      { worker_id: "w1", run_state: "succeeded", branch: "aos/card-c1" },
+      NOW,
+    );
+    expect(patch).toMatchObject({ branch: "aos/card-c1", column_id: "review", run_adw: null });
+    expect(activity.map(([, text]) => text)).toContain("branch aos/card-c1 pushed, to approve");
+  });
+
+  test("Approve and publish queues lp_release for the card's branch", () => {
+    const { patch, activity } = releaseTransition(reviewed(), NOW);
+    expect(patch).toMatchObject({
+      run_state: "pending",
+      run_adw: "lp_release",
+      column_id: "in_progress",
+      requested_at: NOW,
+    });
+    expect(activity.at(-1)).toEqual(["release", "approved: publishing aos/card-c1"]);
+  });
+
+  test("only a card in Review, with a branch, not live and not running, can be published", () => {
+    const code = (c: KanbanCard) => {
+      try {
+        releaseTransition(c, NOW);
+        return "ok";
+      } catch (error) {
+        return (error as KanbanError).code;
+      }
+    };
+    expect(code(reviewed({ branch: null }))).toBe("no_branch");
+    expect(code(reviewed({ column_id: "done" }))).toBe("not_in_review");
+    expect(code(reviewed({ run_state: "running" }))).toBe("run_active");
+    expect(code(reviewed({ release_sha: SHA }))).toBe("already_live");
+    expect(code(reviewed({ release_sha: SHA, reverted_at: NOW }))).toBe("ok");
+  });
+
+  test("a release records what went live and moves the card to Done", () => {
+    const { patch, activity } = workerTransition(
+      running({
+        run_adw: "lp_release",
+        branch: "aos/card-c1",
+        reverted_at: "2026-11-01T00:00:00Z",
+      }),
+      {
+        worker_id: "w1",
+        run_state: "succeeded",
+        released: { sha: SHA, from: FROM, base: BASE, url: "https://lp.example" },
+      },
+      NOW,
+    );
+    expect(patch).toMatchObject({
+      release_sha: SHA,
+      release_from: FROM,
+      release_base: BASE,
+      release_url: "https://lp.example",
+      released_at: NOW,
+      reverted_at: null,
+      run_adw: null,
+      column_id: "done",
+    });
+    expect(activity.map(([, text]) => text)).toContain(
+      "in production: aaaaaaa at https://lp.example",
+    );
+  });
+
+  test("a failed release keeps its ADW, so Retry publishes again", () => {
+    const failed = card({
+      ...running({ run_adw: "lp_release" }),
+      ...workerTransition(
+        running({ run_adw: "lp_release" }),
+        { worker_id: "w1", run_state: "failed", error: "smoke failed -- rolled back" },
+        NOW,
+      ).patch,
+    } as Partial<KanbanCard>);
+    expect(failed.run_adw).toBe("lp_release");
+    expect(retryTransition(failed, NOW).patch.run_adw).toBeUndefined();
+    expect(retryTransition(failed, NOW, "lp_change").patch.run_adw).toBeNull();
+  });
+
+  test("Revert queues lp_revert for a live release, and back in Review it can be published again", () => {
+    const live = card({
+      column_id: "done",
+      run_state: "succeeded",
+      branch: "aos/card-c1",
+      release_sha: SHA,
+      release_from: FROM,
+    });
+    expect(revertTransition(live, NOW).patch).toMatchObject({
+      run_adw: "lp_revert",
+      run_state: "pending",
+      column_id: "in_progress",
+    });
+    expect(() => revertTransition(card({ release_sha: SHA, reverted_at: NOW }), NOW)).toThrow(
+      KanbanError,
+    );
+    expect(() => revertTransition(card(), NOW)).toThrow(KanbanError);
+
+    const { patch } = workerTransition(
+      running({ run_adw: "lp_revert", branch: "aos/card-c1", release_sha: SHA }),
+      { worker_id: "w1", run_state: "succeeded", reverted: { from: SHA, to: FROM } },
+      NOW,
+    );
+    expect(patch).toMatchObject({ reverted_at: NOW, column_id: "review", run_adw: null });
+    const back = card({
+      ...running({ branch: "aos/card-c1", release_sha: SHA }),
+      ...patch,
+    } as Partial<KanbanCard>);
+    expect(releaseTransition(back, NOW).patch.run_adw).toBe("lp_release");
+  });
+
+  test("dragging a card into In Progress is a normal run, never a leftover release", () => {
+    const { patch } = moveTransition(
+      card({ column_id: "review", run_state: "failed", run_adw: "lp_release" }),
+      "in_progress",
+      NOW,
+    );
+    expect(patch.run_adw).toBeNull();
   });
 });

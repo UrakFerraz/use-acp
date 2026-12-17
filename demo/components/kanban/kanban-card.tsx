@@ -71,6 +71,22 @@ export function KanbanCardFace({
       <div className="flex flex-wrap items-center gap-1.5">
         <PriorityBadge priority={card.priority} />
         {badge && <RunStateBadge badge={badge} />}
+        {card.release_sha && !card.reverted_at ? (
+          <Badge
+            variant="outline"
+            className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+            title={`${card.release_sha.slice(0, 7)} at ${card.release_url ?? "production"}`}
+          >
+            Live
+          </Badge>
+        ) : (
+          card.branch &&
+          card.column_id === "review" && (
+            <Badge variant="outline" title={card.branch}>
+              To approve
+            </Badge>
+          )
+        )}
       </div>
       <div className="space-y-1">
         <p className="text-sm leading-snug font-medium">{card.title}</p>

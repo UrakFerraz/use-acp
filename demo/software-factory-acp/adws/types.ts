@@ -52,6 +52,21 @@ export interface AdwResult {
    * line (a landing's missing components and where they are documented)
    */
   note?: string;
+  /** What the run left for whoever started it (the Kanban card) to act on, sent with its closing line */
+  outputs?: AdwOutputs;
+}
+
+/** A run's results a program reads (see FACTORY_OUTPUTS_KEY in demo/lib/factory-meta.ts) */
+export interface AdwOutputs {
+  /** The launchpad branch the run pushed for review */
+  branch?: string;
+  /**
+   * What lp_release put in production: the sha now running, the tag running before it, production's
+   * branch before it (ahead of `from` when commits were pushed and never deployed alone), where
+   */
+  released?: { sha: string; from: string; base: string; url: string };
+  /** lp_revert: production is back at `to`, `from` undone */
+  reverted?: { from: string; to: string };
 }
 
 /**

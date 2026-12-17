@@ -231,6 +231,9 @@ export class KanbanWorker {
     const run = end.adwRunId ? await this.#settledRun(end.adwRunId) : null;
     const report = outcomeReport(end, run);
     if (report.run_state === "queued") report.retry_after_ms = this.#busyRetryMs;
+    if (report.run_state === "succeeded" && end.kind === "finished" && end.outputs) {
+      Object.assign(report, end.outputs);
+    }
     this.#log(`"${card.title}": ${report.run_state}${report.error ? ` (${report.error})` : ""}`);
     await this.#report(card, report);
   }
@@ -241,6 +244,9 @@ export class KanbanWorker {
    */
   async #pick(card: KanbanCard): Promise<{ adw: KanbanAdwId; reason: string } | null> {
     const override = adwForCard(card);
+    if (card.run_adw === "lp_release") return { adw: "lp_release", reason: "approved on the card" };
+    if (card.run_adw === "lp_revert")
+      return { adw: "lp_revert", reason: "revert asked on the card" };
     if (override) return { adw: override, reason: "set on the card" };
     if (!this.#chooser) {
       await this.#report(card, {

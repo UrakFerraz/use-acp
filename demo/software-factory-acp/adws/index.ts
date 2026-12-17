@@ -20,6 +20,7 @@ import { lpChange } from "./lp-change.ts";
 import { lpContent } from "./lp-content.ts";
 import { lpDeps } from "./lp-deps.ts";
 import { lpRelease, type ReleaseEnv } from "./lp-release.ts";
+import { lpRevert } from "./lp-revert.ts";
 import { plan } from "./plan.ts";
 import { planBuild } from "./plan-build.ts";
 import { planBuildTest } from "./plan-build-test.ts";
@@ -50,6 +51,7 @@ export const ADW_FUNCTIONS: Record<AdwId, AdwFn> = {
   ds_landing: dsLanding,
   hello_world: helloWorld,
   lp_release: lpRelease,
+  lp_revert: lpRevert,
   lp_content: lpContent,
   lp_change: lpChange,
   lp_deps: lpDeps,

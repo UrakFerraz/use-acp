@@ -3,11 +3,14 @@ import {
   ChevronDown,
   ExternalLink,
   FolderOpen,
+  GitBranch,
   GitCommitHorizontal,
   Pencil,
   Play,
+  Rocket,
   RotateCcw,
   Trash2,
+  Undo2,
   Workflow,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -51,6 +54,17 @@ import { ADWS, adwById, CONFIG_PRESETS } from "../../software-factory-acp/adw-ca
 import { PriorityBadge, RunProgressBar, RunStateBadge } from "./kanban-card";
 
 const HELD = ["choosing", "running", "cancelling"];
+const ACTIVE = ["pending", "queued", "choosing", "running", "cancelling"];
+
+/** The card's work is what production runs now */
+const live = (card: KanbanCard) => !!card.release_sha && !card.reverted_at;
+
+/** "Approve and publish": a card in Review whose run pushed a launchpad branch */
+export const canRelease = (card: KanbanCard) =>
+  card.column_id === "review" && !!card.branch && !live(card) && !ACTIVE.includes(card.run_state);
+
+/** "Revert": a card whose release is live */
+export const canRevert = (card: KanbanCard) => live(card) && !ACTIVE.includes(card.run_state);
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -73,6 +87,8 @@ export function CardSheet({
   onRetry,
   onDelete,
   onRerun,
+  onRelease,
+  onRevert,
 }: {
   card: KanbanCard | null;
   view: CardView | null;
@@ -83,9 +99,14 @@ export function CardSheet({
   onDelete: (card: KanbanCard) => Promise<void>;
   /** Review or Done: run the card again (back to In Progress, a fresh run) */
   onRerun: (card: KanbanCard) => Promise<void>;
+  /** "Approve and publish": lp_release for the card's branch */
+  onRelease: (card: KanbanCard) => Promise<void>;
+  /** "Revert": lp_revert for the card's live release */
+  onRevert: (card: KanbanCard) => Promise<void>;
 }) {
   const [activity, setActivity] = useState<KanbanActivity[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"release" | "revert" | null>(null);
   // Every change to the card may have logged a line, so the timeline refetches per version
   const version = card ? `${card.id}@${card.updated_at}` : null;
 
@@ -181,6 +202,18 @@ export function CardSheet({
                     </a>
                   </Button>
                 )}
+                {canRelease(card) && (
+                  <Button size="sm" onClick={() => setConfirmAction("release")}>
+                    <Rocket />
+                    Approve and publish
+                  </Button>
+                )}
+                {canRevert(card) && (
+                  <Button size="sm" variant="outline" onClick={() => setConfirmAction("revert")}>
+                    <Undo2 />
+                    Revert
+                  </Button>
+                )}
                 {(card.column_id === "review" || card.column_id === "done") && (
                   <Button size="sm" variant="outline" onClick={() => void onRerun(card)}>
                     <Play />
@@ -257,6 +290,52 @@ export function CardSheet({
                 )}
               </div>
 
+              {(card.branch || card.release_sha) && (
+                <Field label="Production">
+                  <div className="space-y-1.5 text-sm">
+                    {card.branch && (
+                      <p className="inline-flex items-center gap-1.5 font-mono text-xs">
+                        <GitBranch className="size-3.5 text-muted-foreground" aria-hidden />
+                        {card.branch}
+                      </p>
+                    )}
+                    {live(card) && card.release_url && (
+                      <p>
+                        <Badge
+                          variant="outline"
+                          className="mr-1.5 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        >
+                          Live
+                        </Badge>
+                        <span className="font-mono text-xs">{card.release_sha?.slice(0, 7)}</span>{" "}
+                        at{" "}
+                        <a
+                          href={card.release_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline underline-offset-2"
+                        >
+                          {card.release_url.replace(/^https?:\/\//, "")}
+                        </a>
+                      </p>
+                    )}
+                    {card.release_sha && card.reverted_at && (
+                      <p className="text-muted-foreground">
+                        Release{" "}
+                        <span className="font-mono text-xs">{card.release_sha.slice(0, 7)}</span>{" "}
+                        reverted; production is back at{" "}
+                        <span className="font-mono text-xs">{card.release_from?.slice(0, 7)}</span>.
+                      </p>
+                    )}
+                    {!card.release_sha && card.branch && (
+                      <p className="text-xs text-muted-foreground">
+                        Waiting for approval: “Approve and publish” puts this branch in production.
+                      </p>
+                    )}
+                  </div>
+                </Field>
+              )}
+
               {(view?.progress || (view?.commits && view.commits.length > 0)) && (
                 <Field label="Run">
                   <div className="space-y-2">
@@ -315,6 +394,36 @@ export function CardSheet({
                 )}
               </Field>
             </div>
+
+            <AlertDialog
+              open={confirmAction !== null}
+              onOpenChange={(open) => !open && setConfirmAction(null)}
+            >
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {confirmAction === "revert" ? "Revert this release?" : "Publish to production?"}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {confirmAction === "revert"
+                      ? `Production goes back to ${card.release_from?.slice(0, 7)}, what ran before ${card.release_sha?.slice(0, 7)}. The branch is kept, to publish again later.`
+                      : `${card.branch} is rebased onto production, built, deployed and checked from the internet and in a browser. A failed check rolls it back.`}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={() => {
+                      const action = confirmAction;
+                      setConfirmAction(null);
+                      void (action === "revert" ? onRevert(card) : onRelease(card));
+                    }}
+                  >
+                    {confirmAction === "revert" ? "Revert" : "Approve and publish"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
 
             <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
               <AlertDialogContent>

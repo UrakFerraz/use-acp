@@ -33,6 +33,14 @@ const CARD_COLUMNS = [
   "retry_at",
   "started_at",
   "finished_at",
+  "branch",
+  "run_adw",
+  "release_sha",
+  "release_from",
+  "release_base",
+  "release_url",
+  "released_at",
+  "reverted_at",
   "created_at",
   "updated_at",
 ].join(", ");
@@ -43,6 +51,8 @@ const TIMESTAMPS = [
   "retry_at",
   "started_at",
   "finished_at",
+  "released_at",
+  "reverted_at",
   "created_at",
   "updated_at",
 ] as const;
@@ -121,6 +131,14 @@ const PATCHABLE = [
   "retry_at",
   "started_at",
   "finished_at",
+  "branch",
+  "run_adw",
+  "release_sha",
+  "release_from",
+  "release_base",
+  "release_url",
+  "released_at",
+  "reverted_at",
 ] as const;
 
 /** User edits and/or a transition's patch */

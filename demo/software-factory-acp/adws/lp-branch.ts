@@ -41,7 +41,8 @@ async function git(env: AdwEnv, args: string[], what: string): Promise<string> {
 }
 
 /**
- * Checks out the run's aos/* branch. Undefined outside launchpad (no phase runs), unless
+ * Checks out the run's aos/* branch. Undefined outside launchpad (no phase runs; a `--branch`
+ * there is ignored: the Kanban passes its card's branch to every run that may push one), unless
  * `required` (lp_change, lp_deps: they exist to produce a branch for review).
  */
 export async function openBranch(
@@ -51,7 +52,7 @@ export async function openBranch(
 ): Promise<WorkBranch | undefined> {
   const { run } = env;
   if (!(await isLaunchpad(env))) {
-    if (opts.required || input.branch) {
+    if (opts.required) {
       throw new BlockedError(
         `this run pushes an aos/* branch for review, and ${run.workspace} is not a clone of the launchpad's repository (remote ${remoteOf(env)})`,
       );

@@ -72,6 +72,7 @@ function fakeDeployer() {
   const deployer: Deployer = {
     url: "http://deployer.test",
     status: async () => ({ running: {} }),
+    history: async () => [],
     images: async (tag) => {
       images.push(tag);
       return { ready: true, next: true, strapi: true };
@@ -279,6 +280,7 @@ describe("lp_change", () => {
     expect(await sh(git, ["show", "--name-only", "--format=", "HEAD"])).toContain("hero.tsx");
     expect(m.ds_qa?.asked[0]).toContain("http://site.test/en");
     expect(result?.note).toContain("aos/card-9");
+    expect(result?.outputs).toEqual({ branch: "aos/card-9" });
   });
 
   it("stops for an answer, building and pushing nothing, when the request is unclear", async () => {

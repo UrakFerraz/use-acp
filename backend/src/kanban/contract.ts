@@ -56,6 +56,7 @@ export const KANBAN_ADW_IDS = [
   "ds_landing",
   "hello_world",
   "lp_release",
+  "lp_revert",
   "lp_content",
   "lp_change",
   "lp_deps",
@@ -88,8 +89,26 @@ export interface KanbanCard {
   retry_at: string | null;
   started_at: string | null;
   finished_at: string | null;
+  /** The launchpad branch a run pushed this card's work to (aos/card-...) */
+  branch: string | null;
+  /** The ADW this run must be: lp_release ("Aprovar e publicar") or lp_revert ("Reverter") */
+  run_adw: KanbanAdwId | null;
+  /** What lp_release put in production for this card: the sha, the tag running before it, the site */
+  release_sha: string | null;
+  release_from: string | null;
+  /** production's branch before the release: what "Reverter" moves it back to */
+  release_base: string | null;
+  release_url: string | null;
+  released_at: string | null;
+  /** When lp_revert undid that release; null while it is live */
+  reverted_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** The card's work is what production runs now */
+export function isLive(card: Pick<KanbanCard, "release_sha" | "reverted_at">): boolean {
+  return card.release_sha !== null && card.reverted_at === null;
 }
 
 export interface KanbanActivity {
@@ -168,6 +187,8 @@ export type RetryCardBody = z.input<typeof retryCardSchema>;
 
 export const claimSchema = z.object({ worker_id: z.string().trim().min(1).max(200) });
 
+const sha40 = z.string().regex(/^[0-9a-f]{40}$/);
+
 /** What the worker may report: the states a run moves through once a card is claimed */
 export const WORKER_STATES = ["running", "queued", "succeeded", "failed", "cancelled"] as const;
 export type WorkerState = (typeof WORKER_STATES)[number];
@@ -182,5 +203,13 @@ export const workerStateSchema = z.object({
   error: z.string().max(10_000).optional(),
   /** queued only: how long before the card may be claimed again */
   retry_after_ms: z.number().int().min(0).max(3_600_000).optional(),
+  /** succeeded only: what the run left (see FactoryOutputs in demo/lib/factory-meta.ts) */
+  branch: z
+    .string()
+    .regex(/^aos\/[A-Za-z0-9._/-]+$/)
+    .max(200)
+    .optional(),
+  released: z.object({ sha: sha40, from: sha40, base: sha40, url: z.url().max(500) }).optional(),
+  reverted: z.object({ from: sha40, to: sha40 }).optional(),
 });
 export type WorkerStateBody = z.input<typeof workerStateSchema>;

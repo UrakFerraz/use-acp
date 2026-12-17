@@ -20,6 +20,10 @@ export interface KanbanBoard {
   /** Shows the move at once and rolls it back if the backend refuses (the error still throws) */
   move: (id: string, column: KanbanColumn, position: number) => Promise<KanbanCard>;
   retry: (id: string, adwOverride?: KanbanAdwId) => Promise<KanbanCard>;
+  /** "Approve and publish": the card's launchpad branch to production */
+  release: (id: string) => Promise<KanbanCard>;
+  /** "Revert": undo the card's release */
+  revert: (id: string) => Promise<KanbanCard>;
   /** While true (a drag in progress), polls don't replace the cards under the pointer */
   setHold: (hold: boolean) => void;
   refresh: () => void;
@@ -108,6 +112,14 @@ export function useKanbanBoard(options: UseKanbanBoardOptions = {}): KanbanBoard
     (id: string, adwOverride?: KanbanAdwId) => write(() => client.retry(id, adwOverride), put),
     [client, write, put],
   );
+  const release = useCallback(
+    (id: string) => write(() => client.release(id), put),
+    [client, write, put],
+  );
+  const revert = useCallback(
+    (id: string) => write(() => client.revert(id), put),
+    [client, write, put],
+  );
   const remove = useCallback(
     (id: string) =>
       write(
@@ -151,6 +163,8 @@ export function useKanbanBoard(options: UseKanbanBoardOptions = {}): KanbanBoard
     remove,
     move,
     retry,
+    release,
+    revert,
     setHold,
     refresh: () => void refresh(),
   };

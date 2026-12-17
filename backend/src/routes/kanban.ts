@@ -17,7 +17,9 @@ import {
   KanbanError,
   moveTransition,
   notFound,
+  releaseTransition,
   retryTransition,
+  revertTransition,
   workerTransition,
 } from "../kanban/rules.ts";
 import {
@@ -166,6 +168,24 @@ export function kanbanRouter(db: Queryable): Router {
     const body = retryCardSchema.parse(req.body ?? {});
     const card = await transition(param(req.params.id), (card, now) => {
       const { patch, activity } = retryTransition(card, now, body.adw_override);
+      return { write: patch, activity };
+    });
+    res.json({ card });
+  });
+
+  // "Aprovar e publicar": lp_release for the card's branch (launchpad, demo/LAUNCHPAD-PROD-PLAN.md)
+  router.post("/kanban/cards/:id/release", async (req, res) => {
+    const card = await transition(param(req.params.id), (card, now) => {
+      const { patch, activity } = releaseTransition(card, now);
+      return { write: patch, activity };
+    });
+    res.json({ card });
+  });
+
+  // "Reverter": lp_revert for the card's live release
+  router.post("/kanban/cards/:id/revert", async (req, res) => {
+    const card = await transition(param(req.params.id), (card, now) => {
+      const { patch, activity } = revertTransition(card, now);
       return { write: patch, activity };
     });
     res.json({ card });

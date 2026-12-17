@@ -41,6 +41,8 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
       "018_kanban_workers.sql",
       "019_factory_run_heartbeat.sql",
       "020_guardian_settings.sql",
+      "021_kanban_release.sql",
+      "022_kanban_release_base.sql",
     ]);
 
     const columns = await db.query(
@@ -146,6 +148,8 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         "018_kanban_workers.sql",
         "019_factory_run_heartbeat.sql",
         "020_guardian_settings.sql",
+        "021_kanban_release.sql",
+        "022_kanban_release_base.sql",
       ]);
       const { rows } = await legacy.db.query(
         `SELECT id, kind, context_id, context_parent_id, context_kind, context_label, harness,
@@ -274,6 +278,8 @@ describe.skipIf(!DATABASE_URL)("migrate (needs OBSERVABILITY_DATABASE_URL)", () 
         "018_kanban_workers.sql",
         "019_factory_run_heartbeat.sql",
         "020_guardian_settings.sql",
+        "021_kanban_release.sql",
+        "022_kanban_release_base.sql",
       ]);
       expect(await prompt()).toEqual([
         { id: "cl", prompt: 80 },
