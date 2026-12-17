@@ -189,10 +189,12 @@ lp.sh backup | logs next 100 | history
 lp.sh sync                        # conteúdo da produção → Strapi de dev em /workspaces/launchpad
 ```
 
+- O factory publica com o ADW `lp_release` (`/lp_release --config design-system Release aos/<card>`): rebase em `production`, push, espera o Actions, deploy pelo deployer, smoke pela internet (com o `noindex`), conteúdo das landings novas no Strapi de produção, QA no navegador e rollback automático. O `aos-app` alcança o MCP do Strapi de produção pela rede interna `aos-lp`; de fora, o Caddy fecha o `/mcp`. O conteúdo das landings precisa de `LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN` (um token de admin criado em `cms.newnext.tech/admin`) no `deploy/.env`.
 - Os backups ficam em `/opt/aos/deploy/launchpad/backups/` (noturno às 03:30, 7 cópias). Para restaurar um dump: `docker exec -i lp-db pg_restore -U strapi -d strapi --clean --if-exists --no-owner < backups/<nome>-db.dump`, com o `lp-strapi` parado.
 
 ## Decisões e limites que valem saber
 
+- **Chrome sem sandbox.** O Playwright MCP liga o sandbox do Chrome por padrão, e o sandbox precisa de *user namespaces*, que o Docker não dá: o Chrome morria ao abrir. O `aos-app` tem `PLAYWRIGHT_MCP_SANDBOX=false` (o container é o sandbox) e `ulimits.core: 0`, para um crash não deixar um arquivo `core` no workspace.
 - **Codex em "Full access".** O sandbox do Codex (`bwrap`) precisa de *user namespaces*, que o Docker não dá a um container; nos modos "Ask for approval" e "Approve for me", todo comando dele falharia. Com `INITIAL_AGENT_MODE=agent-full-access`, toda sessão começa em "Full access", e o container é o sandbox: sem root, sem o socket do Docker, só os próprios volumes. Trocar o modo do Codex no chat para um dos outros dois faz os comandos dele falharem.
 - **agy sem versão fixa.** O instalador do Google só oferece a versão mais recente: cada build pega a do dia (o primeiro foi a 1.5.28). Ele fica em `/usr/local/bin`, onde não se atualiza sozinho.
 - **`PORT` e `HOST` não são do container inteiro.** Só o comando do backend recebe `HOST=0.0.0.0`. Uma `PORT` global faria o Strapi, o Next e qualquer servidor que um agente suba tentar a porta do backend.

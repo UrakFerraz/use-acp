@@ -8,6 +8,8 @@
 services:
   app:
     container_name: aos-local-app
+    networks: !override
+      - default
     environment:
       AUTH_COOKIE_SECURE: "false"
   web:
@@ -25,3 +27,4 @@ services:
 networks:
   proxy: !reset {}
   launchpad: !reset {}
+  aos-lp: !reset {}

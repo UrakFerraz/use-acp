@@ -8,11 +8,17 @@
 #   content_editor  Claude Opus, medium  Strapi content as a draft, through Strapi's MCP server
 #   ds_qa           Claude Opus, medium  the page in a headless browser (Playwright MCP)
 #   committer       agy, Gemini 4 Hydrogen (Low): the commit message only
+#   content_editor_prod  Claude Opus, medium  lp_release: a landing's content published in production
+#   prod_qa         Claude Opus, medium  lp_release: production in a headless browser
 #
 # The factory hub's environment (use-acp's .env.local) needs LAUNCHPAD_STRAPI_ADMIN_TOKEN: a
 # Strapi *admin* token (Settings > Admin Tokens; Strapi's MCP refuses content-API tokens), named
 # FACTORY so launchpad's boot grants it every landing. LAUNCHPAD_STRAPI_URL defaults to
 # http://localhost:1337.
+#
+# lp_release (on the server only) reaches production's Strapi MCP on the internal network aos-lp,
+# with LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN: an admin token from https://cms.newnext.tech/admin.
+# Only a release that brings a landing needs it.
 defaults:
   coding_agent: claude
   model: opus
@@ -130,3 +136,27 @@ agents:
     color: "#d55181"
     purpose: Write the commit message for verified work, in the repository's own style; the factory commits.
     writes: []
+
+  - name: content_editor_prod
+    model: opus
+    thinking: medium
+    color: "#1f7a52"
+    purpose: Publish one landing page's content in production's Strapi, from the released spec, through Strapi's MCP server.
+    writes: []
+    mcp_servers:
+      - type: http
+        name: strapi
+        url: ${LAUNCHPAD_PROD_STRAPI_URL:-http://lp-strapi:1337}/mcp
+        headers:
+          Authorization: Bearer ${LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN}
+
+  - name: prod_qa
+    model: opus
+    thinking: medium
+    color: "#6f63c9"
+    purpose: Check production in a real browser after a release; change nothing.
+    writes: []
+    mcp_servers:
+      - name: playwright
+        command: npx
+        args: ["-y", "@playwright/mcp@0.0.86", "--headless", "--isolated", "--output-dir", ".factory/runtime/playwright"]

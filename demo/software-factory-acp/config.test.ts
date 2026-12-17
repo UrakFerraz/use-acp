@@ -55,16 +55,33 @@ describe("built-in presets", () => {
   });
 
   it("every ADW bound to a roster is staffed by it", () => {
-    const env = { ...process.env, LAUNCHPAD_STRAPI_ADMIN_TOKEN: "token" };
+    const env = {
+      ...process.env,
+      LAUNCHPAD_STRAPI_ADMIN_TOKEN: "token",
+      LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN: "token",
+    };
     for (const adw of ADWS.filter((a) => a.roster)) {
       const cfg = loadConfig(adw.roster as string);
-      expect(validateConfig(cfg, adw.requiredAgents, env), adw.id).toEqual([]);
+      const agents = [...adw.requiredAgents, ...(adw.optionalAgents ?? [])];
+      expect(validateConfig(cfg, agents, env), adw.id).toEqual([]);
     }
+  });
+
+  it("lp_release starts without production's Strapi token: only a landing release needs it", () => {
+    const env = { ...process.env, LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN: undefined };
+    const release = ADWS.find((a) => a.id === "lp_release");
+    expect(validateConfig(loadConfig("design-system"), release?.requiredAgents ?? [], env)).toEqual(
+      [],
+    );
   });
 
   it("the design-system roster casts each role where the plan put it", () => {
     const cfg = loadConfig("design-system");
-    const env = { ...process.env, LAUNCHPAD_STRAPI_ADMIN_TOKEN: "token" };
+    const env = {
+      ...process.env,
+      LAUNCHPAD_STRAPI_ADMIN_TOKEN: "token",
+      LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN: "token",
+    };
     expect(
       validateConfig(
         cfg,
@@ -82,12 +99,19 @@ describe("built-in presets", () => {
       content_editor: "claude opus medium",
       ds_qa: "claude opus medium",
       committer: "agy Gemini 4 Hydrogen (Low) low",
+      content_editor_prod: "claude opus medium",
+      prod_qa: "claude opus medium",
     });
     // OpenCode is out of this roster: the committer runs on agy's cheapest model
     expect(cfg.agents.filter((a) => a.coding_agent === "opencode")).toEqual([]);
     // Only the editor reaches Strapi, only QA a browser
     expect(resolveAgent(cfg, "content_editor").mcp_servers.map((m) => m.name)).toEqual(["strapi"]);
     expect(resolveAgent(cfg, "ds_qa").mcp_servers.map((m) => m.name)).toEqual(["playwright"]);
+    // lp_release's: production's Strapi on the internal network, production in a browser
+    expect(resolveAgent(cfg, "content_editor_prod").mcp_servers.map((m) => m.name)).toEqual([
+      "strapi",
+    ]);
+    expect(resolveAgent(cfg, "prod_qa").mcp_servers.map((m) => m.name)).toEqual(["playwright"]);
     // The planner, builder and reviewer read Swiper's docs: carousels are built with Swiper
     for (const role of ["ds_planner", "ds_builder", "ds_reviewer"]) {
       expect(resolveAgent(cfg, role).mcp_servers).toEqual([

@@ -11,7 +11,7 @@ import {
 } from "./adw-catalog.ts";
 
 describe("ADWS", () => {
-  it("has upstream's twelve ADWs, then the design-system ones and the recovery test, with unique ids and scripts", () => {
+  it("has upstream's twelve ADWs, then the design-system ones, the launchpad release and the recovery test, with unique ids and scripts", () => {
     expect(ADWS.map((a) => a.id)).toEqual([
       "prompt",
       "scout",
@@ -27,6 +27,7 @@ describe("ADWS", () => {
       "simple_sdlc",
       "ds_component",
       "ds_landing",
+      "lp_release",
       "hello_world",
     ]);
     expect(new Set(ADWS.map((a) => a.script)).size).toBe(ADWS.length);
@@ -42,7 +43,10 @@ describe("ADWS", () => {
     for (const adw of ADWS) {
       for (const phase of adw.plannedPhases.filter((p) => p.kind === "agent")) {
         // adw_prompt's agent is picked at run time (--agent); builder is its default
-        expect(adw.requiredAgents, `${adw.id}/${phase.name}`).toContain(phase.owner);
+        expect(
+          [...adw.requiredAgents, ...(adw.optionalAgents ?? [])],
+          `${adw.id}/${phase.name}`,
+        ).toContain(phase.owner);
       }
     }
   });

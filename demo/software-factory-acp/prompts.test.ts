@@ -50,6 +50,11 @@ describe("loadAgentPrompts", () => {
         urls: "- http://localhost:3000/design-system/quote",
         checklist_items: "1, 2, 3",
         brief_path: "/tmp/sessions/ab12cd34/context_handoff/brief.md",
+        // lp_release's
+        slug: "summer",
+        spec_path: "/tmp/sessions/ab12cd34/context_handoff/release/summer.md",
+        site_url: "https://lp.example.test",
+        branch: "aos/card-1",
       });
       expect(system).toMatch(/^# /);
       expect(user).toContain("rename getUser");

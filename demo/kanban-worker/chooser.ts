@@ -46,6 +46,7 @@ const RULES = `- A question about the code, or "find where X lives", changes not
 - Create or adopt ONE design-system component (a section, block or UI piece styled by the design system, often with screenshots or references), designed from the repo's design guide, in a repo with \`.factory/playbooks/\`: ds_component. It brings its own roster.
 - Build ONE landing page (a campaign or launch page, often from a screenshot), designed from the repo's design guide, adopting or building the sections it needs, its content as a CMS draft, in a repo with \`.factory/playbooks/\`: ds_landing. It brings its own roster.
 - hello_world is a test of the factory itself (it writes hello.mjs in a scratch repo): never pick it for a real task.
+- lp_release puts an already approved branch in production: only the card's "Aprovar e publicar" starts it. Never pick it for a task.
 When unsure between two, take the one with more checks.`;
 
 /** The question the chooser answers, built from the factory's own catalog */

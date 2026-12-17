@@ -56,7 +56,8 @@ services:
       PREVIEW_SECRET: ${PREVIEW_SECRET:?}
       REVALIDATE_SECRET: ${REVALIDATE_SECRET:?}
       NEXT_REVALIDATE_URL: http://lp-next:3000/api/revalidate
-      # Off until the AOS content editor needs it (stage 4); Caddy blocks /mcp from outside anyway
+      # On in production (deploy/launchpad/.env) for lp_release's content editor, which reaches it on
+      # aos-lp with an admin token; Caddy answers /mcp with 404 from outside
       STRAPI_MCP_ENABLED: ${STRAPI_MCP_ENABLED:-false}
       FLAG_NPS: "false"
       FLAG_PROMOTE_EE: "false"
@@ -67,7 +68,9 @@ services:
       - public:/opt/app/public
       # Content exports to import (import.sh), read-only
       - ./imports:/imports:ro
-    networks: [default, proxy]
+    # aos-lp: aos-app's way to Strapi's MCP server (lp_release's content editor), which Caddy
+    # closes to the internet
+    networks: [default, proxy, aos-lp]
     depends_on:
       db:
         condition: service_healthy
@@ -98,6 +101,10 @@ networks:
   proxy:
     external: true
     name: shared_network
+  # Internal, no way out: aos-app, the deployer and lp-strapi. deploy/up.sh creates it
+  aos-lp:
+    external: true
+    name: aos-lp
 
 volumes:
   public:

@@ -6,6 +6,7 @@
 //   GET  /status                 running tag per container, the .env tag, the job in progress
 //   GET  /history                past deploys, rollbacks and backups (newest last)
 //   GET  /jobs/:id               a job's state and log
+//   GET  /images/:tag            whether both images of a commit are in GHCR yet (nothing pulled)
 //   POST /deploy   {tag, drill}  wait for the image, back up, start it, smoke test; roll back if
 //                                the smoke fails. drill: true fails the smoke on purpose
 //   POST /rollback {tag?}        start an earlier healthy tag (the newest one by default)
@@ -363,6 +364,18 @@ async function route(req, res) {
   const job = /^GET \/jobs\/([0-9a-f-]{36})$/.exec(at);
   if (job) return jobs.has(job[1]) ? send(res, 200, jobs.get(job[1])) : send(res, 404, { error: "no such job" });
 
+  const images = /^GET \/images\/([0-9a-f]{40})$/.exec(at);
+  if (images) {
+    // Whether GitHub Actions has pushed both images of a commit yet; nothing is pulled
+    const ready = {};
+    for (const svc of ["next", "strapi"]) {
+      const r = await run("docker", ["manifest", "inspect", `ghcr.io/${GHCR_USER}/launchpad-${svc}:${images[1]}`], {
+        timeoutMs: 60_000,
+      });
+      ready[svc] = r.code === 0;
+    }
+    return send(res, 200, { tag: images[1], ready: ready.next && ready.strapi, ...ready });
+  }
   if (at === "POST /deploy") {
     const body = await readBody(req);
     if (!lib.isImageTag(body.tag)) return send(res, 400, { error: "tag must be a full 40-character commit sha" });

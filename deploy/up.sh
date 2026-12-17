@@ -43,6 +43,11 @@ if [ $pull = 1 ]; then
   echo "[up] git pull"
   git pull --ff-only
 fi
+# aos-lp: aos-app, the deployer and lp-strapi, shared by both projects, no way out
+if ! docker network inspect aos-lp >/dev/null 2>&1; then
+  echo "[up] creating the internal network aos-lp"
+  docker network create --internal aos-lp >/dev/null
+fi
 # The launchpad first: the deployer joins its network. Its tag is the deployer's to change; this
 # only starts what deploy/launchpad/.env names.
 LP_DIR="$ROOT/deploy/launchpad"

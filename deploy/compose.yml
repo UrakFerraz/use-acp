@@ -41,6 +41,9 @@ services:
       # which needs user namespaces that Docker doesn't give a container: every command would
       # fail. The container is the sandbox instead (no root, no Docker socket, only its volumes).
       INITIAL_AGENT_MODE: agent-full-access
+      # The Playwright MCP (ds_qa, prod_qa) runs Chrome with its sandbox by default, which needs the
+      # same user namespaces: Chrome would die at launch. The container is the sandbox here too.
+      PLAYWRIGHT_MCP_SANDBOX: "false"
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
     volumes:
       - workspaces:/workspaces
@@ -48,7 +51,8 @@ services:
       - logs:/var/log/aos
     networks:
       - default
-      # To the deployer (deploy/lp.sh), the one way the app reaches Docker
+      # To the deployer (deploy/lp.sh), the one way the app reaches Docker, and to production's
+      # Strapi MCP server (lp_release)
       - aos-lp
     depends_on:
       observability-db:
@@ -59,6 +63,10 @@ services:
     memswap_limit: 10g
     # Chrome (the design-system QA's browser) needs more than Docker's 64 MB of /dev/shm
     shm_size: 512m
+    # No core dumps: a crashing Chrome or dev server would write a file named `core` (tens of MB)
+    # into the workspace it runs in, where a run's checks see it as a change
+    ulimits:
+      core: 0
     # Time for the hubs to stop their agents (av-prod.sh sends Ctrl-C to every pane)
     stop_grace_period: 40s
     healthcheck:
@@ -114,7 +122,8 @@ services:
     image: aos-deployer:latest
     container_name: aos-deployer
     environment:
-      DEPLOYER_TOKEN: ${DEPLOYER_TOKEN:?set DEPLOYER_TOKEN in deploy/.env}
+      # Checked by up.sh; the deployer refuses to start without it (a local trial has no deployer)
+      DEPLOYER_TOKEN: ${DEPLOYER_TOKEN:-}
       LP_DIR: ${LP_HOST_DIR:-/opt/aos/deploy/launchpad}
       TZ: America/Sao_Paulo
     volumes:
@@ -134,9 +143,11 @@ networks:
   proxy:
     external: true
     name: shared_network
-  # app ↔ deployer only, no way out
+  # app ↔ deployer and lp-strapi's MCP, no way out. Shared with the launchpad project, so it
+  # has a fixed name; deploy/up.sh creates it (docker network create --internal aos-lp)
   aos-lp:
-    internal: true
+    external: true
+    name: aos-lp
   # Created by the launchpad project (deploy/launchpad/compose.yml); up.sh starts that first
   launchpad:
     external: true

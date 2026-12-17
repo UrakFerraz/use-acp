@@ -3,6 +3,7 @@ import type { DevServers } from "../dev-servers.ts";
 import type { MemoryReader } from "../memory-guard.ts";
 import type { QualityResult } from "../quality.ts";
 import type { Run } from "../runner.ts";
+import type { ReleaseEnv } from "./lp-release.ts";
 
 /** What the engineer asked for, and the ADW's own flags. */
 export interface AdwInput {
@@ -35,6 +36,8 @@ export interface AdwEnv {
   site?: DevServers;
   /** Free memory, read before a design-system run starts; left out, nothing is checked */
   memory?: MemoryReader;
+  /** The deployer and production, for lp_release */
+  release?: ReleaseEnv;
 }
 
 export interface AdwResult {

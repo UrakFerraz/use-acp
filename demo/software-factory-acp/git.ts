@@ -136,3 +136,56 @@ export async function commitPaths(git: Git, message: string, paths: string[]): P
   if (!sha) throw new Error("git commit succeeded but HEAD could not be resolved");
   return sha;
 }
+
+/** The URL a remote fetches from, or undefined when there is no such remote. */
+export async function remoteUrl(git: Git, remote: string): Promise<string | undefined> {
+  const result = await git.run(["remote", "get-url", remote]);
+  return result.code === 0 ? result.stdout.trim() : undefined;
+}
+
+/** The sha a branch has on the remote, "" when the remote has no such branch. */
+export async function remoteBranchSha(git: Git, remote: string, branch: string): Promise<string> {
+  const result = await git.run(["ls-remote", "--heads", remote, `refs/heads/${branch}`]);
+  if (result.code !== 0) {
+    throw new Error(
+      `git ls-remote ${remote} failed: ${result.stderr.trim() || result.stdout.trim()}`,
+    );
+  }
+  return result.stdout.trim().split(/\s+/)[0] ?? "";
+}
+
+export interface PushParams {
+  remote: string;
+  /** What to push: a ref or a sha */
+  source: string;
+  /** The remote branch to update, without refs/heads/ */
+  branch: string;
+  /** Branch names this caller may push to; anything else is refused before git runs */
+  allowed: RegExp;
+  /**
+   * The sha the remote branch must have now for the push to go ahead ("" = must not exist): the
+   * push may then move the branch anywhere (a rebased branch, a release undone). Left out, only a
+   * fast-forward is accepted.
+   */
+  expect?: string;
+}
+
+/**
+ * Pushes one ref to one remote branch, and nothing else: never a force without the sha the
+ * branch is expected to hold (--force-with-lease), never a branch outside `allowed`.
+ */
+export async function pushBranch(git: Git, params: PushParams): Promise<void> {
+  const { remote, source, branch, allowed, expect } = params;
+  if (!allowed.test(branch)) {
+    throw new BlockedError(`refusing to push to ${branch}: only ${allowed} may be pushed`);
+  }
+  const args = ["push", "--porcelain"];
+  if (expect !== undefined) args.push(`--force-with-lease=refs/heads/${branch}:${expect}`);
+  args.push(remote, `${source}:refs/heads/${branch}`);
+  const result = await git.run(args);
+  if (result.code !== 0) {
+    throw new Error(
+      `git push ${remote} ${branch} failed: ${(result.stderr.trim() || result.stdout.trim()).slice(-800)}`,
+    );
+  }
+}

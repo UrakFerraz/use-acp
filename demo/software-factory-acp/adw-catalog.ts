@@ -21,7 +21,8 @@ export type AdwId =
   | "simple_sdlc"
   | "ds_component"
   | "ds_landing"
-  | "hello_world";
+  | "hello_world"
+  | "lp_release";
 
 /** An agent name from the config's roster (planner, builder, scout, reviewer, documenter, ...) */
 export type AgentName = string;
@@ -33,6 +34,8 @@ export type PhaseKind = "engineer" | "agent" | "code";
 export const ENGINEER_OWNER = "engineer";
 export const GIT_OWNER = "git";
 export const QUALITY_OWNER = "quality";
+/** The launchpad deployer (deploy/deployer), for lp_release's build, deploy and rollback */
+export const DEPLOY_OWNER = "deployer";
 
 export interface PlannedPhase {
   name: string;
@@ -52,6 +55,11 @@ export interface AdwSpec {
   name: string;
   description: string;
   requiredAgents: AgentName[];
+  /**
+   * Agents only some runs call (lp_release's content editor, for a release that brings a
+   * landing): not checked when a run starts, but by the ADW before it needs them.
+   */
+  optionalAgents?: AgentName[];
   /** Phase names in the order they can run: the worst case, with optional phases marked */
   plannedPhases: PlannedPhase[];
   /**
@@ -333,6 +341,29 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       agent("repair_1", "ds_builder", { optional: true }),
       agent("commit_message", "committer"),
       code("commit", GIT_OWNER),
+    ],
+  },
+  {
+    id: "lp_release",
+    script: "adw_lp_release",
+    name: "Launchpad release",
+    description:
+      "Put an approved launchpad branch (aos/<card>, named in the request) in production: rebase onto production, push, wait for GitHub Actions' images, deploy through the deployer, smoke test from the internet (noindex included), publish each new landing's content in production's Strapi, check production in a browser; any failure after the push rolls back. Only for a branch the engineer approved.",
+    requiredAgents: ["prod_qa"],
+    optionalAgents: ["content_editor_prod"],
+    roster: DESIGN_SYSTEM_ROSTER,
+    plannedPhases: [
+      request,
+      code("preflight", QUALITY_OWNER),
+      code("rebase", GIT_OWNER),
+      code("push", GIT_OWNER),
+      code("wait_build", DEPLOY_OWNER),
+      code("deploy", DEPLOY_OWNER),
+      code("smoke", QUALITY_OWNER),
+      // Only when the release adds or changes a landing's spec
+      agent("content_prod", "content_editor_prod", { optional: true }),
+      agent("qa_prod", "prod_qa"),
+      code("rollback", DEPLOY_OWNER, { optional: true }),
     ],
   },
   {
