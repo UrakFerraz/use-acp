@@ -142,7 +142,18 @@ function preflight(env: AdwEnv, rel: ReleaseEnv, branch: string): Promise<Releas
         );
       }
       if (!(await refExists(run.git, `refs/heads/${branch}`))) {
-        throw new BlockedError(`there is no branch ${branch} in ${run.workspace}`);
+        // pushed from somewhere else (a person's machine): release what GitHub has
+        if (!(await remoteBranchSha(run.git, rel.remote, branch))) {
+          throw new BlockedError(
+            `there is no branch ${branch} in ${run.workspace} nor on ${rel.remote}`,
+          );
+        }
+        await git(
+          run.git,
+          ["fetch", "-q", rel.remote, `refs/heads/${branch}:refs/heads/${branch}`],
+          "git fetch",
+        );
+        ph.log({ fetched: `${branch} from ${rel.remote}` });
       }
       const tracking = `refs/remotes/${rel.remote}/${PRODUCTION}`;
       await git(

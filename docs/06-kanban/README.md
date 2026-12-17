@@ -19,6 +19,8 @@ flowchart LR
   ui -- "progresso e commits do run" --> api
 ```
 
+Num card do launchpad, o caminho continua: o run empurra uma branch e o card espera em Review com **"Aprovar e publicar"**, que põe a mudança em produção, e depois **"Reverter"**, que a desfaz. Veja [o launchpad em produção](../11-launchpad-producao/README.md).
+
 ## Colunas
 
 | Coluna | Significado |

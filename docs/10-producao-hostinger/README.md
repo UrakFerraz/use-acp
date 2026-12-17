@@ -7,7 +7,7 @@ Esta versão do use-acp roda em produção em **https://aos.newnext.tech**, numa
 | Chat com Claude Code, Codex e Antigravity (agy, Gemini) | OpenCode |
 | Software Factory e Kanban | Agents Teams |
 | Observability e Process Guardian | Newio |
-| O launchpad (Next + Strapi) para os ADWs `ds_*` | |
+| O launchpad: o dev (Next + Strapi) em que os ADWs trabalham, e a produção em `lp.newnext.tech` e `cms.newnext.tech` | |
 
 O código do Agents Teams e do Newio continua no repositório: o dev local usa os dois. Em produção, eles saem pelo build (`VITE_ACP_AGENTS`, `VITE_NEWIO=off`) e pelo backend (`NEWIO_ENABLED=false`).
 
@@ -53,7 +53,7 @@ Volumes: `workspaces` (`/workspaces`: os repositórios em que os agentes trabalh
 | ID na API da Hostinger | `2259179` |
 | IP | 189.24.9.14 (DNS: `aos` A, como o `n8n`; sem AAAA) |
 | SSH | alias `n8n-prod` (root) |
-| Repositório | `/opt/aos`, clone do fork público `UrakFerraz/use-acp`, branch `feat/producao-hostinger` |
+| Repositório | `/opt/aos`, clone do fork público `UrakFerraz/use-acp`, branch `feat/launchpad-producao` (desde 2026-12-17; antes `feat/producao-assinaturas`) |
 | Segredos | `/opt/aos/deploy/.env`, `chmod 600`, fora do git e de qualquer imagem |
 | Swap | `/swapfile` de 8 GB, `vm.swappiness=10`, no `/etc/fstab` |
 | Vizinhos | o `n8n-stack` (`/opt/n8n-stack`), com o Caddy que atende as portas 80 e 443 |
@@ -178,6 +178,8 @@ O `data.db` copiado com o Strapi rodando pode pegar uma escrita no meio; para um
 
 ## O launchpad em produção (lp.newnext.tech, cms.newnext.tech)
 
+Como o AOS mantém o site (que ADW usar para cada pedido, a aprovação no Kanban, o revert e os problemas conhecidos) está em [11-launchpad-producao](../11-launchpad-producao/README.md). Aqui fica só a infraestrutura.
+
 - Projeto compose `launchpad` ([`deploy/launchpad/compose.yml`](../../deploy/launchpad/compose.yml)): `lp-next`, `lp-strapi` e `lp-db`, com as imagens `ghcr.io/urakferraz/launchpad-{next,strapi}:<sha>` que o GitHub Actions gera a cada push na branch `production`. O `up.sh` sobe esse projeto antes do `aos`.
 - Deploys, rollbacks e backups passam pelo `aos-deployer` ([`deploy/deployer/`](../../deploy/deployer/server.mjs)), o único container com o socket do Docker. De dentro do `aos-app`:
 
@@ -189,7 +191,7 @@ lp.sh backup | logs next 100 | history
 lp.sh sync                        # conteúdo da produção → Strapi de dev em /workspaces/launchpad
 ```
 
-- O factory publica com o ADW `lp_release` (`/lp_release --config design-system Release aos/<card>`): rebase em `production`, push, espera o Actions, deploy pelo deployer, smoke pela internet (com o `noindex`), conteúdo das landings novas no Strapi de produção, QA no navegador e rollback automático. O `aos-app` alcança o MCP do Strapi de produção pela rede interna `aos-lp`; de fora, o Caddy fecha o `/mcp`. O conteúdo das landings precisa de `LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN` (um token de admin criado em `cms.newnext.tech/admin`) no `deploy/.env`.
+- O factory publica com o ADW `lp_release`, que o botão "Aprovar e publicar" do card inicia (`/lp_release --config design-system Release aos/<card>`): rebase em `production`, push, espera o Actions, deploy pelo deployer, smoke pela internet (com o `noindex`), conteúdo das landings novas no Strapi de produção, QA no navegador e rollback automático. O `aos-app` alcança o MCP do Strapi de produção pela rede interna `aos-lp`; de fora, o Caddy fecha o `/mcp`. O conteúdo das landings precisa de `LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN` (um token de admin criado em `cms.newnext.tech/admin`) no `deploy/.env`.
 - Os backups ficam em `/opt/aos/deploy/launchpad/backups/` (noturno às 03:30, 7 cópias). Para restaurar um dump: `docker exec -i lp-db pg_restore -U strapi -d strapi --clean --if-exists --no-owner < backups/<nome>-db.dump`, com o `lp-strapi` parado.
 
 ## Decisões e limites que valem saber

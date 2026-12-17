@@ -35,6 +35,7 @@ Esta documentação descreve como cada parte funciona hoje, com fluxogramas, e t
 | [08-memoria-e-contexto](08-memoria-e-contexto/README.md) | Memória, janelas de contexto, persistência de sessões e handoffs | pronto |
 | [09-producao-aws](09-producao-aws/README.md) | Arquitetura alvo na AWS e plano de migração em estágios | pronto |
 | [10-producao-hostinger](10-producao-hostinger/README.md) | A produção em aos.newnext.tech: containers, login, operação, launchpad e pendências | pronto |
+| [11-launchpad-producao](11-launchpad-producao/README.md) | O launchpad em lp.newnext.tech e cms.newnext.tech, mantido pelo AOS: que ADW usar para cada pedido, aprovar, publicar, reverter, operação e problemas conhecidos | pronto |
 | [apresentacao](apresentacao/README.md) | Para o time de negócios: registro da ideia de AI-native SDLC e as fontes de slides e podcast para o NotebookLM | pronto |
 | [ai-native-sdlc](ai-native-sdlc/README.md) | Guia para implementar o AI-native SDLC nos projetos Next.js + Strapi na AWS (fora deste repositório) | pronto |
 

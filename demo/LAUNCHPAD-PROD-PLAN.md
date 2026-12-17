@@ -166,6 +166,20 @@ Isolamento: nada muda em `demo/hub/spawn.ts`, `demo/lib/workspace-path.ts` ou na
     - 7 do `lp_revert`, com um remoto git de verdade: caminho feliz preservando o commit não deployado, retomada, release mais novo por cima, histórico sem o deploy, `production` que mudou, base errada e rollback com falha;
     - o worker roda o release sem o chooser e repassa o resultado;
     - o `factoryOutputs`.
-  - **Ainda esperando aprovação:**
-    - `aos/fonte-inter` e `aos/seletor-idioma` foram criadas antes dos cards e não estão ligadas a nenhum. Para publicá-las, é preciso um card por branch;
-    - `aos/next-16-5` foi substituída por `aos/card-1e72068a`.
+  - **Branches que esperavam aprovação:** resolvidas no estágio 7.
+- [x] **Estágio 7 (2026-12-17), docs e pendências.**
+  - **Docs:**
+    - [`docs/11-launchpad-producao`](../docs/11-launchpad-producao/README.md), novo: que ADW usar para cada pedido, o card (aprovar, publicar, reverter), o que o revert não desfaz, a segurança de cada passo, operação e problemas conhecidos;
+    - `docs/10-producao-hostinger`: aponta para o 11, e a VPS segue `feat/launchpad-producao`;
+    - `docs/06-kanban`: os campos novos do card e as duas rotas;
+    - o índice `docs/README.md`.
+  - **`lp_release` busca no remoto uma branch que não está no workspace.** As branches empurradas de outra máquina (como `aos/fonte-inter`) paravam no preflight com "there is no branch". Teste novo, 15 no total.
+  - **Branches pendentes, cada uma num card ligado a ela e posto em Review direto no banco (não há tela para isso):**
+    - "Bundle the Inter font with the site" (`aos/fonte-inter`): publicado, `450785b` no ar (run `955367b7`).
+    - "Accessible locale switcher" (`aos/seletor-idioma`), run `82a2d769`:
+      - push, imagens, deploy e smoke passaram;
+      - o `qa_prod` não rodou, porque o Claude bateu o limite de 5 horas da assinatura;
+      - o rollback automático voltou para `450785b`, com a produção sempre no ar;
+      - falta "Tentar de novo" depois que a cota voltar.
+    - "next/AGENTS.md as Next 16.5.3 writes it" (`aos/card-99391db7`, `c2b70e7`): o arquivo que o `next dev` 16.5.3 reescreve, idêntico ao que ele gravou na VPS. Falta aprovar.
+    - `aos/next-16-5` foi apagada (no GitHub, local e na VPS). A atualização do Next já estava em `production` e o `AGENTS.md` foi para o card acima.

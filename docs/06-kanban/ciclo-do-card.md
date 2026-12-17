@@ -12,6 +12,7 @@
 | Run | `run_state`, `chosen_adw`, `choice_reason`, `acp_session_id`, `adw_run_id` (o id do run no factory), `error` |
 | Worker | `claimed_by`, `claimed_at`, `requested_at` (ordem da fila), `retry_at` |
 | Tempos | `started_at`, `finished_at`, `created_at`, `updated_at` |
+| Launchpad (migrações `021` e `022`) | `branch` (a `aos/*` que o run empurrou, esperando aprovação), `run_adw` (o ADW deste run quando o card o pediu: `lp_release` ou `lp_revert`), e o release no ar: `release_sha`, `release_from` (a tag que rodava antes), `release_base` (onde `production` estava antes), `release_url`, `released_at`, `reverted_at`. Veja [o launchpad em produção](../11-launchpad-producao/README.md#o-card-do-kanban) |
 
 `kanban_card_activity` guarda uma linha por acontecimento (`kind`, `text`), como "moved from Backlog to In Progress", "ADW scout: …", "factory run caa10dbd" ou "run succeeded". A ficha do card mostra essas linhas.
 
@@ -123,6 +124,8 @@ Todas sob `/api/kanban` (`backend/src/routes/kanban.ts`). As recusas vêm como `
 | `GET /cards/:id`, `PATCH /cards/:id`, `DELETE /cards/:id` | Ler, editar e excluir |
 | `POST /cards/:id/move {column_id, position?}` | Mover. Sem posição, vai para o fim da coluna |
 | `POST /cards/:id/retry {adw_override?}` | Tentar de novo, opcionalmente com um ADW |
+| `POST /cards/:id/release` | "Aprovar e publicar": só em Review, com `branch` e sem run ativo; põe o card em In Progress com `run_adw = lp_release` |
+| `POST /cards/:id/revert` | "Reverter": só com o release no ar e sem run ativo; `run_adw = lp_revert` |
 | `GET /cards/:id/activity` | A linha do tempo |
 | `POST /worker/claim {worker_id}` | Pegar um card pronto |
 | `POST /worker/cards/:id/state {worker_id, run_state, …}` | Informar o andamento |

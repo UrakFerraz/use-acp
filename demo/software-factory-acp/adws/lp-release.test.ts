@@ -345,6 +345,25 @@ describe("lp_release", () => {
     expect(String(wrong.error)).toContain("not the launchpad's own repository");
   });
 
+  it("releases a branch pushed from somewhere else, fetching it from the remote", async () => {
+    await sh(git, ["push", "-q", "origin", BRANCH]);
+    const pushed = await remoteSha(BRANCH);
+    await sh(git, ["branch", "-q", "-D", BRANCH]);
+    const { deployer } = fakeDeployer();
+    const { result, error } = await release({ rel: releaseEnv(deployer) });
+
+    expect(error).toBeUndefined();
+    expect(result?.accepted).toBe(true);
+    expect(await remoteSha("production")).toBe(pushed);
+  });
+
+  it("refuses a branch that is neither in the workspace nor on the remote", async () => {
+    await sh(git, ["branch", "-q", "-D", BRANCH]);
+    const { error, names } = await release({ rel: releaseEnv(fakeDeployer().deployer) });
+    expect(String(error)).toContain(`there is no branch ${BRANCH}`);
+    expect(names).toEqual(["request", "preflight"]);
+  });
+
   it("stops without pushing when the branch does not rebase cleanly", async () => {
     await commitFile(git, "next/page.tsx", "export default 2;\n", "conflicting change");
     await sh(git, ["push", "-q", "origin", "production"]);
