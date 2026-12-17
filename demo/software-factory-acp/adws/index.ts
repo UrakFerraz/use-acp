@@ -8,6 +8,7 @@ import { rev } from "../git.ts";
 import { procMemory } from "../memory-guard.ts";
 import { runQuality, runTests } from "../quality.ts";
 import type { Run } from "../runner.ts";
+import { strapiMcp } from "../strapi-content.ts";
 import { build } from "./build.ts";
 import { buildReview } from "./build-review.ts";
 import { buildTest } from "./build-test.ts";
@@ -130,5 +131,10 @@ export function releaseEnv(env: Record<string, string | undefined> = process.env
       if (!file) throw new Error(`uploading ${basename(path)}: Strapi returned no file`);
       return { id: file.id, name: file.name, url: file.url };
     },
+    contentMcp: () =>
+      strapiMcp(
+        `${(env.LAUNCHPAD_PROD_STRAPI_URL || "http://lp-strapi:1337").replace(/\/$/, "")}/mcp`,
+        env.LAUNCHPAD_PROD_STRAPI_ADMIN_TOKEN ?? "",
+      ),
   };
 }

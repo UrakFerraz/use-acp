@@ -17,6 +17,7 @@ import {
   rev,
 } from "../git.ts";
 import { CancelledError, type PhaseHandle } from "../runner.ts";
+import type { StrapiMcp } from "../strapi-content.ts";
 import { request } from "./helpers.ts";
 import type { AdwEnv, AdwFn } from "./types.ts";
 
@@ -61,6 +62,8 @@ export interface ReleaseEnv {
   env: EnvLookup;
   /** Uploads one file to production's media library (lp_content's attachments) */
   uploadMedia(path: string): Promise<{ id: number; name: string; url: string }>;
+  /** Production's Strapi MCP, for the writes lp_content makes from its editor's field edits */
+  contentMcp(): StrapiMcp;
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
 }
 

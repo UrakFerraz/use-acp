@@ -163,6 +163,8 @@ export async function executeAgentCall<S extends z.ZodObject>(
   // Parse retries and gate corrections re-enter the SAME session, so its context occupancy is
   // whatever the last send left; spend is the opposite: every send costs, so it accumulates.
   const spent = new UsageBreakdown();
+  /** Every tool call the agent made in this phase, for gates that check how it worked */
+  const toolCalls: string[] = [];
   const send = async (text: string): Promise<string> => {
     run.checkCancelled();
     const first = run.isFirstSendFor(agent.name);
@@ -188,6 +190,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
       throw error;
     }
     run.markSent(agent.name);
+    toolCalls.push(...reply.toolCalls);
     if (reply.stopReason === "cancelled") throw new CancelledError();
     const cost = Math.max(0, (member.lastCost ?? costBefore) - costBefore);
     spent.addTurn(reply.usage, cost);
@@ -268,6 +271,7 @@ export async function executeAgentCall<S extends z.ZodObject>(
       for (const gate of call.gates ?? []) {
         const report = await gate.run(envelope as Record<string, unknown>, {
           workspace: run.workspace,
+          toolCalls,
         });
         const found = report.violations;
         run.tracer.gate({

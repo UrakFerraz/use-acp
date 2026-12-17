@@ -37,6 +37,8 @@ export class GateReport {
 
 export interface GateContext {
   workspace: string;
+  /** Titles of the tool calls the agent made in this phase so far (`strapi: update_page`) */
+  toolCalls?: readonly string[];
 }
 
 export interface Gate {

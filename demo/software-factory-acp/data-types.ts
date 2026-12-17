@@ -186,19 +186,26 @@ export const ChangePlanOutput = output(
   }),
 );
 
-/** lp_content's report: what changed in production's Strapi, and where it shows. */
+/**
+ * lp_content's report: the fields to change in production's Strapi (the factory makes the write,
+ * see strapi-content.ts), and where the change shows.
+ */
 export const ContentEditOutput = output(
   "ContentEditOutput",
   EnvelopeBase.extend({
-    /** each entry changed: its type, documentId, locale and what changed */
-    changed: z
+    /** one field per edit, by its path in the entry as get_<type> returns it */
+    edits: z
       .array(
         z.object({
-          type: z.string(),
+          type: z.string().min(1),
+          /** empty for a single type */
           document_id: z.string().default(""),
-          locale: z.string().default(""),
+          locale: z.string().min(1),
+          path: z.string().min(1),
+          /** text, a number, true/false, or an uploaded file's id */
+          value: z.union([z.string(), z.number(), z.boolean()]),
+          /** for people: "hero button: Know more → Learn more" */
           what: z.string().default(""),
-          status: z.enum(["draft", "published"]).default("published"),
         }),
       )
       .default([]),

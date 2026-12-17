@@ -380,7 +380,7 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
     script: "adw_lp_content",
     name: "Launchpad content",
     description:
-      "Change a text, banner, image or button on the live launchpad site and publish it at once, through production's Strapi (no code, no deploy, no approval): the request's images uploaded to the media library, the edit published, the pages checked from the internet and in a browser.",
+      "Change a text, banner, image or button on the live launchpad site and publish it at once, through production's Strapi (no code, no deploy, no approval): the request's images uploaded to the media library, the editor reads Strapi and names the fields, the factory writes and publishes them without losing any relation or image, the pages checked from the internet and in a browser.",
     requiredAgents: ["content_editor_prod", "prod_qa"],
     roster: DESIGN_SYSTEM_ROSTER,
     plannedPhases: [
@@ -388,6 +388,7 @@ export const ADWS: [AdwSpec, ...AdwSpec[]] = [
       code("preflight", QUALITY_OWNER),
       code("upload_media", QUALITY_OWNER, { optional: true }),
       agent("content", "content_editor_prod"),
+      code("apply", QUALITY_OWNER),
       code("revalidate", QUALITY_OWNER),
       agent("qa_prod", "prod_qa"),
     ],

@@ -8,10 +8,12 @@ import { BlockedError } from "../errors.ts";
 import { NodeGit } from "../git.ts";
 import type { QualityResult } from "../quality.ts";
 import type { Run } from "../runner.ts";
+import type { StrapiMcp } from "../strapi-content.ts";
 import {
   envelopeText,
   fakeSite,
   makeRun,
+  reply,
   scriptedMember,
   TEST_DESIGN_GUIDE,
 } from "../test-support.ts";
@@ -101,8 +103,47 @@ function releaseEnv(extra: Partial<ReleaseEnv> = {}): ReleaseEnv {
       name: path.split("/").at(-1) ?? "",
       url: "/uploads/x.png",
     }),
+    contentMcp: () => fakeCms().mcp,
     ...extra,
   };
+}
+
+/** Production's Strapi through its MCP: one page, a write replaces its draft */
+function fakeCms(opts: { lossy?: boolean } = {}) {
+  const home = {
+    documentId: "d1",
+    slug: "homepage",
+    dynamic_zone: [
+      { __component: "dynamic-zone.hero", heading: "A", CTAs: [{ text: "Know more" }] },
+      { __component: "dynamic-zone.brands", logos: [{ documentId: "l1" }, { documentId: "l2" }] },
+    ],
+  };
+  const state = { draft: structuredClone(home), published: structuredClone(home) };
+  const calls: string[] = [];
+  const mcp: StrapiMcp = {
+    tools: async () =>
+      ["get_page", "update_page", "publish_page", "discard_page_draft"].map((name) => ({
+        name,
+        inputSchema: { properties: { documentId: {}, locale: {} } },
+      })),
+    call: async (name, args) => {
+      calls.push(name);
+      if (name === "get_page") {
+        const doc = args.status === "published" ? state.published : state.draft;
+        const same = JSON.stringify(state.draft) === JSON.stringify(state.published);
+        return { data: { ...structuredClone(doc), status: same ? "published" : "modified" } };
+      }
+      if (name === "update_page") {
+        const data = structuredClone(args.data) as typeof home;
+        if (opts.lossy) (data.dynamic_zone[1] as { logos: unknown[] }).logos = [];
+        state.draft = { ...data, documentId: "d1" };
+      }
+      if (name === "publish_page") state.published = structuredClone(state.draft);
+      if (name === "discard_page_draft") state.draft = structuredClone(state.published);
+      return { data: {} };
+    },
+  };
+  return { mcp, state, calls };
 }
 
 const qa = (passed: boolean) =>
@@ -307,24 +348,34 @@ describe("lp_deps", () => {
 });
 
 describe("lp_content", () => {
-  const editor = (pages = ["https://lp.test/en"]) =>
-    scriptedMember("content_editor_prod", [
-      envelopeText({
-        status: "success",
-        summary: "the hero title changed",
-        changed: [{ type: "page", document_id: "d1", locale: "en", what: "title: A → B" }],
-        pages,
-      }),
-    ]);
+  const report = (pages = ["https://lp.test/en"], value: string | number = "B") =>
+    envelopeText({
+      status: "success",
+      summary: "the hero title changes",
+      edits: [
+        {
+          type: "page",
+          document_id: "d1",
+          locale: "en",
+          path: "dynamic_zone.0.heading",
+          value,
+          what: "hero title: A → B",
+        },
+      ],
+      pages,
+    });
+  const editor = (pages?: string[]) => scriptedMember("content_editor_prod", [report(pages)]);
 
-  it("uploads the attachments, publishes the edit, checks the pages from outside and in a browser", async () => {
+  it("uploads the attachments, writes and publishes the edit, checks the pages from outside and in a browser", async () => {
     put("shots/banner.png", "png");
     const uploads: string[] = [];
+    const cms = fakeCms();
     const rel = releaseEnv({
       uploadMedia: async (path) => {
         uploads.push(path);
         return { id: 42, name: "banner.png", url: "/uploads/banner.png" };
       },
+      contentMcp: () => cms.mcp,
     });
     const {
       names,
@@ -348,12 +399,52 @@ describe("lp_content", () => {
       "preflight",
       "upload_media",
       "content",
+      "apply",
       "revalidate",
       "qa_prod",
     ]);
     expect(uploads).toEqual([join(dir, "shots/banner.png")]);
     expect(m.content_editor_prod?.asked[0]).toContain("#42 banner.png");
     expect(m.prod_qa?.asked[0]).toContain("https://lp.test/en");
+    expect(cms.state.published.dynamic_zone[0]).toMatchObject({ heading: "B" });
+    expect(cms.state.published.dynamic_zone[1]).toMatchObject({
+      logos: [{ documentId: "l1" }, { documentId: "l2" }],
+    });
+    expect(result?.note).toContain("hero title: A → B");
+  });
+
+  it("fails, writing nothing more, when the editor wrote to Strapi itself", async () => {
+    const cms = fakeCms();
+    const wrote = scriptedMember("content_editor_prod", [
+      reply(report(), { toolCalls: ["strapi: get_page", "strapi: update_page"] }),
+      report(),
+    ]);
+    const { error, names } = await runAdw(
+      "lp_content",
+      lpContent,
+      () => ({ content_editor_prod: wrote, prod_qa: qa(true) }),
+      { rel: releaseEnv({ contentMcp: () => cms.mcp }) },
+    );
+    expect(String(error)).toContain("strapi: update_page");
+    expect(String(error)).toContain("changed directly");
+    expect(names).not.toContain("apply");
+    expect(cms.calls).toEqual([]);
+  });
+
+  it("blocks, publishing nothing, when the write would lose a relation", async () => {
+    const cms = fakeCms({ lossy: true });
+    const { error, names } = await runAdw(
+      "lp_content",
+      lpContent,
+      () => ({ content_editor_prod: editor(), prod_qa: qa(true) }),
+      { rel: releaseEnv({ contentMcp: () => cms.mcp }) },
+    );
+    expect(error).toBeInstanceOf(BlockedError);
+    expect(String(error)).toContain("dynamic_zone.1.logos");
+    expect(names.at(-1)).toBe("apply");
+    expect(cms.calls).toContain("discard_page_draft");
+    expect(cms.calls).not.toContain("publish_page");
+    expect(cms.state.published.dynamic_zone[0]).toMatchObject({ heading: "A" });
   });
 
   it("says the content is published but broken when the browser check fails", async () => {
