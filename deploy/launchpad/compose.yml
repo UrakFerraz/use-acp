@@ -1,0 +1,104 @@
+# Launchpad in production (lp.newnext.tech, cms.newnext.tech): the compose project `launchpad`,
+# beside Agents OS on the same VPS. Its images come from GHCR, built by the launchpad repo's
+# GitHub Actions on every push to `production`; nothing is built here.
+#
+#   next    the site, Next's standalone server on :3000            → lp.newnext.tech
+#   strapi  the CMS (admin, API, uploads) on :1337                  → cms.newnext.tech
+#   db      Postgres for Strapi; reachable only from strapi (and the deployer, later)
+#
+# The n8n stack's Caddy, on shared_network, ends TLS and adds X-Robots-Tag: noindex; /mcp is
+# not reachable from outside. LP_TAG (in .env) names the image tag, a launchpad commit sha.
+#
+#   docker compose -f /opt/aos/deploy/launchpad/compose.yml up -d
+name: launchpad
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  next:
+    image: ghcr.io/urakferraz/launchpad-next:${LP_TAG:?set LP_TAG in deploy/launchpad/.env}
+    container_name: lp-next
+    environment:
+      WEBSITE_URL: https://lp.newnext.tech
+      STRAPI_INTERNAL_URL: http://lp-strapi:1337
+      PREVIEW_SECRET: ${PREVIEW_SECRET:?}
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:?}
+    networks: [default, proxy]
+    depends_on:
+      strapi:
+        condition: service_healthy
+    mem_limit: 512m
+    restart: unless-stopped
+    logging: *logging
+
+  strapi:
+    image: ghcr.io/urakferraz/launchpad-strapi:${LP_TAG:?set LP_TAG in deploy/launchpad/.env}
+    container_name: lp-strapi
+    environment:
+      PUBLIC_URL: https://cms.newnext.tech
+      CLIENT_URL: https://lp.newnext.tech
+      DATABASE_CLIENT: postgres
+      DATABASE_HOST: lp-db
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: strapi
+      DATABASE_USERNAME: strapi
+      DATABASE_PASSWORD: ${LP_DB_PASSWORD:?}
+      APP_KEYS: ${APP_KEYS:?}
+      API_TOKEN_SALT: ${API_TOKEN_SALT:?}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?}
+      TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
+      PREVIEW_SECRET: ${PREVIEW_SECRET:?}
+      REVALIDATE_SECRET: ${REVALIDATE_SECRET:?}
+      NEXT_REVALIDATE_URL: http://lp-next:3000/api/revalidate
+      # Off until the AOS content editor needs it (stage 4); Caddy blocks /mcp from outside anyway
+      STRAPI_MCP_ENABLED: ${STRAPI_MCP_ENABLED:-false}
+      FLAG_NPS: "false"
+      FLAG_PROMOTE_EE: "false"
+    volumes:
+      # The whole public/ dir, not just public/uploads: an import (import.sh) moves uploads/ aside
+      # as a backup, and a mount point cannot be moved. A new volume starts with the image's
+      # public/ (robots.txt, uploads/); later images do not refresh it.
+      - public:/opt/app/public
+      # Content exports to import (import.sh), read-only
+      - ./imports:/imports:ro
+    networks: [default, proxy]
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 768m
+    restart: unless-stopped
+    logging: *logging
+
+  db:
+    image: postgres:17-alpine
+    container_name: lp-db
+    environment:
+      POSTGRES_USER: strapi
+      POSTGRES_PASSWORD: ${LP_DB_PASSWORD:?}
+      POSTGRES_DB: strapi
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U strapi -d strapi"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 256m
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # The n8n stack's network, where its Caddy finds lp-next and lp-strapi
+  proxy:
+    external: true
+    name: shared_network
+
+volumes:
+  public:
+  pg-data:

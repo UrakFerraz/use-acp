@@ -13,3 +13,7 @@ GEO-AUDIT-REPORT*.md
 .env.local
 .env
 backend/data
+
+# launchpad production secrets on the server (deploy/launchpad/init-env.sh)
+deploy/launchpad/.env
+deploy/launchpad/ghcr.token
