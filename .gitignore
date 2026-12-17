@@ -12,6 +12,8 @@ dist
 GEO-AUDIT-REPORT*.md
 .env.local
 .env
+# copies of .env made before editing one on the server: they hold the same secrets
+.env.bak*
 backend/data
 
 # launchpad production secrets on the server (deploy/launchpad/init-env.sh)
