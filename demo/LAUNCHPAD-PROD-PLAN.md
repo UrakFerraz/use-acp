@@ -180,6 +180,7 @@ Isolamento: nada muda em `demo/hub/spawn.ts`, `demo/lib/workspace-path.ts` ou na
       - push, imagens, deploy e smoke passaram;
       - o `qa_prod` não rodou, porque o Claude bateu o limite de 5 horas da assinatura;
       - o rollback automático voltou para `450785b`, com a produção sempre no ar;
-      - falta "Tentar de novo" depois que a cota voltar.
-    - "next/AGENTS.md as Next 16.5.3 writes it" (`aos/card-99391db7`, `c2b70e7`): o arquivo que o `next dev` 16.5.3 reescreve, idêntico ao que ele gravou na VPS. Falta aprovar.
+      - "Tentar de novo" depois que a cota voltou (`373f62cb`): as 8 fases verdes, `c43ba87` no ar. Conferido no navegador em `/fr`: nomes "Français" e "English", `hreflang`, `aria-current` no idioma atual, nenhum erro no console.
+    - "next/AGENTS.md as Next 16.5.3 writes it" (`aos/card-99391db7`, `c2b70e7`): o arquivo que o `next dev` 16.5.3 reescreve, idêntico ao que ele gravou na VPS. Publicado, `2cf1cc1` no ar (run `3e651fb5`).
+    - O workspace da VPS passou para a `production` (`2cf1cc1`). Antes, o `next/AGENTS.md` modificado faria o `git checkout` do próximo card falhar.
     - `aos/next-16-5` foi apagada (no GitHub, local e na VPS). A atualização do Next já estava em `production` e o `AGENTS.md` foi para o card acima.
