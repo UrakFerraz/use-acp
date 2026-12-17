@@ -1,6 +1,7 @@
 import { DS_MAX_QA, QUALITY_OWNER } from "../adw-catalog.ts";
 import { type Build, BuildOutput, ChangePlanOutput, type Qa, QaOutput } from "../data-types.ts";
 import { consoleClean, qaConsistent } from "../design-system-gates.ts";
+import type { DevServers } from "../dev-servers.ts";
 import { RecoverableError } from "../errors.ts";
 import { artifactsExist, diffMatchesClaims, type Gate, GateReport } from "../gates.ts";
 import { copySpec, writeBrief } from "../planning.ts";
@@ -16,6 +17,7 @@ import {
 } from "./ds-component.ts";
 import { request } from "./helpers.ts";
 import { openBranch, pushWork, reviewNote } from "./lp-branch.ts";
+import { EXPECT_404 } from "./lp-release.ts";
 import type { AdwFn } from "./types.ts";
 
 const WORKFLOW = { workflow: "change" };
@@ -35,6 +37,54 @@ export function qaUrlsOnSite(site: string): Gate {
           url.startsWith(`${site}/`) || url === site,
           `not on the dev server ${site}`,
         );
+      }
+      const missing = Array.isArray(envelope.expect_404) ? (envelope.expect_404 as string[]) : [];
+      for (const url of missing) {
+        report.check(`expect_404 ${url}`, urls.includes(url), "list it in qa_urls too, for QA");
+      }
+      return report;
+    },
+  };
+}
+
+/** The QA list: each page, and the ones the change makes answer 404 said so */
+export function qaUrlList(plan: { qa_urls: string[]; expect_404: string[] }): string {
+  const missing = new Set(plan.expect_404);
+  return plan.qa_urls
+    .map((url) =>
+      missing.has(url)
+        ? `- ${url} (must answer 404 with the site's not-found page: that is the change. The browser logs this 404 as a console error, which is expected here)`
+        : `- ${url}`,
+    )
+    .join("\n");
+}
+
+/**
+ * Each page QA opened answers what the plan says: 404 for the ones the change makes missing, a
+ * page (2xx) or a redirect (3xx) for the others. A not-found page that answers 200 is exactly the
+ * bug a 404 change fixes, and the browser can't tell it apart.
+ */
+export function pagesAnswer(
+  site: DevServers,
+  plan: { qa_urls: string[]; expect_404: string[] },
+): Gate {
+  const missing = new Set(plan.expect_404);
+  return {
+    name: "pages_answer",
+    async run() {
+      const report = new GateReport();
+      for (const url of plan.qa_urls) {
+        const status = await site.status(url);
+        const shown = status ?? "no answer";
+        if (missing.has(url)) {
+          report.check(url, status === 404, `answers ${shown}, and the plan says 404`);
+        } else {
+          report.check(
+            url,
+            status !== undefined && status >= 200 && status < 400,
+            `answers ${shown}: the page is missing or broken`,
+          );
+        }
       }
       return report;
     },
@@ -89,7 +139,7 @@ export const lpChange: AdwFn = async (env, input) => {
   await copySpec(env, plan.slug);
 
   const steps = dsSteps(env, site, alreadyDirty, input, WORKFLOW, [diffMatchesClaims]);
-  const urls = plan.qa_urls.map((url) => `- ${url}`).join("\n");
+  const urls = qaUrlList(plan);
   let build: Build;
   try {
     ({ build } = await developUntilDone<Qa>(env, steps, input, WORKFLOW, {
@@ -131,7 +181,11 @@ export const lpChange: AdwFn = async (env, input) => {
                 prompt: input.prompt,
                 previous: checked,
                 vars: { ...WORKFLOW, urls, checklist_items: "(none)" },
-                gates: [qaConsistent, consoleClean({ since: Date.now() })],
+                gates: [
+                  qaConsistent,
+                  consoleClean({ since: Date.now(), allow404: plan.expect_404 }),
+                  pagesAnswer(site, plan),
+                ],
               }),
           );
           if (qa.passed || i === DS_MAX_QA) break;
@@ -159,7 +213,12 @@ export const lpChange: AdwFn = async (env, input) => {
     throw error;
   }
 
-  await commitWithMessage(env, input, `${plan.kind} ${plan.slug}: ${build.summary}`);
+  await commitWithMessage(
+    env,
+    input,
+    `${plan.kind} ${plan.slug}: ${build.summary}`,
+    plan.expect_404.map((url) => `${EXPECT_404}: ${new URL(url).pathname}`),
+  );
   const head = await pushWork(env, work as NonNullable<typeof work>);
   return {
     accepted: true,

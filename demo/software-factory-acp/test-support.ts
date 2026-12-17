@@ -210,6 +210,8 @@ export function fakeSite(
     serves?: boolean[];
     /** Strapi's health check answers until the first strapiServes() call, then not at all */
     strapiGoesDown?: boolean;
+    /** status(): the status per URL; any other URL answers 200 */
+    statuses?: Record<string, number>;
   } = {},
 ) {
   let settled = 0;
@@ -222,6 +224,10 @@ export function fakeSite(
       calls.push(url);
       if (url.startsWith("http://site.test")) return opts.nextUp !== false;
       return opts.strapiUp !== false && !(opts.strapiGoesDown && served > 0);
+    },
+    status: async (url) => {
+      calls.push(`status ${url}`);
+      return opts.statuses?.[url] ?? 200;
     },
     waitFor: async (url) => {
       calls.push(url);

@@ -351,10 +351,12 @@ export async function commitWithMessage(
   env: AdwEnv,
   input: { prompt: string },
   summary: string,
+  /** git trailers the factory adds under the committer's message, e.g. `Expect-404: /en/x` */
+  trailers: string[] = [],
 ): Promise<void> {
   const { run } = env;
   const files = committedFiles(env);
-  const message = await run.phase(
+  const written = await run.phase(
     {
       name: "commit_message",
       kind: "agent",
@@ -393,6 +395,13 @@ export async function commitWithMessage(
       }
     },
   );
+  const message =
+    trailers.length === 0
+      ? written
+      : {
+          ...written,
+          commit_message: `${written.commit_message.trimEnd()}\n\n${trailers.join("\n")}`,
+        };
   await run.phase(
     {
       name: "commit",

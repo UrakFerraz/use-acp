@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.ts";
 import type { Deployer } from "../deployer-client.ts";
+import { PLAYWRIGHT_OUTPUT } from "../design-system-gates.ts";
 import { BlockedError } from "../errors.ts";
 import { NodeGit } from "../git.ts";
 import type { QualityResult } from "../quality.ts";
@@ -182,7 +183,13 @@ async function runAdw(
   adw: "lp_change" | "lp_deps" | "lp_content",
   fn: AdwFn,
   build: (run: () => Run) => Record<string, ReturnType<typeof scriptedMember>>,
-  opts: { prompt?: string; branch?: string; rel?: ReleaseEnv; attachments?: string[] } = {},
+  opts: {
+    prompt?: string;
+    branch?: string;
+    rel?: ReleaseEnv;
+    attachments?: string[];
+    statuses?: Record<string, number>;
+  } = {},
 ) {
   let theRun: Run | undefined;
   const members = build(() => theRun as Run);
@@ -204,7 +211,7 @@ async function runAdw(
       },
     },
     git: { rev: async () => "a".repeat(40) },
-    site: fakeSite().site,
+    site: fakeSite({ statuses: opts.statuses }).site,
     release: opts.rel ?? releaseEnv(),
   };
   let error: unknown;
@@ -218,7 +225,7 @@ async function runAdw(
     error = e;
   }
   run.finish(result?.accepted ?? false, error instanceof Error ? error.message : "");
-  return { names: recorder.phaseNames(), result, error, run, members };
+  return { names: recorder.phaseNames(), result, error, run, members, gates: recorder.gates };
 }
 
 const remoteSha = (branch: string) =>
@@ -281,6 +288,64 @@ describe("lp_change", () => {
     expect(m.ds_qa?.asked[0]).toContain("http://site.test/en");
     expect(result?.note).toContain("aos/card-9");
     expect(result?.outputs).toEqual({ branch: "aos/card-9" });
+  });
+
+  describe("a change that makes pages answer 404", () => {
+    const MISSING = "http://site.test/en/no-such-page";
+    const plan404 = { qa_urls: ["http://site.test/en", MISSING], expect_404: [MISSING] };
+    /** QA opens the missing page, and the browser logs its 404 as a console error */
+    const qaSeesMissing = () =>
+      scriptedMember("ds_qa", [
+        () => {
+          const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+          mkdirSync(join(dir, PLAYWRIGHT_OUTPUT), { recursive: true });
+          writeFileSync(
+            join(dir, PLAYWRIGHT_OUTPUT, `console-${stamp}.log`),
+            `[      12ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ ${MISSING}:1\n`,
+          );
+          return envelopeText({ status: "success", passed: true, checked_urls: plan404.qa_urls });
+        },
+      ]);
+
+    it("expects the browser's 404 for those pages, and checks they answer 404", async () => {
+      const {
+        result,
+        error,
+        members: m,
+      } = await runAdw(
+        "lp_change",
+        lpChange,
+        (run) => ({ ...members(changePlanner(run, plan404)), ds_qa: qaSeesMissing() }),
+        { statuses: { [MISSING]: 404 }, branch: "aos/card-9" },
+      );
+      expect(error).toBeUndefined();
+      expect(result?.accepted).toBe(true);
+      expect(m.ds_qa?.asked[0]).toContain(`${MISSING} (must answer 404`);
+      // lp_release reads it back to expect the same 404 in production
+      expect(await sh(git, ["log", "-1", "--format=%B"])).toContain("Expect-404: /en/no-such-page");
+    });
+
+    it("never passes a page the plan says is missing while it still answers 200", async () => {
+      const { result, gates } = await runAdw(
+        "lp_change",
+        lpChange,
+        (run) => ({ ...members(changePlanner(run, plan404)), ds_qa: qaSeesMissing() }),
+        { branch: "aos/card-9" },
+      );
+      expect(result?.accepted).not.toBe(true);
+      const failed = gates.filter((g) => g.gate === "pages_answer" && g.passed === false);
+      expect(failed.length).toBeGreaterThan(0);
+      expect(JSON.stringify(failed[0])).toContain("answers 200, and the plan says 404");
+      expect(await remoteSha("aos/card-9")).toBe("");
+    });
+
+    it("refuses a plan whose 404 pages are not among the pages QA opens", async () => {
+      const { error, names } = await runAdw("lp_change", lpChange, (run) =>
+        members(changePlanner(run, { expect_404: [MISSING] })),
+      );
+      expect(String(error)).toContain("list it in qa_urls too");
+      expect(names).not.toContain("build");
+    });
   });
 
   it("stops for an answer, building and pushing nothing, when the request is unclear", async () => {

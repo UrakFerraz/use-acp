@@ -19,6 +19,8 @@ export interface DevServers {
   strapi: string;
   /** Whether the URL answers at all (any HTTP status) */
   reachable(url: string): Promise<boolean>;
+  /** The HTTP status the URL answers with, redirects not followed; undefined when it doesn't */
+  status(url: string): Promise<number | undefined>;
   /**
    * Waits for the URL to answer. A dev server compiles a route on its first request, which can
    * take far longer than a request should: "slow" means something listens but never answered in
@@ -157,6 +159,7 @@ export function devServers(
     next,
     strapi,
     reachable: (url) => reachable(url),
+    status: (url) => statusOf(url, waits.attemptMs),
     waitFor: (url) => waitFor(url, waits),
     async settle() {
       const deadline = Date.now() + timeoutMs;

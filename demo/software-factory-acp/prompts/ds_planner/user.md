@@ -163,7 +163,8 @@ For a `build`:
 - `kind`: `fix` (something is broken), `layout` (it works, but looks or sits wrong), `feature` (something new).
 - `spec` says exactly what changes in which files, so the builder needs to ask nothing. Reuse what the design system has; a change that copies an existing component is a finding.
 - `files` lists every file the builder will create or change. Never the Strapi data, `.env` files, the noindex headers, `robots.txt` or `next/lib/indexing.ts`: production must stay out of search engines.
-- `qa_urls` are the dev-server pages that show the change (`http://localhost:3000/...`), the locale prefix included where the route has one (`/en/...`): QA opens each one at three widths.
+- `qa_urls` are the dev-server pages that show the change (`http://localhost:3000/...`), the locale prefix included where the route has one (`/en/...`): QA opens each one at three widths. The factory checks that each one answers a page (2xx) or a redirect (3xx).
+- `expect_404` lists the `qa_urls` that must answer 404 once the change is built, when a not-found page is the change itself (a missing slug that wrongly answers 200). Leave it empty otherwise: a page that should exist never goes here.
 - `slug` is a kebab-case name for the change (`hero-overflow-mobile`): the spec's file name.
 
 Respond with ONLY valid JSON matching `ChangePlanOutput`:
@@ -179,6 +180,7 @@ Respond with ONLY valid JSON matching `ChangePlanOutput`:
   "spec": "<the cause, and what changes in which files>",
   "files": ["next/components/site/sections/<name>.tsx"],
   "qa_urls": ["http://localhost:3000/en"],
+  "expect_404": [],
   "artifacts": ["<context_handoff_dir>/plan.md"],
   "commit_message": "<one-line git subject for committing THIS PLAN DOCUMENT>",
   "notes_for_next_agent": "<what the builder must know>"

@@ -183,6 +183,11 @@ export const ChangePlanOutput = output(
     files: z.array(z.string()).default([]),
     /** the dev-server pages that show the change, which QA opens */
     qa_urls: z.array(z.string()).default([]),
+    /**
+     * the qa_urls that must answer 404 once the change is built: a not-found page that is the
+     * change itself. QA expects the browser to log their 404, and the factory checks the status
+     */
+    expect_404: z.array(z.string()).default([]),
   }),
 );
 

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.ts";
 import type { Deployer, DeployerJob } from "../deployer-client.ts";
+import { PLAYWRIGHT_OUTPUT } from "../design-system-gates.ts";
 import { BlockedError } from "../errors.ts";
 import { NodeGit, pushBranch } from "../git.ts";
 import { envelopeText, makeRun, scriptedMember } from "../test-support.ts";
@@ -135,9 +136,10 @@ async function release(opts: {
   rel: ReleaseEnv;
   qaPasses?: boolean;
   content?: ReturnType<typeof scriptedMember>;
+  qaMember?: ReturnType<typeof scriptedMember>;
 }) {
   const members = {
-    prod_qa: qa(opts.qaPasses ?? true),
+    prod_qa: opts.qaMember ?? qa(opts.qaPasses ?? true),
     content_editor_prod:
       opts.content ??
       scriptedMember("content_editor_prod", [
@@ -286,6 +288,64 @@ describe("lp_release", () => {
     expect(names.slice(-2)).toEqual(["qa_prod", "rollback"]);
     expect(calls.at(-1)).toBe(`rollback ${PREVIOUS}`);
     expect(await remoteSha("production")).toBe(base);
+  });
+
+  describe("a release whose commits expect a page to answer 404", () => {
+    const MISSING = "https://lp.test/en/no-such-page";
+    beforeEach(async () => {
+      await sh(git, ["checkout", "-q", BRANCH]);
+      await commitFile(
+        git,
+        "next/app/not-found.tsx",
+        "export default 1;\n",
+        "fix: missing pages answer 404\n\nExpect-404: /en/no-such-page",
+      );
+      await sh(git, ["checkout", "-q", "production"]);
+    });
+    /** Production's QA opens the missing page, and the browser logs its 404 */
+    const qaLogs404 = () =>
+      scriptedMember("prod_qa", [
+        () => {
+          const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+          mkdirSync(join(dir, PLAYWRIGHT_OUTPUT), { recursive: true });
+          writeFileSync(
+            join(dir, PLAYWRIGHT_OUTPUT, `console-${stamp}.log`),
+            `[       9ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ ${MISSING}:1\n`,
+          );
+          return envelopeText({ status: "success", passed: true, checked_urls: [MISSING] });
+        },
+      ]);
+    const probeMissing =
+      (status: number): ReleaseEnv["probe"] =>
+      async (url) => ({
+        status: url.endsWith("/mcp") ? 404 : url === MISSING ? status : 200,
+        robots: "noindex, nofollow",
+        body: url.endsWith("robots.txt") ? "User-agent: *\nDisallow: /\n" : "<html></html>",
+      });
+
+    it("expects that 404 from the browser, and checks the page answers 404 in production", async () => {
+      const { deployer } = fakeDeployer();
+      const { result, error, members } = await release({
+        rel: releaseEnv(deployer, { probe: probeMissing(404) }),
+        qaMember: qaLogs404(),
+      });
+      expect(error).toBeUndefined();
+      expect(result?.accepted).toBe(true);
+      expect(members.prod_qa.asked[0]).toContain(`${MISSING} (must answer 404`);
+    });
+
+    it("rolls back when that page still answers 200 in production", async () => {
+      const base = await remoteSha("production");
+      const { deployer, calls } = fakeDeployer();
+      const { result, names } = await release({
+        rel: releaseEnv(deployer, { probe: probeMissing(200) }),
+        qaMember: qaLogs404(),
+      });
+      expect(result?.accepted).toBe(false);
+      expect(names.slice(-2)).toEqual(["qa_prod", "rollback"]);
+      expect(calls.at(-1)).toBe(`rollback ${PREVIOUS}`);
+      expect(await remoteSha("production")).toBe(base);
+    });
   });
 
   it("rolls back when the public smoke test finds noindex missing", async () => {

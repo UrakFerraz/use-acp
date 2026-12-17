@@ -83,6 +83,42 @@ export function landingSlugs(files: string[]): string[] {
   return [...new Set(slugs)].sort();
 }
 
+/**
+ * The commit trailer naming a page a change makes answer 404 (`Expect-404: /en/x`). lp_change
+ * writes it; the release expects that 404 in production: QA's browser logs it, and the page must
+ * answer 404 there.
+ */
+export const EXPECT_404 = "Expect-404";
+
+/** The paths the release's commits expect to answer 404, from their Expect-404 trailers */
+export async function expected404(g: Git, base: string, head: string): Promise<string[]> {
+  const out = await git(
+    g,
+    ["log", `--format=%(trailers:key=${EXPECT_404},valueonly,separator=%x0A)`, `${base}..${head}`],
+    "git log",
+  );
+  const paths = out
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("/"));
+  return [...new Set(paths)];
+}
+
+/** Each page the release expects missing answers 404 in production */
+export function answer404(rel: ReleaseEnv, urls: string[]): Gate {
+  return {
+    name: "pages_answer_404",
+    async run() {
+      const report = new GateReport();
+      for (const url of urls) {
+        const { status } = await rel.probe(url);
+        report.check(url, status === 404, `answers ${status}, and the release says 404`);
+      }
+      return report;
+    },
+  };
+}
+
 interface Release {
   branch: string;
   /** production's sha on the remote before the release */
@@ -464,11 +500,21 @@ async function contentProd(env: AdwEnv, rel: ReleaseEnv, release: Release): Prom
 }
 
 /** The release in a real browser, in production. */
-function qaProd(env: AdwEnv, rel: ReleaseEnv, release: Release, prompt: string): Promise<Qa> {
+async function qaProd(env: AdwEnv, rel: ReleaseEnv, release: Release, prompt: string): Promise<Qa> {
   const { run } = env;
   const urls = [...["/en", "/design-system"], ...release.landings.map((s) => `/${s}`)].map(
     (p) => `${rel.siteUrl}${p}`,
   );
+  const missing = (await expected404(run.git, release.base, release.head as string)).map(
+    (p) => `${rel.siteUrl}${p}`,
+  );
+  const list = [
+    ...urls.map((u) => `- ${u}`),
+    ...missing.map(
+      (u) =>
+        `- ${u} (must answer 404 with the site's not-found page: the release makes it so. The browser logs this 404 as a console error, which is expected here)`,
+    ),
+  ].join("\n");
   return run.phase(
     {
       name: "qa_prod",
@@ -481,8 +527,12 @@ function qaProd(env: AdwEnv, rel: ReleaseEnv, release: Release, prompt: string):
       ph.call({
         output: QaOutput,
         prompt,
-        vars: { urls: urls.map((u) => `- ${u}`).join("\n"), branch: release.branch },
-        gates: [qaConsistent, consoleClean({ since: Date.now() })],
+        vars: { urls: list, branch: release.branch },
+        gates: [
+          qaConsistent,
+          consoleClean({ since: Date.now(), allow404: missing }),
+          answer404(rel, missing),
+        ],
       }),
   );
 }
